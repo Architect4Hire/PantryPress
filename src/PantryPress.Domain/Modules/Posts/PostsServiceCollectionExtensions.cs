@@ -13,9 +13,14 @@ public static class PostsServiceCollectionExtensions
     /// <summary>
     /// Registers the Posts module (PP5). So far it holds the block document (PP5.2): its schema, the reader that checks a
     /// document as sent and the writer of its canonical form, both pure, and the validator the routes use at the facade
-    /// edge; the post's table (PP5.3), which the model picks up from its configuration; and a post's draft history
-    /// (PP5.4) through <see cref="IPostRevisionsFacade"/>, on the request's site. Its routes (PP5.6) come next. ApiService
-    /// is the first host to call this.
+    /// edge; the post's table (PP5.3), which the model picks up from its configuration; a post's draft history
+    /// (PP5.4) through <see cref="IPostRevisionsFacade"/>, on the request's site; and a site's categories and tags
+    /// (PP5.5) through <see cref="IPostTermsFacade"/>, whose routes this host serves. The post routes (PP5.6) come next.
+    /// ApiService is the first host to call this.
+    /// <para>
+    /// The host also registers the Recipes module: the categories a new blog is offered are that module's own vocabulary
+    /// words, asked for through its contract rather than copied (PP5.5).
+    /// </para>
     /// </summary>
     public static IServiceCollection AddPosts(this IServiceCollection services)
     {
@@ -29,6 +34,13 @@ public static class PostsServiceCollectionExtensions
         services.AddScoped<IValidator<ComparePostRevisionsRequest>, ComparePostRevisionsRequestValidator>();
         services.AddScoped<IValidator<RestorePostRevisionRequest>, RestorePostRevisionRequestValidator>();
         services.AddScoped<IPostRevisionsFacade, PostRevisionsFacade>();
+        services.AddScoped<PostTermRepository>();
+        services.AddScoped<PostTermsDataLayer>();
+        services.AddScoped<IValidator<ListPostTermsRequest>, ListPostTermsRequestValidator>();
+        services.AddScoped<IValidator<CreatePostTermRequest>, CreatePostTermRequestValidator>();
+        services.AddScoped<IValidator<UpdatePostTermRequest>, UpdatePostTermRequestValidator>();
+        services.AddScoped<IValidator<AddSuggestedCategoriesRequest>, AddSuggestedCategoriesRequestValidator>();
+        services.AddScoped<IPostTermsFacade, PostTermsFacade>();
         return services;
     }
 }

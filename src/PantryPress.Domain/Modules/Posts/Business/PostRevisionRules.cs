@@ -8,8 +8,8 @@ namespace PantryPress.Domain.Modules.Posts.Business;
 /// </summary>
 internal static class PostRevisionRules
 {
-    /// <summary>A post's version is its row version: eight bytes the database moves on every update.</summary>
-    public const int VersionLength = 8;
+    /// <inheritdoc cref="PostVersion.Length"/>
+    public const int VersionLength = PostVersion.Length;
 
     /// <summary>
     /// How close two saves have to be for the later one to belong with the revision already there (POST-003's coalescing).
@@ -24,7 +24,7 @@ internal static class PostRevisionRules
     /// not seen (Template D: no silent last-write-wins).
     /// </summary>
     public static bool IsCurrent(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual) =>
-        expected.Length == VersionLength && expected.SequenceEqual(actual);
+        PostVersion.IsCurrent(expected, actual);
 
     /// <summary>
     /// Whether saving again would only repeat the latest revision of the same kind: the same bytes, so the same words. A

@@ -75,7 +75,8 @@ public sealed class IdempotencyConventionTests
         // The account routes either have no caller to scope a key to or answer with secrets that must not be stored
         // (IdempotentAttribute). The first real opt-in is creating a site (PP2.10), so a double-clicked "Create" makes
         // one site; inviting and accepting follow (PP2.11), then PP2.11b's member changes, PP4.11's recipe writes, and PP18's publishing API. This
-        // pins the list so a change is deliberate.
+        // pins the list so a change is deliberate. PP5.5's category and tag writes opt in too: a double-clicked "Add"
+        // makes one category, and a retry gets the first answer rather than a second word at a changed address.
         await using var api = ApiServiceFactory.WithoutDatabase(
             "Development",
             new Dictionary<string, string?> { ["DevelopmentMail:Host"] = "localhost", ["DevelopmentMail:Port"] = "1025" });
@@ -91,16 +92,23 @@ public sealed class IdempotencyConventionTests
             .ToList();
         Assert.Equal(
             [
+                "DELETE /api/v1/sites/{siteSlug}/categories/{categoryId}",
                 "DELETE /api/v1/sites/{siteSlug}/members/{memberId}",
+                "DELETE /api/v1/sites/{siteSlug}/tags/{tagId}",
                 "POST /api/v1/site-invitations/accept",
                 "POST /api/v1/sites",
+                "POST /api/v1/sites/{siteSlug}/categories",
+                "POST /api/v1/sites/{siteSlug}/categories/suggestions",
                 "POST /api/v1/sites/{siteSlug}/invitations",
                 "POST /api/v1/sites/{siteSlug}/recipes",
                 "POST /api/v1/sites/{siteSlug}/recipes/{recipeId}/archive",
                 "POST /api/v1/sites/{siteSlug}/recipes/{recipeId}/duplicate",
                 "POST /api/v1/sites/{siteSlug}/recipes/{recipeId}/restore",
+                "POST /api/v1/sites/{siteSlug}/tags",
+                "PUT /api/v1/sites/{siteSlug}/categories/{categoryId}",
                 "PUT /api/v1/sites/{siteSlug}/members/{memberId}/role",
                 "PUT /api/v1/sites/{siteSlug}/recipes/{recipeId}",
+                "PUT /api/v1/sites/{siteSlug}/tags/{tagId}",
             ],
             optedIn.Order(StringComparer.Ordinal));
     }

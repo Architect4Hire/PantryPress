@@ -26,7 +26,7 @@ public sealed class MigrationServiceRegistrationTests
         // the transactional outbox; PP1.11 the append-only audit log; PP1.12 the signed-out sessions; PP2.2 the sites;
         // PP2.3 their members; PP2.8 the reserved slugs; PP2.9 the site hosts; PP2.11 the invitations; PP4.1 the recipe
         // vocabulary; PP4.3 the recipes; PP4.4 their revisions; PP4.11a the library's columns; PP5.3 the posts; PP5.4 their
-        // revisions.
+        // revisions; PP5.5 the categories, tags, and how posts are filed under them.
         Assert.Collection(
             db.Database.GetMigrations(),
             first => Assert.EndsWith("_InitialIdentity", first, StringComparison.Ordinal),
@@ -45,7 +45,8 @@ public sealed class MigrationServiceRegistrationTests
             fourteenth => Assert.EndsWith("_RecipeRevisions", fourteenth, StringComparison.Ordinal),
             fifteenth => Assert.EndsWith("_RecipeLibrary", fifteenth, StringComparison.Ordinal),
             sixteenth => Assert.EndsWith("_Posts", sixteenth, StringComparison.Ordinal),
-            seventeenth => Assert.EndsWith("_PostRevisions", seventeenth, StringComparison.Ordinal));
+            seventeenth => Assert.EndsWith("_PostRevisions", seventeenth, StringComparison.Ordinal),
+            eighteenth => Assert.EndsWith("_PostTaxonomy", eighteenth, StringComparison.Ordinal));
         Assert.False(db.Database.HasPendingModelChanges());
     }
 

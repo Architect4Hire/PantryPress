@@ -31,4 +31,58 @@ public static class PostErrors
         ErrorKind.NotFound,
         "post-revision-not-found",
         "We couldn't find that version of the post.");
+
+    /// <summary>
+    /// No category on this site has that id: unknown, another site's, or a tag's id - one answer, so an id says nothing
+    /// about any other site or kind (tenancy.md).
+    /// </summary>
+    public static readonly Error CategoryNotFound = new(
+        ErrorKind.NotFound,
+        "category-not-found",
+        "We couldn't find that category.");
+
+    /// <inheritdoc cref="CategoryNotFound"/>
+    public static readonly Error TagNotFound = new(
+        ErrorKind.NotFound,
+        "tag-not-found",
+        "We couldn't find that tag.");
+
+    /// <summary>
+    /// Another of the site's categories is already at that address (PP5.5). A slug is stable, so a second word is never
+    /// quietly given a different one.
+    /// </summary>
+    public static readonly Error CategorySlugTaken = new(
+        ErrorKind.Conflict,
+        "category-slug-taken",
+        "Another category already uses that web address. Pick a different one.");
+
+    /// <inheritdoc cref="CategorySlugTaken"/>
+    public static readonly Error TagSlugTaken = new(
+        ErrorKind.Conflict,
+        "tag-slug-taken",
+        "Another tag already uses that web address. Pick a different one.");
+
+    /// <summary>
+    /// The category was changed since the caller read it: nothing was saved, so no edit is lost to the other one
+    /// (Template D: no silent last-write-wins).
+    /// </summary>
+    public static readonly Error CategoryChanged = new(
+        ErrorKind.Conflict,
+        "category-changed",
+        "This category was changed just now, maybe in another tab. Reload it and try again.");
+
+    /// <inheritdoc cref="CategoryChanged"/>
+    public static readonly Error TagChanged = new(
+        ErrorKind.Conflict,
+        "tag-changed",
+        "This tag was changed just now, maybe in another tab. Reload it and try again.");
+
+    /// <summary>The answer for a category or tag of <paramref name="kind"/> that no id of this site names.</summary>
+    public static Error NotFound(PostTermKind kind) => kind is PostTermKind.Category ? CategoryNotFound : TagNotFound;
+
+    /// <summary>The answer when another word of <paramref name="kind"/> already holds the address asked for.</summary>
+    public static Error SlugTaken(PostTermKind kind) => kind is PostTermKind.Category ? CategorySlugTaken : TagSlugTaken;
+
+    /// <summary>The answer when the word of <paramref name="kind"/> has changed since it was read.</summary>
+    public static Error Changed(PostTermKind kind) => kind is PostTermKind.Category ? CategoryChanged : TagChanged;
 }

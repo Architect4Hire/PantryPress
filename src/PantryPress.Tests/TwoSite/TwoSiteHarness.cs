@@ -128,6 +128,8 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
                 ["RateLimits:RecipeReadsPerAccountPerMinute"] = "100000",
                 ["RateLimits:RecipeSavesPerAccountPerMinute"] = "100000",
                 ["RateLimits:RecipeCreatesPerAccountPerMinute"] = "100000",
+                ["RateLimits:PostTermReadsPerAccountPerMinute"] = "100000",
+                ["RateLimits:PostTermChangesPerAccountPerMinute"] = "100000",
                 ["Sites:UnconfirmedAccountSiteLimit"] = "100000",
             };
             foreach (var (key, value) in apiSettings ?? new Dictionary<string, string?>())

@@ -29,6 +29,18 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
 - New blocks use `add-editor-block` and need: schema, editor UI, sanitizer rules, page-data mapping, SSR
   component, import mapping, and publishing-API mapping.
 
+## Categories and tags (PP5.5)
+
+- One site-owned table holds both kinds (`PostTerms`, `Kind` Category or Tag): they differ only in which archive they
+  file a post under, and neither nests. How a post is filed is `PostTermLinks`, keyed by site on both sides, written by
+  the post's own save.
+- A slug is settled when the word is made - from the name unless one is sent - and a rename never moves it. It is unique
+  per site and kind, so a category and a tag may share one; a taken address is a 409, never a quietly different one.
+- Every member reads the lists, because the editor offers them; only an Editor or Owner changes them. Removing a word
+  takes it off the posts that carried it and says how many.
+- A new blog is offered starter categories: the course, cuisine, and diet words of the recipe vocabulary (PP4.1), asked
+  of Recipes rather than copied, plus Posts' own four seasons. Nothing is created by being offered.
+
 ## Sanitization
 
 - All HTML from the editor, imports, and the publishing API passes the allow-list sanitizer when page data

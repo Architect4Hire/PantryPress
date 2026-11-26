@@ -84,15 +84,29 @@ public sealed class ApiRateLimitOptions
     public int RecipePreviewsPerAccountPerMinute { get; set; } = 60;
 
     /// <summary>
+    /// Reads of a site's categories or tags - a page of either list, or the starter offer - one signed-in account may make
+    /// in a minute (PP5.5). The post editor's sidebar reads both lists when it opens, so this leaves room for a few tabs.
+    /// </summary>
+    public int PostTermReadsPerAccountPerMinute { get; set; } = 120;
+
+    /// <summary>
+    /// Changes to a site's categories and tags - adding, renaming, removing, and adding from the starter offer - one
+    /// signed-in account may make in a minute (PP5.5), across its sites. Its own allowance, so reading the lists never
+    /// spends one. Arranging shelves is occasional work; a refused change still counts.
+    /// </summary>
+    public int PostTermChangesPerAccountPerMinute { get; set; } = 60;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
     /// site routes' own per-minute allowances, so it binds only on a caller probing sites it does not belong to; every
     /// later prompt that adds a site route (autosave, media) checks it still is. PP4.11 raised it from 300 when the recipe
     /// routes brought the sum to about 470 (reading a site 60, members 60 and 30, invitations 20 an hour, paste 30, recipe
-    /// reads 120, saves 120, and creates 30); PP4.15's previews (60) bring it to about 530.
+    /// reads 120, saves 120, and creates 30); PP4.15's previews (60) brought it to about 530; PP5.5's category and tag
+    /// routes (120 and 60) bring it to about 710, so it is raised again, to 800.
     /// </summary>
-    public int SiteLookupsPerAccountPerMinute { get; set; } = 600;
+    public int SiteLookupsPerAccountPerMinute { get; set; } = 800;
 
     /// <summary>
     /// Requests per minute across every caller for the internal sign-in routes. Deliberately still a global ceiling:
@@ -127,6 +141,8 @@ internal static class ApiRateLimits
     public const string RecipeSave = "recipes-save";
     public const string RecipeCreate = "recipes-create";
     public const string RecipePreview = "recipes-preview";
+    public const string PostTermRead = "post-terms-read";
+    public const string PostTermChange = "post-terms-change";
 
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
@@ -143,6 +159,7 @@ internal static class ApiRateLimits
                     && o.RecipePastesPerAccountPerMinute > 0 && o.RecipeReadsPerAccountPerMinute > 0
                     && o.RecipeSavesPerAccountPerMinute > 0 && o.RecipeCreatesPerAccountPerMinute > 0
                     && o.RecipePreviewsPerAccountPerMinute > 0
+                    && o.PostTermReadsPerAccountPerMinute > 0 && o.PostTermChangesPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -266,6 +283,23 @@ internal static class ApiRateLimits
             {
                 var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
                 return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.RecipePreviewsPerAccountPerMinute));
+            });
+
+            // A site's categories and tags (PP5.5), per account, reading and changing with their own allowances, so the
+            // editor's sidebar reading both lists never spends a change. Authorized first, so only a member's request is
+            // counted.
+            options.AddPolicy(PostTermRead, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostTermReadsPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PostTermChange, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    AccountKey(context),
+                    _ => PerMinute(limits.PostTermChangesPerAccountPerMinute));
             });
 
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);

@@ -599,6 +599,95 @@ namespace PantryPress.MigrationService.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostTerm", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .UseCollation("Latin1_General_100_CI_AI");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("SiteId", "Id");
+
+                    b.HasIndex("SiteId", "Kind", "Name")
+                        .HasDatabaseName("IX_PostTerms_Kind_Name");
+
+                    b.HasIndex("SiteId", "Kind", "Slug")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PostTerms_Slug");
+
+                    b.ToTable("PostTerms", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PostTerms_Description", "[Description] IS NULL OR LEN([Description]) > 0");
+
+                            t.HasCheckConstraint("CK_PostTerms_Kind", "[Kind] IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_PostTerms_Name", "LEN([Name]) > 0");
+
+                            t.HasCheckConstraint("CK_PostTerms_Slug_Shape", "LEN([Slug]) BETWEEN 1 AND 100 AND [Slug] NOT LIKE '%[^a-z0-9-]%' COLLATE Latin1_General_100_BIN2 AND [Slug] NOT LIKE '-%' AND [Slug] NOT LIKE '%-' AND [Slug] NOT LIKE '%--%'");
+
+                            t.HasCheckConstraint("CK_PostTerms_UpdatedAt", "[UpdatedAt] >= [CreatedAt]");
+                        });
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostTermLink", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PostTermId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.HasKey("SiteId", "PostId", "PostTermId");
+
+                    b.HasIndex("SiteId", "PostTermId")
+                        .HasDatabaseName("IX_PostTermLinks_Term");
+
+                    b.ToTable("PostTermLinks", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PostTermLinks_Position", "[Position] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("PantryPress.Domain.Modules.Recipes.Allergen", b =>
                 {
                     b.Property<string>("Code")
@@ -4153,6 +4242,21 @@ namespace PantryPress.MigrationService.Migrations
                         .WithMany()
                         .HasForeignKey("SiteId", "PostId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostTermLink", b =>
+                {
+                    b.HasOne("PantryPress.Domain.Modules.Posts.Post", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId", "PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PantryPress.Domain.Modules.Posts.PostTerm", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId", "PostTermId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

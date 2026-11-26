@@ -131,6 +131,9 @@ public sealed class ApiServiceHostTests
                 "/api/v1/site-invitations/accept",
                 "/api/v1/sites",
                 "/api/v1/sites/{siteSlug}",
+                "/api/v1/sites/{siteSlug}/categories",
+                "/api/v1/sites/{siteSlug}/categories/suggestions",
+                "/api/v1/sites/{siteSlug}/categories/{categoryId}",
                 "/api/v1/sites/{siteSlug}/invitations",
                 "/api/v1/sites/{siteSlug}/members",
                 "/api/v1/sites/{siteSlug}/members/{memberId}",
@@ -144,6 +147,8 @@ public sealed class ApiServiceHostTests
                 "/api/v1/sites/{siteSlug}/recipes/{recipeId}/duplicate",
                 "/api/v1/sites/{siteSlug}/recipes/{recipeId}/preview",
                 "/api/v1/sites/{siteSlug}/recipes/{recipeId}/restore",
+                "/api/v1/sites/{siteSlug}/tags",
+                "/api/v1/sites/{siteSlug}/tags/{tagId}",
                 "/api/v1/slug-availability",
             ],
             paths.Order(StringComparer.Ordinal));

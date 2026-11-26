@@ -22,14 +22,14 @@ public sealed class SiteOwnershipModelTests
     // The written exceptions that carry a site without being site-owned (tenancy.md, "Operator tables" and "Tenant root").
     private static readonly string[] SiteBearingExceptions = ["Site", "SiteMember", "SiteHost", "OutboxMessage", "AuditEntry"];
 
-    // The product's site-owned types, in ordinal order: the post (PP5.3) and its revisions (PP5.4), the invitation (PP2.11),
-    // the recipe tables (PP4.3), and the recipe revisions (PP4.4). A new one is added here on purpose, with its two-site
-    // test.
+    // The product's site-owned types, in ordinal order: the post (PP5.3) and its revisions (PP5.4), its categories and tags
+    // and how posts are filed under them (PP5.5), the invitation (PP2.11), the recipe tables (PP4.3), and the recipe
+    // revisions (PP4.4). A new one is added here on purpose, with its two-site test.
     private static readonly string[] ProductSiteOwned =
     [
-        "Post", "PostRevision", "Recipe", "RecipeAllergen", "RecipeCourse", "RecipeCuisine", "RecipeDiet", "RecipeEquipment",
-        "RecipeIngredient", "RecipeIngredientGroup", "RecipeKeyword", "RecipeNote", "RecipeRevision", "RecipeStep",
-        "RecipeStepGroup", "SiteInvitation",
+        "Post", "PostRevision", "PostTerm", "PostTermLink", "Recipe", "RecipeAllergen", "RecipeCourse", "RecipeCuisine",
+        "RecipeDiet", "RecipeEquipment", "RecipeIngredient", "RecipeIngredientGroup", "RecipeKeyword", "RecipeNote",
+        "RecipeRevision", "RecipeStep", "RecipeStepGroup", "SiteInvitation",
     ];
 
     [Fact]

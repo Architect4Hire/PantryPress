@@ -6081,13 +6081,139 @@ routes or UI here). Delivered as planned, plus the review fixes below.
   applied. `dotnet format PantryPress.slnx --verify-no-changes` on every changed and new file: clean. Four mutations, each
   caught by the one test written for it.
 
-### PP5.5 Categories and tags
+### PP5.5 Categories and tags - done
 
 ```text
 SCOPE: Add site categories (seeded from course, cuisine, diet, season) and tags with stable slugs, plus CRUD.
 CONSTRAINT: POST-004; Template C and B.
 BEHAVIOR: Plan, wait for approval, implement with two-site tests.
 ```
+
+*PP5.5 delivery note (2026-11-26):* the plan was approved as written, with its seven defaults (one table for both kinds,
+slugs unique per site and kind, no auto-suffixing, seeding as an explicit action, Editor-and-above writes, a removal that
+comes off its posts, and the description column now). Delivered as planned, plus the review fixes below.
+
+- **Shipped.** Two site-owned, private tables in `Modules/Posts/` (PP-D06): the words a blogger files posts under, which
+  page data never reads.
+  - `PostTerm` (`ISiteOwned`): `Kind` (Category 1, Tag 2), `Name` as written, `Slug`, `Description`, created and updated
+    times, and a `rowversion`. Key `(SiteId, Id)`; `UX_PostTerms_Slug (SiteId, Kind, Slug)` unique and
+    `IX_PostTerms_Kind_Name (SiteId, Kind, Name)`; five checks. The slug is `nvarchar(100)` under
+    `Latin1_General_100_BIN2` for PP5.3's proved reason; the name is `nvarchar(60)` under `Latin1_General_100_CI_AI`, so
+    the list's order and its keyset paging never depend on the server's default. No foreign key at all.
+  - `PostTermLink` (`ISiteOwned`): `(SiteId, PostId, PostTermId)` with `Position`, both sides referred to by site and id
+    and both `Cascade`, so the database itself refuses one site's post filed under another's word and no post is left
+    filed under a word that is gone. Nothing writes it here: a post's save does (PP5.6).
+  - `Business/` (pure): `PostTermSlugs` (the one shape, and the one way a name becomes an address - accents folded on
+    purpose, a name with nothing usable asked for an address instead), `PostTermRules`, `PostTermCursor` (keyset on name
+    and id), `PostVersion` (now the module's one version reader, which `PostRevisionRules` defers to), `Seasons`, and
+    `StarterCategories`.
+  - The seam: `PostTermRepository` (six reads, including the `FromSql` keyset page that names the site itself, and the
+    add and remove), two new methods on `PostsUnitOfWork`, `PostTermsDataLayer`, `PostTermsFacade` behind
+    `IPostTermsFacade` (list, get, create, update, delete, the starter offer, and adding from it), four validators, six
+    errors on `PostErrors`, and `PostTermLimits`, all registered by `AddPosts()`.
+  - Routes: `CategoriesController` and `TagsController` under `/api/v1/sites/{siteSlug}/…` - list, get, create, change,
+    remove, and for categories `GET` and `POST …/categories/suggestions`. Reads need `SiteAuthor` (the editor's sidebar
+    offers the words), writes `SiteEditor`; every write takes `Idempotency-Key`. Two new per-account limits
+    (`post-terms-read` 120, `post-terms-change` 60) and the site-lookup ceiling raised 600 → 800 with its sum rewritten.
+  - Migration `PostTaxonomy` (`20261126191127`), the eighteenth: two tables, three indexes, nothing else, and a rollback
+    that refuses while any filing (51019) or word (51020) exists. Reviewed as Template K and approved: additive, no
+    backfill, no destructive operation, no cascade cycle (the two Cascade paths come from unrelated roots), and free of
+    deployment order because the only readers ship with it.
+  - No outbox, audit, or entitlement: arranging shelves changes nothing a reader sees until page data is rebuilt, and
+    nothing here is gated.
+- **The starter offer.** The words are not copied: the facade asks `IRecipesFacade.GetVocabulary()` for the courses,
+  cuisines, and diets (PP4.1) and adds Posts' own four seasons, so a word corrected in the vocabulary is corrected in
+  the offer with it. Allergens are left out (an allergen is a warning, not a shelf). Each group says whether it is
+  recommended - the courses and the seasons, not the 25 cuisines - and each word says whether the site already holds its
+  address. Adding is idempotent: asking twice adds nothing the second time and names the held words back. One new module
+  edge, Posts → Recipes, declared with its reason.
+- **From review** (`site-isolation-auditor`, `architecture-reviewer` as Template K, `api-contract-checker`,
+  `test-gap-analyzer`; no blockers from any):
+  - **a change whose commit landed was answered as a conflict** - the retrying execution strategy re-sends an `UPDATE`
+    whose rowversion has already moved, so a rename that was saved answered 409 `category-changed`, and a removal that
+    happened answered 404, losing its count. The unit of work now asks what the word is instead of guessing: it stands as
+    the save asked (or is gone, for a removal) is `Saved`, with the version the row holds; anything else is `Changed`.
+    Three tests pin it, and the mutation that restores the old behaviour fails all three;
+  - **a new word saved by a landed commit answered with an empty `version`**, which no later save could be read by,
+    because the tracker had been cleared: the recovery now reads the rows back and gives each its version;
+  - a cancelled call clears what it staged, as `RunLockedAsync` does, so nothing can go out with a later save in the
+    same scope;
+  - the API document said a cursor "continues only the list it came from", which is untrue - this cursor carries no
+    filter, kind, or site (and must not carry a site) - so both lists now say a cursor names a position and nothing
+    else, and the 400 says "not one this API wrote"; every change now says what a retry after a lost answer gets; and
+    the starter add's 409 no longer tells a caller to pick a different address, since the addresses are the platform's;
+  - `MaxSuggestionsAtOnce` moved to `PostTermLimits` and the slug message carries its own ceiling, so neither can drift
+    from the words a blogger reads;
+  - `AddPosts()` records that the host registers Recipes too; `PostTerm` records its erasure obligation (PP19.11a); the
+    facade's remark about minted ids no longer overstates what holds across the starter add's attempts;
+  - tests added: every validator rule by field and message and every accepted shape (`PostTermContractTests`, 57 cases);
+    the unit of work's own answers - a clash no check could see, a change onto an address taken underneath, a word moved
+    or removed underneath, both landed-commit cases, a save that breaks something else being thrown, the starter add's
+    retry and its three-attempt bound, and the recovery's reads proved the entered site's (`PostTermSaveRecoveryTests`);
+    creates racing for one address and changes at once; an Editor's writes; a retried create and removal with and without
+    a key; one key never replaying the other site's answer; both allowances as per-account buckets across a caller's
+    sites; the list's and a write's refusals over the wire; cancellation; the default page; a cursor past the last word;
+    nothing audited or queued; the cursor's hand-built refusals; the slug cut's window on both sides; the offer fitting
+    in one request; and the write-refusal loop run over tags as well as categories.
+- **Recorded, not changed.**
+  - `PostTermLink` has no database backstop for one position per kind, because the kind is the word's, not the row's:
+    PP5.6's save owns that order. Carrying `Kind` on the link row would make `(SiteId, PostId, Kind, Position)` unique
+    and is a migration if it is ever wanted.
+  - `IRecipesFacade` is wider than the one pure call this needs, so every categories or tags request builds Recipes'
+    object graph (no I/O). A narrow vocabulary contract in Recipes' `Contracts/` is the tidy fix and belongs with a
+    Recipes prompt.
+  - House-wide and pre-existing, now on six more routes: the idempotency convention's added 400, 409, and 422 carry no
+    descriptions, and a non-GUID id answers the host's `not-found` rather than a code the route declares.
+  - A sustained race could exhaust the starter add's three attempts and answer a bare 409 naming no address; its own
+    description says what to do about it.
+- **Hand-offs.**
+  - PP5.6: a post's save writes `PostTermLink` rows inside the post's lock, with the post's version as the token,
+    checking every id is the site's own (the join refuses it anyway); it owes the order of a post's words per kind, and
+    the taxonomy belongs in the post snapshot then, under a new `SnapshotVersion` keeping the format-1 arm (PP5.4's
+    hand-off). A term slug needs no route-word check: PP8 prefixes taxonomy archives, because posts own `/{slug}/`.
+  - PP8.1 and PP8.3: taxonomy page data, and the purge a rename or a removal owes through the outbox - nothing here
+    purges anything. PP8.6's menus read these words.
+  - PP5.15: a term's slug changed on purpose leaves no redirect behind yet.
+  - PP10: the launch flow is the first caller of the starter offer; `recommended` is the server's word on what to tick.
+  - PP18: if the publishing API ever writes taxonomy, the role check must move into the facade, which today leaves it to
+    the route's policy.
+  - PP19.11a: erasure lists `PostTerms` and `PostTermLinks`, the filings first.
+- **Not verified or left.**
+  - `aspire run` was not restarted: the owner's own run is up, and its migration job applies `PostTaxonomy` when it next
+    runs. The migration was applied by hand to a throwaway SQL Server container to prove it runs, and the integration
+    tests apply it through the real migration service on every run.
+  - No screen, so no `aspire run` walk-through: there is nothing to try by hand until PP5.11.
+  - `dotnet format` was run on the changed and new files, not the whole solution.
+- **Tests.** `Posts/PostTermModelTests` (both tables, keys, indexes, checks by name and text, columns, collations, kind
+  numbers, tokens, and the link's two cascading keys); `Posts/PostTermSlugsTests` (the shape, 19 derivations, names no
+  address can be made from, broken UTF-16, the cut window either side, the wording corpus, and a CsCheck property that a
+  derived address is always well formed and deterministic); `Posts/PostTermRulesTests` (what a new word is, a rename that
+  keeps its address, a change that is no change, case and accents as changes, versions, and the cursor including bytes
+  this server never wrote); `Posts/StarterCategoriesTests` (the four groups in order, the vocabulary's own codes and
+  names, allergens left out, recommended groups, held flags, de-duplication, words that could not be categories, and the
+  offer fitting one request); `Posts/PostTermContractTests` (every rule by field and message, every accepted shape, and
+  each message naming its limit); `Posts/PostTermsFacadeTests` (35 cases: addresses derived and chosen, taken addresses
+  per kind, a category and a tag sharing one, ids answering only about their kind, renames, moves, stale versions,
+  no-op changes, removals and their counts, the list's order and paging including twins by name, the offer, adding from
+  it twice, refusals, cancellation, nothing audited or queued, and every call with no site);
+  `Posts/PostTermSaveRecoveryTests` (11 cases: the database's own answers, both landed commits, the races, and the
+  rethrow); `Persistence/PostTermSchemaTests` (37 cases: words back exactly, the wording corpus, uniqueness per kind,
+  18 refusals one check at a time, truncation through EF Core and raw SQL, the migrated columns, the filings' keys and
+  cascades both ways, the migration's shape, and the rollback guard both ways); `TwoSite/PostTermsTwoSiteTests` (the
+  floor for both tables, every read path, another site's address never taken or held, the count never crossing, B's post
+  refused under A's category and tag by id and past EF Core, the same address on two sites, A's word answered to B as
+  one that never existed, twins by id, and the offer per site); `TwoSite/PostTermsApiTwoSiteTests` (15 cases over
+  ApiService). `SiteOwnershipModelTests`, `MigrationServiceRegistrationTests`, `ApiServiceHostTests`,
+  `IdempotencyConventionTests`, `ModuleBoundaryTests`, and `TwoSiteHarness` list the new tables, routes, edge, and
+  limits. New test helper: `TwoSite/LandedSaveFault`, a save whose statement lands and loses its answer, aimed by
+  statement text because EF Core opens no transaction for a one-statement save.
+- **Verification.** `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0
+  errors. The affected suites - Posts, Modules, TwoSite, Api, Persistence - 1,915 of 1,917. The two failures are
+  `MigrationWorkerTests`, pre-existing and untouched here. `MigrationServiceRegistrationTests` lists `PostTaxonomy` as
+  the eighteenth migration with no pending model changes. The two `MigrationWorkerTests` failures were reproduced at the
+  base commit `26cb0b9` in a clean worktree, with none of this prompt's code in the tree, so they are unrelated.
+  `dotnet format PantryPress.slnx --verify-no-changes` on every changed and new file: clean. Mutations: the
+  landed-commit answer restored to its old behaviour fails all three tests written for it.
 
 ### PP5.6 Post CRUD endpoints
 
