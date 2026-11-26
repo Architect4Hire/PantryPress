@@ -5931,7 +5931,7 @@ column type, below.
   (`RecipeJsonLdCorpusTests`), untouched here. After the additions: the post, two-site, schema, migration-list, boundary,
   and ownership tests, 263 of 263, and the post tests again after the mutation run, 101 of 101. No pending model changes.
 
-### PP5.4 Post revisions and autosave
+### PP5.4 Post revisions and autosave - done
 
 ```text
 SCOPE: Add draft revisions with autosave coalescing, revision history, compare, and restore.
@@ -5939,6 +5939,147 @@ CONSTRAINT: POST-003, PNFR-007; Template C.
 RESTRICTION: Restore creates a new draft revision; history is never rewritten.
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
+
+*PP5.4 delivery note (2026-11-26):* the plan was approved as written, with its six defaults (coalescing as a skip, what a
+revision freezes, a restore that moves no address, both kinds declared, `Restrict` with archive handed to PP5.6, and no
+routes or UI here). Delivered as planned, plus the review fixes below.
+
+- **Shipped.** One site-owned, private, append-only table in `Modules/Posts/` (PP-D06, PP-D04): a post's draft history,
+  which page data never reads.
+  - `PostRevision` (`ISiteOwned`, `IAppendOnly`): `PostId`, `Number` (per post, both kinds, from 1), `Kind`,
+    `SnapshotVersion`, `Snapshot`, `ContentHash` (`binary(32)`), `CreatedAt`. Key `(SiteId, Id)`; the post by
+    `(SiteId, PostId)` under `Restrict`; `UX_PostRevisions_Number` unique, `IX_PostRevisions_Kind`; four checks; the
+    trigger `TR_PostRevisions_Immutable` refuses every update and delete in the database. No row version: it never changes.
+    No account data at all (PP5.3's hand-off), so erasure never reaches an append-only row.
+  - `Business/` (pure): `PostSnapshot` and `PostSnapshotJson` (the canonical writer and strict reader, format 1, SHA-256 of
+    the exact bytes); `PostRevisionRules` (the five-minute coalescing window, the repeat rule, numbering, and what a restore
+    puts back); `PostRevisionDiff` (every field with both values, and the body matched block by block by a
+    longest-common-subsequence over each block's canonical JSON); `PostRevisionCursor`.
+  - The seam: `PostRepository` (`FindLockedAsync` under `UPDLOCK, ROWLOCK`, no `HOLDLOCK`; `FindAsync`),
+    `PostRevisionRepository` (five reads and an add, the snapshot never read by the history page),
+    `PostsUnitOfWork`, `PostRevisionsDataLayer`, `PostRevisionsFacade` behind `IPostRevisionsFacade`
+    (`SaveDraftRevisionAsync`, `ListAsync`, `CompareAsync`, `RestoreAsync`), four validators, `PostErrors`
+    (`post-not-found`, `post-changed`, `post-revision-not-found`), the page sizes in `PostLimits`, all registered by
+    `AddPosts()`.
+  - `BlockDocumentJson.Read` (internal) reads a stored document back through the schema that wrote it.
+  - Migration `PostRevisions` (`20261126174839`), the seventeenth: one table, two indexes, the trigger (51017), and a
+    rollback that refuses while any revision exists (51018, under `TABLOCKX, HOLDLOCK`). Reviewed as Template K: additive,
+    no backfill, no destructive operation, free of deployment order because no route reads the table yet.
+  - No route, no screen, no outbox, no audit, no entitlement: a draft revision is content, never a crash-surviving side
+    effect, and history is not a gated feature.
+- **How coalescing works.** Autosave writes the working copy; a draft revision is written only when the post has no draft
+  revision or its latest is older than `PostRevisionRules.CoalescingWindow` (five minutes), and content a revision already
+  holds is never written twice. The answer says which of the three happened (`created`, `coalesced`, `unchanged`), so the
+  editor can tell a version that was kept from a save that belongs with the last. Four windows of typing leave four rows,
+  not one row per save (tested), and the words are always in the working copy whether or not a row was written.
+- **What differs from the plan.**
+  - **A restore keeps the words it overwrites first**, as a revision of its own, so a restore can be undone from history
+    alone. Without it, a restore would silently destroy up to five minutes of typing that coalescing had spared a row.
+    Both rows are dated at the restore, so numbers and times stay in step.
+  - **A comparison carries each block as the editor's own node JSON**, not the typed `Block` record - from the API review:
+    the abstract record has no wire shape and would have serialized as `{}`, and the canonical node is what the diff
+    already computes and what the admin app already speaks.
+  - The requests carry `PostId`, not a property named `Post`: a module's contracts never name its root type (ARCH-001,
+    caught by `ModuleBoundaryTests`).
+  - `FindLandedAsync` is keyed by its post, like `FindContentAsync`, so no id is ever answered about another post.
+  - The page sizes live in `PostLimits` (public), where a host can name them; the cursor reads them.
+  - `PostSnapshotJson.Read` reports a snapshot that is not JSON as malformed rather than letting a reader exception out.
+- **From review** (`architecture-reviewer` including Template K, `site-isolation-auditor`, `test-gap-analyzer`,
+  `api-contract-checker`; one blocker and two majors, all resolved or recorded):
+  - **the blocker**: the comparison's block had no wire shape (above);
+  - a restore's retry answer is declared on `RestoreAsync` (a retry without an `Idempotency-Key` meets 409 `post-changed`
+    with the restore already done); `PostRevisionRestored` says a route must answer with the post itself, or the editor's
+    next autosave is refused; `PostField.Slug` says a restore never applies it; the list's limits are named on the record;
+  - `BlockDocumentJson.Read` is internal; the "every format stays readable" prose now says what the code does (one format,
+    anything else refused, and a bump adds an arm rather than replacing one); the outcome enum is named a wire contract;
+    `Lazy` dropped from the compare path; the `PostsUnitOfWork` duplication is noted in both copies;
+    `LandedCommitFault` moved to `TwoSite/` beside `PlantedCommitFault`;
+  - the hash is documented as being of the words alone, so it is not site-unique and is never a key (tenancy.md rule 8);
+  - tests added: the stale version refused ahead of both the repeat and the window; a repeat inside the window answered
+    `unchanged`, not `coalesced`; an exactly-full last page; the default page size; a cursor used on another post's
+    history; both kinds listed; a published revision restored as a draft; a save just after a restore; a morning's
+    autosaves; a restore's landed retry, failed commit, cancellation, and six at once; a save waiting on an edit that holds
+    the post's row; a transient commit retried into one revision; a coalesced save leaving nothing tracked; a post whose
+    stored body is not ours and a revision in a format this build never wrote; every block kind compared on its own and a
+    post of every block compared through the database; every validator by field and message; every wire name pinned under
+    the hosts' serializer; the stored reader's refusals; a field's escaping golden; the golden read back and rewritten; and,
+    from the auditor, every call refused with no site entered, the cross-site refusals asked with the other site's true row
+    version, and A's row proved untouched after B's four attempts.
+  - **Mutations confirmed caught**: the stale check demoted below the repeat and the window (two tests), the repeat and
+    window decisions swapped (one), a full last page advertising a cursor (one), and the restore's replay check removed
+    (one). Each failed exactly the test written for it.
+- **Recorded, not changed.**
+  - The comparison writes and re-validates every block twice (once to key it, once as the reader checks the writer's
+    output) and keeps an `int[n+1, m+1]` table: bounded by `BlockDocumentLimits.MaxTopLevelBlocks`, so at worst about
+    2,000 validations and 4 MB for one call. PP5.12's compare route owes a rate limit; a hash instead of the canonical
+    string would trade CPU for memory and was not worth the churn.
+  - `PostsUnitOfWork` duplicates `RecipesUnitOfWork` line for line; backend.md prescribes a unit of work per module, so the
+    type is right. A third module is the moment to put the body in `Managers/Persistence` and leave each module the seam.
+  - A body built in code holding half a surrogate pair is written as U+FFFD by PP5.2's encoder rather than refused. Pinned
+    by a test. Unreachable: every body comes from the reader, which refuses it, or from this reader.
+  - History is never pruned, and the window plus the identical-hash rule are its only brakes. A client saving a changed
+    character every five minutes grows a post's history for as long as it keeps going; the save route owes a rate limit
+    (PP5.6) and PP14 decides whether history counts against storage.
+  - `IX_PostRevisions_Kind` has no `INCLUDE (ContentHash)`, to avoid regenerating a migration the local run may hold.
+- **Hand-offs.**
+  - PP5.6:
+    - wire autosave to `SaveDraftRevisionAsync` - or compose `PostRevisionRules` inside its own save, so the working copy
+      and its history are one transaction;
+    - SITE-010 belongs in a facade, never a controller: thread the account through, add `post-not-yours` (403, answered only
+      once the post is found on the caller's site), and give it role and two-site tests. PP18 needs the same seam, since
+      the publishing API goes through the same facades;
+    - a restore writes a body and the post's text: run the restored snapshot through the same validation a save uses, and
+      re-check that referenced media and recipes are the site's own (content.md) - a restore is a save, not a read;
+    - delete-draft becomes archive for a post that has history (`Restrict`), and `UX_Posts_Slug` must then release an
+      archived post's slug, or a blogger is told a slug is taken by a post they can no longer see;
+    - a `PostVersion` text form mirroring `RecipeVersion`, so the wire field and the validated field have one name and one
+      spelling; bind ids as `Guid` from the route and query, never these records;
+    - `[Idempotent]` on restore with the full answer set, and the save route described as safe to retry; rate limits per
+      post and per site; the route answers the post after a restore (its version and its words).
+  - PP5.12: the history, compare, and restore routes with `AssertIndistinguishableAsync`; pair a `removed` with the
+    `added` that follows it if the screen wants one change; any inline word diff is the screen's.
+  - PP5.14: writes `Published` revisions in this table (the check already admits them) and pins their ids; its snapshot
+    adds the referenced recipe revisions, media, and taxonomy under a new `SnapshotVersion`, keeping the format-1 arm.
+  - PP5.5 and PP6.1: taxonomy and images join the snapshot the same way, under a new `SnapshotVersion`.
+  - PP5.9: a block kind ever retired would make an old comparison throw; a format bump must keep every older arm.
+  - PP19.11a: erasure lists `PostRevisions` and changes its trigger on purpose.
+- **Not verified or left.**
+  - `aspire run` was not restarted, because the owner's own run is up. Its migration job applies `PostRevisions` when it
+    next runs; the integration tests apply it through the real migration service on every run.
+  - Two `MigrationWorkerTests` fail on this machine - they fail the same way at the base commit `7c80c4b` in a clean
+    worktree, with none of this prompt's code in the tree - so they are untouched here and unrelated.
+  - `dotnet format` was run on the changed and new files, not the whole solution.
+  - No screen, no route, and so no `aspire run` walk-through: there is nothing to try by hand until PP5.6.
+- **Tests.** `Posts/PostRevisionModelTests` (the table, its key, indexes, checks, trigger, the kind numbers, and every post
+  column frozen or left out on purpose); `Posts/PostSnapshotTests` (two goldens with their hashes, a field's escaping
+  golden, the golden read back and rewritten, the bytes ASCII, the wording corpus through every field and the body, a
+  CsCheck property that any well-formed text round-trips and rewrites identically, a lone surrogate refused at every field,
+  the body embedded as its own writer writes it, a snapshot of a row, and the reader's refusals);
+  `Posts/PostRevisionRulesTests` (the window, the clock backwards, offsets, versions, repeats, numbering and overflow, a
+  new revision, what a restore keeps and applies, and the cursor); `Posts/PostRevisionDiffTests` (fields exactly, 13 block
+  edits as one readable script each, where each block was and is, a change that only the canonical JSON would catch, every
+  block kind compared on its own, determinism, and a 400-block post with one edit); `Posts/PostRevisionContractTests`
+  (every wire name pinned under the hosts' serializer, every value of every wire enum, a compared block on the wire, and
+  every validator by field and message, accepted and refused); `Posts/PostRevisionsFacadeTests` (54 cases: the first save,
+  coalescing and its window, repeats, both kinds, the wording corpus, stale versions ahead of both decisions, not found,
+  validation, landed and transient retries, a failed commit, cancellation, saves and restores at once, a save waiting on an
+  edit that holds the row, paging, comparison including the working copy and a post of every block, restore in all its
+  shapes, a morning's autosaves, a body that is not ours, a format this build never wrote, and every call with no site);
+  `Persistence/PostRevisionSchemaTests` (the trigger against every column, a delete and a bulk delete, each check by name,
+  nulls, the unique number, another site's post, no post at all, `Restrict` through EF Core and raw SQL, a whole snapshot
+  byte for byte, the migration's shape, and the rollback guard); `TwoSite/PostRevisionsTwoSiteTests` (the append-only
+  floor, the locked read and its lock modes with a twin, every revision read, A's post answered to B exactly as a post
+  that never existed on all four calls with A's row proved untouched, A's revision no revision of B's post, twin ids
+  numbered per site, and a save never a repeat of another site's). `AppendOnlyGuardTests`, `SiteOwnershipModelTests`,
+  `MigrationServiceRegistrationTests` and `TwoSiteHarness` list the new table; `BlockDocumentJsonTests` gains the stored
+  reader's refusals and its round trip.
+- **Verification.** `dotnet build PantryPress.slnx`: 0 warnings, 0 errors. `dotnet test` over the affected suites (Posts,
+  Recipes, Persistence, TwoSite, module boundaries): 3,022 of 3,025. The three failures are all pre-existing and untouched
+  here - PP4.16's recorded `RecipeJsonLdCorpusTests` blocker, and two `MigrationWorkerTests` that fail the same way at the
+  base commit `7c80c4b` in a clean worktree. `MigrationServiceRegistrationTests` lists `PostRevisions` as the seventeenth
+  migration with no pending model changes, and the integration suites run against the schema the migration service
+  applied. `dotnet format PantryPress.slnx --verify-no-changes` on every changed and new file: clean. Four mutations, each
+  caught by the one test written for it.
 
 ### PP5.5 Categories and tags
 

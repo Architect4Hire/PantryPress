@@ -7,6 +7,7 @@ using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Managers.Time;
 using PantryPress.Domain.Modules.Accounts;
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Recipes;
 using PantryPress.Domain.Modules.Sites.Contracts;
 using PantryPress.MigrationService;
@@ -160,6 +161,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(cacheConnection));
         services.AddSites();
         services.AddRecipes();
+        services.AddPosts();
         domainServices?.Invoke(services);
 
         SiteFactory? site = null;

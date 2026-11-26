@@ -629,33 +629,6 @@ public sealed class RecipeRevisionsFacadeTests(MigratedDatabase database) : IAsy
         public DateTimeOffset UtcNow => now;
     }
 
-    // A commit that reaches the server and then loses its answer once, as a dropped connection would, with a strategy that
-    // retries exactly that fault once.
-    internal sealed class LandedCommitFault : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
-    {
-        public int Attempts { get; private set; }
-
-        public void Configure(DbContextOptionsBuilder options)
-        {
-            new Microsoft.EntityFrameworkCore.Infrastructure.SqlServerDbContextOptionsBuilder(options).ExecutionStrategy(d => new RetryOnce(d));
-            options.AddInterceptors(this);
-        }
-
-        public override Task TransactionCommittedAsync(
-            System.Data.Common.DbTransaction transaction,
-            Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default) =>
-            ++Attempts == 1 ? throw new Lost() : Task.CompletedTask;
-
-        private sealed class Lost() : Exception("A commit that landed, and whose answer was lost.");
-
-        private sealed class RetryOnce(Microsoft.EntityFrameworkCore.Storage.ExecutionStrategyDependencies dependencies)
-            : Microsoft.EntityFrameworkCore.Storage.ExecutionStrategy(dependencies, maxRetryCount: 1, maxRetryDelay: TimeSpan.Zero)
-        {
-            protected override bool ShouldRetryOn(Exception exception) => exception is Lost;
-        }
-    }
-
     // A commit that always fails, before it reaches the server, with no retry strategy to try again.
     private sealed class FailingCommit : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
     {

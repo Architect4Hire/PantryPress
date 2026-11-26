@@ -540,6 +540,65 @@ namespace PantryPress.MigrationService.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostRevision", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("SnapshotVersion")
+                        .HasColumnType("int");
+
+                    b.HasKey("SiteId", "Id");
+
+                    b.HasIndex("SiteId", "PostId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PostRevisions_Number");
+
+                    b.HasIndex("SiteId", "PostId", "Kind", "Number")
+                        .HasDatabaseName("IX_PostRevisions_Kind");
+
+                    b.ToTable("PostRevisions", null, t =>
+                        {
+                            t.HasTrigger("TR_PostRevisions_Immutable");
+
+                            t.HasCheckConstraint("CK_PostRevisions_Kind", "[Kind] IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_PostRevisions_Number", "[Number] >= 1");
+
+                            t.HasCheckConstraint("CK_PostRevisions_Snapshot", "ISJSON([Snapshot]) = 1");
+
+                            t.HasCheckConstraint("CK_PostRevisions_SnapshotVersion", "[SnapshotVersion] >= 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("PantryPress.Domain.Modules.Recipes.Allergen", b =>
                 {
                     b.Property<string>("Code")
@@ -4085,6 +4144,15 @@ namespace PantryPress.MigrationService.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostRevision", b =>
+                {
+                    b.HasOne("PantryPress.Domain.Modules.Posts.Post", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId", "PostId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

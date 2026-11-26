@@ -29,6 +29,47 @@ public static class BlockDocumentJson
 
     public static string Write(BlockDocument document) => Encoding.UTF8.GetString(WriteUtf8(document));
 
+    /// <summary>
+    /// The document <paramref name="json"/> holds, read back through the same schema that wrote it (PP5.4): a stored body
+    /// or a revision's, never a caller's bytes, which <c>BlockDocumentReader</c> reads at the facade edge instead. Anything
+    /// this writer did not write - broken JSON, a stored <c>null</c>, an unknown node, a document from a format this build
+    /// has never written - is a <see cref="FormatException"/>, because nothing else is ever stored. Internal, like the rest
+    /// of Business: a host reaches Posts through its contracts.
+    /// </summary>
+    internal static BlockDocument Read(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        return Checked(Bound(() => JsonSerializer.Deserialize<BlockDocumentInput>(json, ReadBack)));
+    }
+
+    /// <summary>The document <paramref name="element"/> holds, read like <see cref="Read(string)"/>.</summary>
+    internal static BlockDocument Read(JsonElement element) =>
+        Checked(Bound(() => element.Deserialize<BlockDocumentInput>(ReadBack)));
+
+    private static BlockDocumentInput Bound(Func<BlockDocumentInput?> bind)
+    {
+        try
+        {
+            return bind() ?? throw Malformed("it is null");
+        }
+        catch (JsonException e)
+        {
+            throw Malformed(e.Message);
+        }
+    }
+
+    private static BlockDocument Checked(BlockDocumentInput input)
+    {
+        var failures = new List<string>();
+        var document = BlockDocumentReader.Read(input, string.Empty, (path, message) => failures.Add($"{path}: {message}"));
+        return document is not null && failures.Count == 0
+            ? document
+            : throw Malformed(string.Join("; ", failures));
+    }
+
+    private static FormatException Malformed(string why) =>
+        new($"A stored block document is not one this writer wrote: {why}.");
+
     public static byte[] WriteUtf8(BlockDocument document)
     {
         var bytes = Unchecked(document);

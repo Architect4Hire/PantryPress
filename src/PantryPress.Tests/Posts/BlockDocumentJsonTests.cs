@@ -119,4 +119,36 @@ public sealed class BlockDocumentJsonTests
             Assert.Equal(provider, Assert.IsType<VideoBlock>(read.Blocks[0]).Provider);
         }
     }
+
+
+    // PP5.4 reads a stored document back through this reader: a body on a post's row, or a revision's snapshot. Only this
+    // writer's own output is ever stored, so anything else is a bug - broken JSON, a stored null, a format this build never
+    // wrote, or a document the schema refuses - and says so rather than being read as a post.
+    [Theory]
+    [InlineData("not json at all")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("""{"version":2,"doc":{"type":"doc","content":[{"type":"paragraph"}]}}""")]
+    [InlineData("""{"version":1,"doc":{"type":"doc","content":[]}}""")]
+    [InlineData("""{"version":1,"doc":{"type":"doc","content":[{"type":"marquee"}]}}""")]
+    [InlineData("""{"version":1,"doc":{"type":"doc","content":[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"x"}]}]}}""")]
+    [InlineData("""{"version":1,"doc":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}],"text":"x"}]}]}}""")]
+    public void A_stored_document_this_writer_never_wrote_is_a_format_exception(string json)
+    {
+        var refused = Assert.Throws<FormatException>(() => BlockDocumentJson.Read(json));
+
+        Assert.Contains("not one this writer wrote", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_kind_of_block_round_trips_through_the_stored_reader()
+    {
+        foreach (var block in OneOfEach)
+        {
+            var written = BlockDocumentJson.Write(new BlockDocument([block]));
+
+            Assert.Equal(written, BlockDocumentJson.Write(BlockDocumentJson.Read(written)));
+        }
+    }
 }

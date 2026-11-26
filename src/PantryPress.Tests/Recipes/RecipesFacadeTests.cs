@@ -418,7 +418,7 @@ public sealed class RecipesFacadeTests(MigratedDatabase database) : IAsyncLifeti
 
         async Task<(T Result, int Attempts)> OnceLostAsync<T>(Func<IRecipesFacade, Task<T>> call)
         {
-            var fault = new RecipeRevisionsFacadeTests.LandedCommitFault();
+            var fault = new LandedCommitFault();
             await using var retrying = await TwoSiteHarness.CreateAsync(database, configure: fault.Configure);
             await using var scope = retrying.In(world.A.Id);
             return (await call(scope.ServiceProvider.GetRequiredService<IRecipesFacade>()), fault.Attempts);

@@ -14,7 +14,7 @@ namespace PantryPress.Tests.Persistence;
 public sealed class AppendOnlyGuardTests
 {
     // Every append-only type in the model: a new one marks itself and joins this list on purpose.
-    private static readonly Type[] AppendOnlyTypes = [typeof(RecipeRevision)];
+    private static readonly Type[] AppendOnlyTypes = [typeof(RecipeRevision), typeof(PantryPress.Domain.Modules.Posts.PostRevision)];
 
     private static CancellationToken Timeout => CancellationToken.None;
 

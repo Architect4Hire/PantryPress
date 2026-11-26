@@ -21,4 +21,10 @@ public static class PostLimits
 
     /// <summary>The same ceiling as a link in the body (<see cref="BlockDocumentLimits.MaxLinkLength"/>).</summary>
     public const int MaxCanonicalUrlLength = BlockDocumentLimits.MaxLinkLength;
+
+    /// <summary>A screen's worth of a post's history, with room to scroll (POST-003; PP5.4, PP5.12).</summary>
+    public const int DefaultRevisionPageSize = 20;
+
+    /// <summary>The most versions one page of history answers with (api-contract.md: a page is at most a hundred).</summary>
+    public const int MaxRevisionPageSize = 100;
 }
