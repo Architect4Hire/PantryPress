@@ -460,7 +460,7 @@ settings (PP-D17), so accessibility and the performance budget hold on every pag
 
 | ID | Requirement |
 | --- | --- |
-| POST-001 | Posts are stored as a versioned block document (DECIDE editor library; default TipTap/ProseMirror via an Angular wrapper) with an allow-listed block and mark schema. |
+| POST-001 | Posts are stored as a versioned block document (editor library: TipTap 3 through an Angular wrapper of our own, decided 2026-11-26 at PP5.1) with an allow-listed block and mark schema. |
 | POST-002 | Blocks: paragraph (bold, italic, link), heading, image, gallery, list, quote, tip and note callouts, allow-listed video embed, recipe card (reference), and divider. |
 | POST-003 | Autosave drafts, revision history with compare and restore, and an "unsaved changes" guard. |
 | POST-004 | Post fields: title, slug, excerpt, featured image, pinnable image, categories, tags, author, SEO title, meta description, and canonical override. |
@@ -760,7 +760,7 @@ These belong in CreatorPantry's own prompt library, not this one, and depend on 
 | PP-D11 | Ad networks on the allow-list | AdSense plus one network chosen at PP15 |
 | PP-D13 | Front Door Premium upgrade threshold | Sustained attack or revenue threshold |
 | PP-D16 | Owner of shared Azure resources | **Decided 2026-10-24:** the Terraform `platform` stack in the PantryPress repo |
-| POST-001 | Editor library | TipTap (ProseMirror) through an Angular wrapper |
+| POST-001 | Editor library | **Decided 2026-11-26:** TipTap 3 through a thin Angular wrapper of our own (not `ngx-tiptap`) |
 | DOM-001 | Custom-domain allowance per plan | Plus: one per account; Pro: one per site |
 | D-13b | Custom domains beyond one Front Door Standard profile (100 per profile) | A second profile, or Premium, before 80 on a profile; PP17.1 checks the platform-wide count |
 | ENG-003 | Spam challenge vendor | Cloudflare Turnstile |

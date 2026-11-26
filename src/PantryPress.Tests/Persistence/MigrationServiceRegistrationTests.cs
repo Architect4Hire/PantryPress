@@ -25,7 +25,7 @@ public sealed class MigrationServiceRegistrationTests
         // PP1.4 adds the second one, which seeds the PlatformAdmin role row (ACCT-005); PP1.9 the idempotency keys; PP1.10
         // the transactional outbox; PP1.11 the append-only audit log; PP1.12 the signed-out sessions; PP2.2 the sites;
         // PP2.3 their members; PP2.8 the reserved slugs; PP2.9 the site hosts; PP2.11 the invitations; PP4.1 the recipe
-        // vocabulary; PP4.3 the recipes; PP4.4 their revisions.
+        // vocabulary; PP4.3 the recipes; PP4.4 their revisions; PP4.11a the library's columns; PP5.3 the posts.
         Assert.Collection(
             db.Database.GetMigrations(),
             first => Assert.EndsWith("_InitialIdentity", first, StringComparison.Ordinal),
@@ -42,7 +42,8 @@ public sealed class MigrationServiceRegistrationTests
             twelfth => Assert.EndsWith("_RecipeVocabulary", twelfth, StringComparison.Ordinal),
             thirteenth => Assert.EndsWith("_Recipes", thirteenth, StringComparison.Ordinal),
             fourteenth => Assert.EndsWith("_RecipeRevisions", fourteenth, StringComparison.Ordinal),
-            fifteenth => Assert.EndsWith("_RecipeLibrary", fifteenth, StringComparison.Ordinal));
+            fifteenth => Assert.EndsWith("_RecipeLibrary", fifteenth, StringComparison.Ordinal),
+            sixteenth => Assert.EndsWith("_Posts", sixteenth, StringComparison.Ordinal));
         Assert.False(db.Database.HasPendingModelChanges());
     }
 

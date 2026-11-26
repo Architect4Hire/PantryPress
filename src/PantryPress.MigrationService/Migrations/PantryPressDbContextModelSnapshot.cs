@@ -17,7 +17,7 @@ namespace PantryPress.MigrationService.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -446,6 +446,98 @@ namespace PantryPress.MigrationService.Migrations
                         .HasDatabaseName("IX_RevokedSessions_ExpiresAt");
 
                     b.ToTable("RevokedSessions", (string)null);
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.Post", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AuthorAccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CanonicalUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Excerpt")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("FirstPublishedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("MetaDescription")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<DateTimeOffset?>("ScheduledAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SeoTitle")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("SiteId", "Id");
+
+                    b.HasIndex("SiteId", "Slug")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Posts_Slug");
+
+                    b.ToTable("Posts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Posts_Body", "ISJSON([Body]) = 1");
+
+                            t.HasCheckConstraint("CK_Posts_CanonicalUrl", "[CanonicalUrl] IS NULL OR (LEN([CanonicalUrl]) > 8 AND LEFT([CanonicalUrl], 8) = 'https://' COLLATE Latin1_General_100_BIN2) OR (LEN([CanonicalUrl]) > 7 AND LEFT([CanonicalUrl], 7) = 'http://' COLLATE Latin1_General_100_BIN2)");
+
+                            t.HasCheckConstraint("CK_Posts_FirstPublishedAt", "([Status] = 0 AND [FirstPublishedAt] IS NULL) OR ([Status] IN (2, 3) AND [FirstPublishedAt] IS NOT NULL) OR [Status] = 1");
+
+                            t.HasCheckConstraint("CK_Posts_ScheduledAt", "([Status] = 1 AND [ScheduledAt] IS NOT NULL) OR ([Status] <> 1 AND [ScheduledAt] IS NULL)");
+
+                            t.HasCheckConstraint("CK_Posts_Slug_Shape", "LEN([Slug]) BETWEEN 1 AND 100 AND [Slug] NOT LIKE '%[^a-z0-9-]%' COLLATE Latin1_General_100_BIN2 AND [Slug] NOT LIKE '-%' AND [Slug] NOT LIKE '%-' AND [Slug] NOT LIKE '%--%'");
+
+                            t.HasCheckConstraint("CK_Posts_Status", "[Status] IN (0, 1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_Posts_Text", "([Excerpt] IS NULL OR LEN([Excerpt]) > 0) AND ([SeoTitle] IS NULL OR LEN([SeoTitle]) > 0) AND ([MetaDescription] IS NULL OR LEN([MetaDescription]) > 0)");
+
+                            t.HasCheckConstraint("CK_Posts_Title", "LEN([Title]) > 0");
+
+                            t.HasCheckConstraint("CK_Posts_UpdatedAt", "[UpdatedAt] >= [CreatedAt]");
+                        });
                 });
 
             modelBuilder.Entity("PantryPress.Domain.Modules.Recipes.Allergen", b =>

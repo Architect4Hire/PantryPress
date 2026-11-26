@@ -762,13 +762,15 @@ the shape of the system.
 | D-08 | Angular fits the 100 KB budget, or hydration off with vanilla islands | Incremental hydration | PP7.2 |
 | D-02 | Front Door stale-on-error | Long TTL plus purge | PP9.4 |
 | D-07 | One UI library or two | One library, two entry points | PP3 |
-| POST-001 | Editor library | TipTap through an Angular wrapper | PP5.1 |
 | D-13b | Custom domains beyond one Front Door Standard profile (100 per profile) | A second profile, or Premium, before 80 on a profile | PP17.1 |
 | D-10 | Trial or free Starter (ADR 0010 is still Proposed) | 14-day trial | PP14 |
 | D-17 | Plus versus Pro Studio split | Plus gets all but textures and Banner and Masthead | PP11 |
 | PP7.12 | Page-data versions kept | 5 | PP7.12 |
 | PP18.6 | API update after an editor change | None; the prompt must ask | PP18.6 |
 | SITE-004, PP7.3, PP8.10 | Slug renames per year, video hosts, search index size | None; each prompt must ask | Named prompt |
+
+**POST-001 closed (2026-11-26):** the editor is TipTap 3 through a thin Angular wrapper of our own, decided by the
+owner after the PP5.1 spike.
 
 **D-16 closed early (2026-10-24):** as this note used to suggest, D-16 closed ahead of PP9.1, together with
 OPS-001. The shared resources are the Terraform `platform` stack in this repository, one set per environment.

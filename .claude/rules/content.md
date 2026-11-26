@@ -5,7 +5,22 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
 ## Block document
 
 - Posts and site pages are versioned block documents with an allow-listed block and mark schema
-  (default editor: TipTap/ProseMirror through an Angular wrapper).
+  (editor: TipTap 3 through a thin Angular wrapper of our own, never `ngx-tiptap` or `StarterKit`; POST-001,
+  decided at PP5.1).
+- The document is `{ "version": 1, "doc": … }`: the editor's ProseMirror JSON in a versioned envelope (PP5.2).
+  `BlockDocumentReader` (Posts' Business) is the authority, because the editor checks no attribute in stored JSON: it
+  refuses, at each failure's JSON path, anything the editor cannot write - an unknown node, mark, attribute, or key; a
+  block out of place; marks out of the order `link`, `bold`, `italic` or repeated; an empty `content` or `marks`; two
+  neighbouring runs with the same marks. Key case, key order, white space, and a repeated key are the binder's (the last
+  wins), so what is stored and hashed is always `BlockDocumentJson`'s canonical writing of what the reader returned, never
+  the request's bytes; the writer refuses a document built in code that breaks the schema. The admin types
+  (`core/posts/block-document.ts`) mirror the contracts, held together by `BlockDocumentExampleTests`.
+- Headings are levels 2 and 3, with no marks. Callouts hold paragraphs and lists, quotes paragraphs only; a list item is a
+  paragraph and at most one nested list, three deep; a paragraph has no line break. Limits: `BlockDocumentLimits`.
+- Links are absolute `https:`, `http:`, or `mailto:`, printable ASCII, with none of `` " < > ` { } | ^ `` and no user name
+  before the host. A video is a host (YouTube or Vimeo) and an id, never an address. A photo is a media id with this
+  post's words for it. A recipe card is a recipe id. That a referenced recipe or photo is the site's own is checked where
+  a save is made, never by the reader.
 - Post blocks: paragraph (bold, italic, link), heading, image, gallery, list, quote, tip and note callouts,
   allow-listed video embed, recipe card (reference), divider.
 - Site-page extras: section blocks from the section library and page blocks (intro, FAQ, social links,

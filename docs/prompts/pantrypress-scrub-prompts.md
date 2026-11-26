@@ -5726,7 +5726,7 @@ file and line, a test, or a run.
 
 ## PP5 — Posts, editor, and publishing
 
-### PP5.1 Editor library spike
+### PP5.1 Editor library spike - done
 
 ```text
 SCOPE: Evaluate the editor library (default TipTap/ProseMirror via an Angular wrapper) against POST-001/002:
@@ -5735,7 +5735,54 @@ CONSTRAINT: POST-001; frontend.md.
 BEHAVIOR: Verify current versions, build a throwaway proof, and recommend. Stop for the owner's decision.
 ```
 
-### PP5.2 Block document schema
+*PP5.1 delivery note (2026-11-26):* report only; no product code changed. **Recommendation: TipTap 3 with a thin Angular
+wrapper of our own, not ngx-tiptap. Accepted by the owner the same day;** POST-001 is closed in the decision log.
+
+- **Versions (npm, 2026-11-26).** `@tiptap/core` and `@tiptap/pm` 3.35.0 (MIT, 2026-11-20); `prosemirror-model` 1.25.13,
+  `prosemirror-view` 1.44.0 (MIT); `ngx-tiptap` 15.0.0 (MIT, one maintainer, peer `@angular/core >=22`, released
+  2026-10-02, four months after Angular 22.0.0); Lexical 0.53.0 (MIT); Editor.js 2.31.7 (Apache-2.0); Quill 2.0.3
+  (BSD-3, no release since 2025-01); CKEditor 5 49.1.0 (GPL-2.0-or-later or commercial); BlockNote 0.57.0 (MPL-2.0, UI
+  React only).
+- **The proof** (throwaway, outside the repo): Angular 22.2, zoneless, strict templates; the POST-002 set built from
+  single extensions (never StarterKit) as two schemas from one list, posts and site pages; an own wrapper (one component
+  and a 40-line Angular node view for the recipe card) beside an ngx-tiptap route. 16 vitest tests (jsdom) and 10
+  Playwright tests (Chromium, axe) under the admin CSP, `ContentSecurityPolicies.Document`; 27 of 27 at `--repeat-each=3`.
+- **Against the criteria.**
+  - *Schema control:* met. The schema holds exactly the POST-002 nodes and the marks bold, italic, and link. A hostile
+    paste (scripts, iframes, handlers, styles, tables, columns, `<u>`, `h1`, `javascript:` and `data:` links, hot-linked
+    `<img>`, a bad callout kind, a foreign video host) keeps only the schema; `h1` becomes a paragraph; marks per node
+    (headings take none); a recipe card is refused on a site page and inside a callout.
+  - *Custom nodes:* met. Callout (`tip`, `note`), media-id image and gallery, host-and-id video (allow-listed, never an
+    iframe in the editor), and the recipe card as an Angular OnPush component inside the document, removable.
+  - *Accessibility:* axe clean at WCAG 2.2 AA with every block in the document; the surface is a named multi-line
+    textbox; Ctrl+B, Ctrl+I, Ctrl+Z; the toolbar is one tab stop with arrow keys, reached by Alt+F10, left by Escape;
+    Markdown-style input rules. Not tested: a screen reader, IME, mobile. PP5.7 owes an NVDA and VoiceOver pass.
+  - *Bundle size:* one lazy chunk, 106.6 KB brotli (124.6 KB gzip, 388 KB raw), 60% of it ProseMirror; the admin initial
+    bundle is unchanged. The site app must never import it (RND-007). The editor sets no inline style attributes and
+    adds no `<style>` element with `injectCSS: false`, so a later hash-based CSP is open to it.
+  - *Serialization:* `getJSON()` is canonical (marks in schema order, default attributes filled) and round-trips every
+    block byte for byte. An unknown node or misplaced block in stored JSON raises `contentError` (with
+    `enableContentCheck`).
+- **What binds PP5.2 and PP5.7.**
+  1. The editor does not check attribute values in stored JSON: a `javascript:` href loads, a bad callout kind is kept,
+     an unknown attribute is dropped silently. The .NET validator is the authority; the client validates on load too.
+  2. TipTap's Link carries `target`, `rel`, `class`, and `title`, and a paste fills `target="_blank"`. Trim it to
+     `href` (proved), or write our own mark, which also drops `linkifyjs` (11 KB brotli).
+  3. A pasted recipe card, image, or video names any id. The server checks every reference is the site's (two-site).
+  4. The validator requires the canonical form (or produces it), so revision hashes stay stable.
+  5. A pasted web image is dropped (MED-001); PP5.8 may offer to upload it instead. Table cells paste run together.
+  6. Headings are `h2` and `h3` here, an assumption for PP5.2 (the title is the page's `h1`).
+  7. Chromium reports a CSP violation for every inline handler parsed into ProseMirror's inert paste document. None
+     runs: eight XSS vectors pasted with no CSP at all set no flag and reached nothing live. It is report noise only.
+- **Alternatives.** ngx-tiptap works and costs 0.7 KB brotli more, but has one maintainer, lagged Angular 22 by four
+  months, makes node views inherit its base class, and defaults its forms binding to HTML; the wrapper it replaces is
+  ours in two small files. Raw ProseMirror is 62 KB brotli at rough parity, 44 KB less on a lazy route, for writing the
+  commands, rules, and keymaps TipTap gives, and TipTap exposes ProseMirror whenever needed. Lexical (74 KB brotli) has
+  no Angular binding either, and its JSON carries `style`, `format`, `indent`, and `direction` on every node (proved),
+  per-element styling that PP-D18 forbids. Quill's Delta cannot nest a callout. Editor.js keeps inline formatting as
+  HTML strings inside its JSON. CKEditor 5 is GPL or commercial. BlockNote and Slate are React.
+
+### PP5.2 Block document schema - done
 
 ```text
 SCOPE: Define the versioned block document schema (.NET model and TypeScript types) with the POST-002 blocks
@@ -5745,7 +5792,50 @@ RESTRICTION: Unknown blocks and marks are rejected. Links are http, https, or ma
 BEHAVIOR: Plan, wait for approval, implement with validation tests.
 ```
 
-### PP5.3 Posts module and post entity
+*PP5.2 delivery note (2026-11-26):* the plan was approved as written, with its four defaults (video as a host and an id,
+alt text on the block, the content rules, the limits). Delivered as planned, plus the review fixes below.
+
+- **Shipped.** `Modules/Posts/` begins: `Contracts/` (`BlockDocumentInput`, the typed `BlockDocument` records,
+  `BlockDocumentSchema`'s wire names, `BlockDocumentLimits`), `Business/` (`BlockDocumentReader`, `BlockDocumentJson`,
+  `BlockLinks`, `BlockText`, `BlockVideos`, all pure), `Validation/BlockDocumentInputValidator`, and `AddPosts()` in
+  ApiService. The admin app gets `core/posts/block-document.ts` (types whose mark lists admit only the canonical order),
+  `block-document.examples.ts` (`EVERY_BLOCK`, strict JSON, held to the types by `satisfies`), and a spec. No entity,
+  migration, route, or UI.
+- **From review** (`architecture-reviewer`, `test-gap-analyzer`; no blockers):
+  - half of a surrogate pair inside an attribute (an emoji cut in two in alt text) threw from `JsonElement.GetString`, a
+    500; it is now refused at its path (proved by probe first, then by test, then by mutation);
+  - lists stopped being read past the depth limit, so an in-process caller cannot recurse without bound (10,000 deep:
+    one failure);
+  - the writer reads its own output back and throws on a document built in code that breaks the schema, and on an
+    enum value or block it has no name for;
+  - links refuse `` " < > ` { } | ^ ``; alt text counts toward the text limit and each gallery photo toward the parts;
+    the encoder is named; `version` binds strictly; messages name no browser;
+  - tests: binder behaviour, totals on and one past each limit, depth in numbered, mixed, and callout lists, more link
+    tricks, every code unit against `RecipeText`, pinned canonical bytes, every block kind and enum value round-tripped,
+    the app's callout kinds and video hosts, and nine more TypeScript refusals. Mutation: removing the broken-string
+    catch or the gallery-photo count fails 9 tests.
+- **Recorded, not changed.** The binder (ASP.NET Core's web defaults) settles key case, key order, white space, and a
+  repeated key (the last wins, and the last is what is checked); a value of the wrong JSON kind is its 400. Harmless
+  because only the writer's bytes are stored, which binds what follows.
+- **Hand-offs.**
+  - PP5.3, PP5.4, PP5.6: store and hash only `BlockDocumentJson.WriteUtf8` of the document the reader returned, never
+    the request bytes. Read once in the facade and keep the result (the validator reads and discards).
+  - PP5.6: declare the binder's 400; give the OpenAPI document a schema for the tree (it binds as a loose dictionary
+    today), and run `api-contract-checker`; check that a referenced recipe and photo are the site's own (two-site).
+  - PP5.7: TipTap extensions trimmed to this schema (the link to `href`, `orderedList` without TipTap's `type`, list
+    items of a paragraph and one list, headings 2 and 3 without marks), links normalized and percent-encoded before
+    they are set, and the editor loads `EVERY_BLOCK` and gives it back unchanged.
+  - PP5.9: read a video's id from a pasted address; PP7.3 builds the embed address from host and id.
+  - PP10: a page kind (no recipe card; section and page blocks). PP18: the Publish Format maps onto this reader.
+- **Not verified.** A run under `aspire run` (no route or screen to try yet). The OpenAPI shape (no route yet).
+  `dotnet format` on the whole solution (run on the changed files: clean).
+- **Verification.** `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  `dotnet test`: 4,296 of 4,297; the one failure is PP4.16's recorded blocker (`RecipeJsonLdCorpusTests`), untouched
+  here. The Posts and boundary tests: 434 of 434. `dotnet format --verify-no-changes` on the changed files: clean.
+  `npm run lint`: clean. `ng test pantrypress-admin`: 549 of 549. Prettier: the new files clean (33 older files are
+  not, as before).
+
+### PP5.3 Posts module and post entity - done
 
 ```text
 SCOPE: Create Modules/Posts/ and add Post with POST-004 fields and status Draft | Scheduled | Published |
@@ -5753,6 +5843,93 @@ Unpublished.
 CONSTRAINT: POST-004; Template C.
 BEHAVIOR: Plan, wait for approval, migrate, test.
 ```
+
+*PP5.3 delivery note (2026-11-26):* the plan was approved as written, with its four defaults (slug unique among all of a
+site's posts, images wait for PP6.1, the body on the row, one nullable author). Delivered as planned, except the slug's
+column type, below.
+
+- **Shipped.** One site-owned, private table in `Modules/Posts/` (PP-D06): the working copy, which page data never reads.
+  - `Post` (`ISiteOwned`): title, slug, excerpt, the block-document body, `AuthorAccountId`, SEO title, meta description,
+    canonical URL, `Status`, `ScheduledAt`, `FirstPublishedAt`, created and updated times, and a `rowversion`. Key
+    `(SiteId, Id)`; `UX_Posts_Slug (SiteId, Slug)` unique, unfiltered. No foreign key at all.
+  - The body has a private setter: `SetBody(BlockDocument)` stores `BlockDocumentJson.Write` of it, and a new post holds
+    `Post.EmptyBody` (one empty paragraph, which the reader takes back).
+  - `Contracts/`: `PostId`, `PostStatus` (Draft 0, Scheduled 1, Published 2, Unpublished 3), `PostLimits` (title 200,
+    slug 100, excerpt 500, SEO title 100, meta description 320, canonical URL 2,048).
+  - Nine checks: title and the optional texts not blank; the slug's shape (the site slug's, at 100); the body is JSON;
+    the canonical URL begins `https://` or `http://` exactly, with something after; the status is one of the four;
+    `ScheduledAt` exactly while Scheduled; `FirstPublishedAt` none for a draft and always once Published or Unpublished
+    (either while Scheduled); `UpdatedAt >= CreatedAt`.
+  - Migration `Posts` (`20261126160318`) adds one table and one index, nothing else. Its rollback refuses while any post
+    exists (`THROW 51016`, under `TABLOCKX, HOLDLOCK`).
+  - `ModuleBoundaryTests` gains the edge Posts → Accounts (`AccountId`).
+- **What differs from the plan.** The slug is `nvarchar(100)` under `Latin1_General_100_BIN2`, not `varchar`. Proved
+  against the server: through EF Core and raw SQL alike, a `varchar` column stored a full-width "a", "ā", and "ı" as the
+  ASCII letters they resemble, past the shape check, so a slug was silently rewritten (or could clash with another).
+  Unicode lets the check see the letter sent. The site slug's `varchar` column (PP2.2) behaves the same; `SlugPolicy`
+  guards it in .NET, and it is not changed here.
+- **From review** (`architecture-reviewer` as Template K, `site-isolation-auditor`, `test-gap-analyzer`; no blockers):
+  - comments made true: `FirstPublishedAt` appears only on publishing, so an imported draft carries none (its original
+    date is set when it is first published, PP20); `Scheduled` means not live now; the slug check is a backstop under
+    the save's ASCII check;
+  - a comment naming the site table's configuration tripped the tenant-root boundary scan, and was reworded;
+  - tests added: a scheduled draft refused by the scheduled check alone; the rollback guard's accept side on an empty
+    table and its lock; the migrated slug column's type and collation read from `sys.columns`; the status check's text
+    and the slug check's collation pinned; the body's setter private, not just non-public; SEO title and meta
+    description through the wording corpus; `http://` padded with spaces;
+  - mutation: a draft allowed a publish time, and a guard that always throws, each fail exactly the new test.
+- **Recorded, not changed.** The body stays `nvarchar(max)`: today's writer escapes everything outside ASCII, but that is
+  a property of the writer, not a contract, and a `varchar` column would best-fit anything that changed it (recipe
+  snapshots are `nvarchar` too). `CK_Posts_Status` can't be told apart from `CK_Posts_FirstPublishedAt` by any row, so
+  its text is pinned. POST-010's review state (PP5.17) is a column of its own, never a fifth status; the status checks list
+  values one by one, so a new one fails closed.
+- **Tests.** `Posts/PostModelTests` (table, key, checks by name, exact columns, sizes, slug type and index, author,
+  version, ids, status numbers and check text, the empty body, the canonical body); `Persistence/PostSchemaTests`
+  against the migrated schema (every field back exactly, the wording corpus, `EVERY_BLOCK` byte for byte, every limit on
+  both sides, over-long text refused not cut through EF Core and raw SQL, a slug twice on one site, slugs outside ASCII
+  and look-alikes through EF Core and raw SQL, 52 refusals and 6 accepted moves, a stale save, the rollback guard both
+  ways, the migrated slug column); `TwoSite/PostsTwoSiteTests` (`AssertSiteOwnedIsolatedAsync<Post>`, the same slug on
+  two sites each finding its own, the same id on two sites with a delete on one, a bulk write by a shared slug).
+  `IdentityModelTests`, `MigrationServiceRegistrationTests` (sixteenth migration, no pending model changes), and
+  `SiteOwnershipModelTests` list the post. `BlockDocumentExampleTests.Example()` became `internal` for reuse.
+- **Hand-offs.**
+  - PP5.4: a revision is `ISiteOwned` and `IAppendOnly`, keyed to `Posts (SiteId, Id)`, with
+    `AssertAppendOnlySiteOwnedIsolatedAsync` and a test that B cannot file a revision under A's post id. Freeze no
+    account data (the author's id or name) into a revision; resolve the byline when page data is built. Decide with PP5.6
+    how a draft is deleted: if revisions keep a deleted draft's row, `UX_Posts_Slug` must release its slug (a filtered
+    index), or a blogger is told a slug is taken by a post they can no longer see.
+  - PP5.5: categories, tags, and their join rows are site-owned, keyed by site on both sides, with a test that B's post
+    cannot be linked to A's category or tag id, and the same slug on two sites.
+  - PP5.6:
+    - `AuthorAccountId` arrives in a body (the sidebar chooses it), so the facade checks it is an active member of the
+      resolved site, through a Sites contract keyed by that site, answered like a missing member; an Author's save never
+      changes it; a two-site test sets B's author to A's member and is refused;
+    - a slug is checked for ASCII before anything else, then for the site's own route words (PP8);
+    - `UX_Posts_Slug` (2601) becomes a 409 and a stale version a conflict, never last-write-wins; a validator rule for
+      every check, so no 547 is reachable from a request;
+    - the body only through `BlockDocumentReader` then `SetBody` (a test that a request's key order and spacing are not
+      what is stored); the canonical URL with the body's link rules (`BlockLinks`);
+    - CRUD never moves `Status`; delete-draft refuses a post that is not a draft;
+    - a list index led by the site; `AssertReadPathIsolatedAsync<Post>` per read; `AssertIndistinguishableAsync` for A's
+      post id over B's route; tests use harness members as authors, not `PostRows`' random one.
+  - PP5.14: `FirstPublishedAt` is set on first publish (an import's original date, PP20); a recipe card is re-checked as
+    the site's own at publish; outbox messages carry `SiteScope.Current` and ids.
+  - PP5.15: a redirect compares the last published slug, never the working copy's; decide whether a new post may take a
+    slug a redirect holds. PP10's pages share `/{slug}/` with posts, which this index cannot see.
+  - PP5.16: `Scheduled` is never live; scheduling an update to a live post is out of this status (a later column, or out
+    of v1).
+  - PP19.11a: clears `Posts.AuthorAccountId` (its hand-off paragraph is written). Site erasure lists `Posts`.
+- **Not verified or left.**
+  - The owner's `aspire run` restarted during the work, after the slug became `nvarchar`, so its migration job has likely
+    applied `Posts` to the local database in the reviewed form. Not checked against the local database; if it holds a
+    `varchar` slug under the same migration id, a fresh local database gets the reviewed one.
+  - The first full-suite run failed 893 integration tests at 1 ms each, at the moment the local run restarted; the
+    rerun, unchanged but for one comment, passed all of them. The cause was not captured.
+  - `dotnet format` was run on the changed files (clean), not the whole solution.
+- **Verification.** `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0
+  errors. `dotnet test`: 4,385 of 4,386 before the review's test additions; the one failure is PP4.16's recorded blocker
+  (`RecipeJsonLdCorpusTests`), untouched here. After the additions: the post, two-site, schema, migration-list, boundary,
+  and ownership tests, 263 of 263, and the post tests again after the mutation run, 101 of 101. No pending model changes.
 
 ### PP5.4 Post revisions and autosave
 
@@ -7690,6 +7867,12 @@ sites. Nothing does it for you: the column has no foreign key, by design, and no
 with the site), so it is operator code (`Modules/Platform/`, `// Cross-site:`) or a reviewed raw statement over a table
 scan. A cleared recipe is then changed only by Editors and Owners, like one from the publishing API or an import. The
 column is not frozen into revisions, so no append-only row holds the account.
+
+*Hand-off from PP5.3 (2026-11-26):* erasing an account clears `Posts.AuthorAccountId` for that account across sites, in
+the same way and for the same reasons: no foreign key, no account-led index, so operator code (`Modules/Platform/`,
+`// Cross-site:`) or a reviewed raw statement over a table scan, never found through memberships (the account's are gone
+first). A cleared post is a post with no author, like one from the publishing API or an import. If PP5.4 or PP5.14 ever
+freezes the author into an append-only revision, this paragraph must say how erasure reaches it; PP5.3 asks them not to.
 
 ### PP19.12 Reader data requests
 
