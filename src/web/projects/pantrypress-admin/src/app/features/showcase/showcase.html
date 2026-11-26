@@ -666,6 +666,40 @@
   </ppa-specimen>
 
   <ppa-specimen
+    anchor="field-message"
+    heading="Field message"
+    use="A line under one control in a list, which has no field of its own: an error, or a warning that asks for a look without stopping anything."
+    [panels]="panels"
+  >
+    <ng-template ppaPanel let-panel>
+      <div class="lines">
+        <input
+          pp-text-field
+          aria-label="Ingredient 2"
+          value="1 / 2 cup milk"
+          [aria-describedby]="'line-warning-' + panel.mode"
+        />
+        <pp-field-message
+          tone="warning"
+          [messageId]="'line-warning-' + panel.mode"
+          message="We couldn't read the amount in this line. It's kept exactly as you wrote it."
+        />
+        <input
+          pp-text-field
+          aria-label="Ingredient 3"
+          value="2 cups sugar"
+          [aria-describedby]="'line-error-' + panel.mode"
+          [aria-invalid]="true"
+        />
+        <pp-field-message
+          [messageId]="'line-error-' + panel.mode"
+          message="Keep this to 500 characters."
+        />
+      </div>
+    </ng-template>
+  </ppa-specimen>
+
+  <ppa-specimen
     anchor="uploader"
     heading="Uploader"
     use="Choosing files and following them up. A drop is the extra, never the only way."

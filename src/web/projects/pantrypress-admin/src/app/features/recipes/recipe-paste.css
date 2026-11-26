@@ -1,0 +1,87 @@
+.paste,
+.review {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.text {
+  margin: 0;
+}
+
+.review-heading {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-3);
+  font-weight: 600;
+  line-height: var(--leading-1);
+}
+
+.review-heading:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+.review-group {
+  display: grid;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line-subtle);
+}
+
+.review-group-heading {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-2);
+  font-weight: 600;
+}
+
+.review-items {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-item {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* Under the box's words, lined up with them past the box. */
+.review-note,
+.read-as {
+  margin: 0;
+  padding-inline-start: var(--space-6);
+}
+
+.read-as {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-1);
+  line-height: var(--leading-2);
+}
+
+.read-as-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
+}

@@ -1,0 +1,340 @@
+<section class="section" [attr.aria-labelledby]="id + '-heading'">
+  <div class="top">
+    <h2 class="section-heading" [id]="id + '-heading'">{{ words().heading }}</h2>
+    @if (!locked() && !isEmpty()) {
+      <button
+        pp-button
+        size="sm"
+        [attr.id]="elementId('paste', 'top')"
+        [disabled]="atItemLimit()"
+        (click)="openPaste()"
+      >
+        Paste a list
+      </button>
+    }
+  </div>
+
+  @if (!isEmpty() && !locked()) {
+    <p class="section-hint" [id]="id + '-keys'">{{ words().keys }}</p>
+  }
+
+  @if (unreadSummary(); as summary) {
+    <p class="unread">{{ summary }}</p>
+  }
+
+  @if (sectionError(); as error) {
+    <pp-field-message [messageId]="id + '-error'" [message]="error" />
+  }
+
+  @if (isEmpty()) {
+    <div class="empty">
+      <p class="empty-text">{{ locked() ? words().emptyLocked : words().empty }}</p>
+      @if (!locked()) {
+        <div class="buttons">
+          <button
+            pp-button
+            variant="primary"
+            size="sm"
+            [attr.id]="elementId('add-first', 'list')"
+            (click)="addFirst()"
+          >
+            {{ words().add }}
+          </button>
+          <button pp-button size="sm" (click)="openPaste()">Paste a list</button>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="groups">
+      @for (group of groups(); track group.key; let g = $index, lastGroup = $last) {
+        <div
+          class="group"
+          [attr.role]="showHeadings() ? 'group' : null"
+          [attr.aria-label]="showHeadings() ? groupName(g) : null"
+        >
+          @if (showHeadings()) {
+            <div class="group-top">
+              <pp-field
+                class="heading-field"
+                label="Group heading"
+                hint="Like For the crust."
+                optional
+                [attr.id]="elementId('heading', group.key)"
+                [error]="groupError(group.key)"
+              >
+                <input
+                  pp-text-field
+                  autocomplete="off"
+                  [formControl]="headingControl(group.key)"
+                  [readonly]="locked()"
+                  [attr.maxlength]="headingLimit"
+                />
+              </pp-field>
+              @if (!locked()) {
+                <div class="tools">
+                  <button
+                    pp-icon-button
+                    size="sm"
+                    variant="quiet"
+                    [label]="'Move ' + groupName(g) + ' up'"
+                    [attr.id]="elementId('group-up', group.key)"
+                    [disabled]="g === 0"
+                    (click)="moveGroup(group.key, 'up')"
+                  >
+                    <svg
+                      viewBox="0 0 20 20"
+                      width="20"
+                      height="20"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path
+                        d="M10 15.5v-11M5 9l5-4.5L15 9"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    pp-icon-button
+                    size="sm"
+                    variant="quiet"
+                    [label]="'Move ' + groupName(g) + ' down'"
+                    [attr.id]="elementId('group-down', group.key)"
+                    [disabled]="lastGroup"
+                    (click)="moveGroup(group.key, 'down')"
+                  >
+                    <svg
+                      viewBox="0 0 20 20"
+                      width="20"
+                      height="20"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path
+                        d="M10 4.5v11M5 11l5 4.5 5-4.5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    pp-icon-button
+                    size="sm"
+                    variant="quiet"
+                    [label]="'Remove ' + groupName(g)"
+                    (click)="removeGroup(group.key)"
+                  >
+                    <svg
+                      viewBox="0 0 20 20"
+                      width="20"
+                      height="20"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path
+                        d="M5 5l10 10M15 5L5 15"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              }
+            </div>
+          }
+
+          <ol class="items" [class.numbered]="kind() === 'steps'" role="list">
+            @for (item of group.items; track item.key; let i = $index) {
+              <li class="item">
+                <div class="row">
+                  @if (kind() === 'steps') {
+                    <span class="number" aria-hidden="true">{{ i + 1 }}</span>
+                    <textarea
+                      pp-textarea
+                      rows="2"
+                      class="box"
+                      [id]="elementId('item', item.key)"
+                      [formControl]="textControl(item.key)"
+                      [readonly]="locked()"
+                      [attr.maxlength]="textLimit()"
+                      [attr.aria-label]="itemName(g, i)"
+                      [attr.aria-keyshortcuts]="locked() ? null : 'Alt+ArrowUp Alt+ArrowDown'"
+                      [aria-describedby]="
+                        itemError(item.key) ? elementId('message', item.key) : undefined
+                      "
+                      [aria-invalid]="!!itemError(item.key)"
+                      (keydown)="keydown($event, item.key)"
+                    ></textarea>
+                  } @else {
+                    <input
+                      pp-text-field
+                      class="box"
+                      autocomplete="off"
+                      [id]="elementId('item', item.key)"
+                      [formControl]="textControl(item.key)"
+                      [readonly]="locked()"
+                      [attr.maxlength]="textLimit()"
+                      [attr.aria-label]="itemName(g, i)"
+                      [attr.aria-keyshortcuts]="locked() ? null : 'Alt+ArrowUp Alt+ArrowDown'"
+                      [aria-describedby]="
+                        itemError(item.key) || flags().has(item.key)
+                          ? elementId('message', item.key)
+                          : undefined
+                      "
+                      [aria-invalid]="!!itemError(item.key)"
+                      (keydown)="keydown($event, item.key)"
+                      (paste)="pasted($event)"
+                    />
+                  }
+                  @if (!locked()) {
+                    <div class="tools">
+                      <button
+                        pp-icon-button
+                        size="sm"
+                        variant="quiet"
+                        [label]="'Move ' + itemName(g, i, groups(), true) + ' up'"
+                        [attr.id]="elementId('up', item.key)"
+                        [disabled]="!canMove(g, i, 'up')"
+                        (click)="move(item.key, 'up', 'button')"
+                      >
+                        <svg
+                          viewBox="0 0 20 20"
+                          width="20"
+                          height="20"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path
+                            d="M10 15.5v-11M5 9l5-4.5L15 9"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                      </button>
+                      <button
+                        pp-icon-button
+                        size="sm"
+                        variant="quiet"
+                        [label]="'Move ' + itemName(g, i, groups(), true) + ' down'"
+                        [attr.id]="elementId('down', item.key)"
+                        [disabled]="!canMove(g, i, 'down')"
+                        (click)="move(item.key, 'down', 'button')"
+                      >
+                        <svg
+                          viewBox="0 0 20 20"
+                          width="20"
+                          height="20"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path
+                            d="M10 4.5v11M5 11l5 4.5 5-4.5"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                      </button>
+                      <button
+                        pp-icon-button
+                        size="sm"
+                        variant="quiet"
+                        [label]="'Remove ' + itemName(g, i, groups(), true)"
+                        (click)="remove(item.key)"
+                      >
+                        <svg
+                          viewBox="0 0 20 20"
+                          width="20"
+                          height="20"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path
+                            d="M5 5l10 10M15 5L5 15"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  }
+                </div>
+                @if (itemError(item.key); as error) {
+                  <pp-field-message
+                    class="message"
+                    [messageId]="elementId('message', item.key)"
+                    [message]="error"
+                  />
+                } @else if (flags().get(item.key); as flag) {
+                  <pp-field-message
+                    class="message"
+                    tone="warning"
+                    [messageId]="elementId('message', item.key)"
+                    [message]="flag"
+                  />
+                }
+              </li>
+            }
+          </ol>
+
+          @if (!locked()) {
+            <div class="buttons">
+              <button
+                pp-button
+                size="sm"
+                [attr.id]="elementId('add', group.key)"
+                [disabled]="atItemLimit()"
+                (click)="addItem(group.key)"
+              >
+                {{ words().add }}
+              </button>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    @if (!locked()) {
+      <div class="buttons">
+        <button
+          pp-button
+          variant="quiet"
+          size="sm"
+          [disabled]="atGroupLimit() || atItemLimit()"
+          (click)="addGroup()"
+        >
+          Add a group
+        </button>
+      </div>
+      @if (atItemLimit()) {
+        <p class="section-hint">{{ words().limit }}</p>
+      }
+    }
+  }
+
+  @if (!locked()) {
+    <ppa-recipe-paste
+      [kind]="kind()"
+      [slug]="slug()"
+      [existing]="existing()"
+      (added)="addPasted($event)"
+      (signedOut)="signedOut.emit($event)"
+    />
+  }
+</section>

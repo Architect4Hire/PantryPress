@@ -2,10 +2,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, Route, test } from '@playwright/test';
 
 /*
- * The recipe editor in a browser (PP4.13, PNFR-007), with the gateway and the API stood in for at the network: making a
- * recipe by keyboard, saving every pause, keeping what was typed through a lost connection and a reload, a recipe changed
- * somewhere else, one the caller may only read, and axe with contrast on in both modes. What the server keeps and
- * refuses is proven in its own tests; here only what the screen sends and does with each answer is.
+ * The recipe editor in a browser (PP4.13, PNFR-007, PP4.14), with the gateway and the API stood in for at the network:
+ * making a recipe by keyboard, saving every pause, keeping what was typed through a lost connection and a reload, a
+ * recipe changed somewhere else, one the caller may only read, pasting and reviewing a list, moving lines by keyboard
+ * alone, and axe with contrast on in both modes. What the server keeps, reads, and refuses is proven in its own tests;
+ * here only what the screen sends and does with each answer is.
  */
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -74,6 +75,106 @@ function recipe(id: string, content: Record<string, unknown>, extra: Partial<Rec
   };
 }
 
+let minted = 0;
+
+type PartsIn = {
+  ingredientGroups?: {
+    id: string | null;
+    heading: string | null;
+    lines: { id: string | null; originalText: string }[];
+  }[];
+  stepGroups?: {
+    id: string | null;
+    heading: string | null;
+    steps: { id: string | null; text: string }[];
+  }[];
+};
+
+/**
+ * A save's parts as the API answers them (PP4.11): in the order sent, a part sent with no id given one, and every line
+ * read. The stand-in reads a line starting with `?` as one it cannot read.
+ */
+function answerParts(content: PartsIn) {
+  const mint = (prefix: string) => `${prefix}-${(minted += 1)}`;
+  return {
+    ingredientGroups: (content.ingredientGroups ?? []).map((group) => ({
+      id: group.id ?? mint('g'),
+      heading: group.heading,
+      lines: group.lines.map((line) => {
+        const unread = line.originalText.startsWith('?');
+        return {
+          id: line.id ?? mint('l'),
+          originalText: line.originalText,
+          status: unread ? 'unparsed' : 'parsed',
+          problem: unread ? 'unreadable-quantity' : null,
+          quantity: null,
+          quantitySpan: null,
+          unitCode: null,
+          unitSpan: null,
+          item: unread ? null : line.originalText,
+          note: null,
+        };
+      }),
+    })),
+    stepGroups: (content.stepGroups ?? []).map((group) => ({
+      id: group.id ?? mint('sg'),
+      heading: group.heading,
+      steps: group.steps.map((step) => ({ id: step.id ?? mint('st'), text: step.text })),
+    })),
+  };
+}
+
+/** A pasted list read the way PP4.6 does, enough for the screen: a line ending in a colon is a heading. */
+function readPaste(text: string, kind: 'ingredients' | 'steps') {
+  const groups: Record<string, unknown>[] = [];
+  let current: { lines?: unknown[]; steps?: unknown[] } | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '') {
+      continue;
+    }
+    if (line.trim().endsWith(':')) {
+      const heading = line.trim().slice(0, -1);
+      current = { [kind === 'ingredients' ? 'lines' : 'steps']: [] };
+      groups.push({
+        heading,
+        headingOriginalText: line,
+        headingSpan: { start: 0, length: heading.length },
+        ...current,
+      });
+      continue;
+    }
+    if (current === null) {
+      current = { [kind === 'ingredients' ? 'lines' : 'steps']: [] };
+      groups.push({ heading: null, headingOriginalText: null, headingSpan: null, ...current });
+    }
+    if (kind === 'ingredients') {
+      const unread = line.startsWith('?');
+      current.lines!.push({
+        originalText: line,
+        status: unread ? 'unparsed' : 'parsed',
+        problem: unread ? 'unreadable-quantity' : null,
+        quantity: null,
+        quantitySpan: null,
+        style: null,
+        unitCode: null,
+        unitSpan: null,
+        item: unread ? null : line,
+        note: null,
+      });
+    } else {
+      const marker = /^\d+\.\s*/.exec(line)?.[0] ?? '';
+      const step = line.slice(marker.length);
+      current.steps!.push({
+        originalText: line,
+        text: step,
+        textSpan: { start: marker.length, length: step.length },
+        problem: step === '' ? 'no-text' : null,
+      });
+    }
+  }
+  return { groups };
+}
+
 /** Answers the admin surface for one browser, keeping recipes the way the API would, versions and replays included. */
 async function standIn(page: Page) {
   const recipes = new Map<string, Recipe>([
@@ -92,6 +193,7 @@ async function standIn(page: Page) {
     ['r2', recipe('r2', { title: 'Plum tart' }, { canEdit: false })],
   ]);
   const replays = new Map<string, Recipe>();
+  const pastes: string[] = [];
   const saves: { method: string; key: string | null; body: Record<string, unknown> }[] = [];
   const state = { offline: false, versions: 1 };
 
@@ -119,6 +221,12 @@ async function standIn(page: Page) {
     if (path === 'sites/apple-pie/recipes/vocabulary') {
       return json(route, 200, VOCABULARY);
     }
+    const paste = /^sites\/apple-pie\/recipes\/paste\/(ingredients|steps)$/.exec(path);
+    if (paste && method === 'POST') {
+      const body = request.postDataJSON() as { text: string };
+      pastes.push(body.text);
+      return json(route, 200, readPaste(body.text, paste[1] as 'ingredients' | 'steps'));
+    }
     if (path === 'sites/apple-pie/recipes' && method === 'GET') {
       const items = [...recipes.values()].map((r) => ({
         id: r.id,
@@ -137,7 +245,8 @@ async function standIn(page: Page) {
       const body = request.postDataJSON() as Record<string, unknown>;
       saves.push({ method, key, body });
       const made =
-        replays.get(key ?? '') ?? recipe(NEW_ID, body, { version: `v${++state.versions}` });
+        replays.get(key ?? '') ??
+        recipe(NEW_ID, { ...body, ...answerParts(body) }, { version: `v${++state.versions}` });
       replays.set(key ?? '', made);
       recipes.set(made.id, made);
       return json(route, 201, made);
@@ -168,7 +277,12 @@ async function standIn(page: Page) {
             title: 'This recipe changed since you opened it.',
           });
         }
-        const next = { ...current, ...body.content, version: `v${++state.versions}` };
+        const next = {
+          ...current,
+          ...body.content,
+          ...answerParts(body.content),
+          version: `v${++state.versions}`,
+        };
         recipes.set(next.id, next);
         replays.set(key ?? '', next);
         return json(route, 200, next);
@@ -180,6 +294,7 @@ async function standIn(page: Page) {
   return {
     recipes,
     saves,
+    pastes,
     state,
     /** Someone else saves the recipe, moving its version. */
     changeElsewhere(id: string, content: Record<string, unknown>) {
@@ -355,6 +470,116 @@ for (const mode of ['light', 'dark'] as const) {
 
     await page.goto(`${LIBRARY}/new`);
     await expect(page.getByRole('heading', { level: 1, name: 'New recipe' })).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+  });
+}
+
+test('pastes a list, reviews it, moves lines by keyboard alone, and keeps it all through a reload', async ({
+  page,
+}) => {
+  const api = await standIn(page);
+  await page.goto(`${LIBRARY}/${PIE_ID}`);
+  await expect(status(page)).toHaveText('Saved');
+  const ingredients = page.locator('ppa-recipe-parts').filter({
+    has: page.getByRole('heading', { level: 2, name: 'Ingredients' }),
+  });
+
+  await ingredients.getByRole('button', { name: 'Paste a list' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Paste ingredients' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.type('For the crust:');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('2 ½ cups flour');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('? a knob of butter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('1 egg');
+  await dialog.getByRole('button', { name: 'Read the list' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Check what we read' })).toBeFocused();
+  await expect(dialog.getByText('1 is marked for a look.', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add 3 ingredients' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(status(page)).toHaveText('Saved');
+  expect(api.pastes).toEqual(['For the crust:\n2 ½ cups flour\n? a knob of butter\n1 egg']);
+
+  // The server could not read one line: it is flagged, and kept exactly.
+  const butter = ingredients.getByRole('textbox', { name: 'Ingredient 2' });
+  await expect(butter).toHaveValue('? a knob of butter');
+  await expect(butter).toHaveAccessibleDescription(/We couldn't read the amount in this line/);
+
+  // Moved by keyboard alone: focus stays on the line.
+  const egg = ingredients.getByRole('textbox', { name: 'Ingredient 3' });
+  await egg.focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(ingredients.getByRole('textbox', { name: 'Ingredient 1' })).toHaveValue('1 egg');
+  await expect(ingredients.getByRole('textbox', { name: 'Ingredient 1' })).toBeFocused();
+  await expect(status(page)).toHaveText('Saved');
+  // And by its buttons, with nothing dragged.
+  await ingredients.getByRole('button', { name: 'Move ingredient 3 up' }).click();
+  await expect(ingredients.getByRole('textbox', { name: 'Ingredient 2' })).toHaveValue(
+    '? a knob of butter',
+  );
+  await expect(status(page)).toHaveText('Saved');
+
+  const lines = () =>
+    (
+      api.recipes.get(PIE_ID)!['ingredientGroups'] as {
+        heading: string | null;
+        lines: { id: string; originalText: string }[];
+      }[]
+    ).map((g) => [g.heading, ...g.lines.map((l) => l.originalText)]);
+  expect(lines()).toEqual([['For the crust', '1 egg', '? a knob of butter', '2 ½ cups flour']]);
+  // Every save after the first named the lines it had made: none was added twice.
+  const ids = (
+    api.recipes.get(PIE_ID)!['ingredientGroups'] as { lines: { id: string }[] }[]
+  )[0].lines.map((l) => l.id);
+  expect(new Set(ids).size).toBe(3);
+
+  await page.reload();
+  await expect(ingredients.getByRole('textbox', { name: 'Ingredient 1' })).toHaveValue('1 egg');
+  await expect(
+    ingredients.getByRole('textbox', { name: 'Ingredient 2' }),
+  ).toHaveAccessibleDescription(/We couldn't read the amount in this line/);
+});
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`the ingredients, steps, and paste review have no accessibility violations in ${mode} mode`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    const api = await standIn(page);
+    api.changeElsewhere(PIE_ID, {
+      ...answerParts({
+        ingredientGroups: [
+          {
+            id: null,
+            heading: 'For the crust',
+            lines: [{ id: null, originalText: '2 ½ cups flour' }],
+          },
+          {
+            id: null,
+            heading: 'For the filling',
+            lines: [{ id: null, originalText: '? some apples' }],
+          },
+        ],
+        stepGroups: [{ id: null, heading: null, steps: [{ id: null, text: 'Make the crust.' }] }],
+      }),
+    });
+    await page.goto(`${LIBRARY}/${PIE_ID}`);
+    await expect(status(page)).toHaveText('Saved');
+    await expect(page.getByText("1 line couldn't be read.")).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+
+    const steps = page.locator('ppa-recipe-parts').filter({
+      has: page.getByRole('heading', { level: 2, name: 'Steps' }),
+    });
+    await steps.getByRole('button', { name: 'Paste a list' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Paste steps' });
+    await dialog.getByRole('textbox', { name: 'Your steps' }).fill('Whisk the eggs:\n1. Bake.\n2.');
+    await dialog.getByRole('button', { name: 'Read the list' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Check what we read' })).toBeVisible();
+    await expect(dialog.getByText('only a step number', { exact: false })).toBeVisible();
     expect(await violations(page)).toEqual([]);
   });
 }

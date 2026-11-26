@@ -9,7 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { FormArray, FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
@@ -43,6 +43,9 @@ import { DashboardSites } from '../dashboard/dashboard-sites';
 import { RecipeAutosave } from './recipe-autosave';
 import { placeErrors, RecipeFields } from './recipe-form';
 import { readMinutes, totalMinutes, writeDuration } from './recipe-minutes';
+import { GroupFields, PartKind } from './recipe-parts';
+import { RecipePartsCard } from './recipe-parts-card';
+import { GroupForm, setGroups } from './recipe-parts-form';
 
 /** The editor's address for a recipe the server has not made yet. */
 export const NEW_RECIPE = 'new';
@@ -78,8 +81,8 @@ const time = () =>
 
 /**
  * The recipe editor (PP4.13, RCP-001): one page for one recipe, under `/dashboard/sites/{siteSlug}/recipes/{id}`, or
- * `…/recipes/new` for one not made yet. This slice draws the details, times, and yield; the ingredients and steps
- * (PP4.14) and the previews (PP4.15) join the same page.
+ * `…/recipes/new` for one not made yet. It draws the details, times, and yield (PP4.13), and the ingredients and steps
+ * (PP4.14, `RecipePartsCard`); the previews (PP4.15) join the same page.
  *
  * - There is no Save button: every pause is saved (`RecipeAutosave`, PNFR-007), and the header says where saving stands.
  * - A new recipe is made once it has a title, and its address then becomes its own without moving focus.
@@ -103,6 +106,7 @@ const time = () =>
     PpTextarea,
     PpTextField,
     ReactiveFormsModule,
+    RecipePartsCard,
     RouterLink,
   ],
   templateUrl: './recipe-editor.html',
@@ -162,6 +166,8 @@ export class RecipeEditor {
     yieldLow: new FormControl('', { nonNullable: true }),
     yieldHigh: new FormControl('', { nonNullable: true }),
     yieldUnit: new FormControl('', { nonNullable: true }),
+    ingredientGroups: new FormArray<GroupForm>([]),
+    stepGroups: new FormArray<GroupForm>([]),
   });
 
   /** The form as typed, kept as a signal so the page can read it. */
@@ -182,6 +188,15 @@ export class RecipeEditor {
   protected readonly busy = computed(() => this.autosave()?.busy() ?? false);
   protected readonly hasEdits = computed(() => this.autosave()?.hasEdits() ?? false);
   protected readonly placed = computed(() => placeErrors(this.autosave()?.errors() ?? {}));
+
+  /**
+   * The ingredients and steps as the autosave holds them: the form's words with the ids the server gave, which arrive
+   * with a save's answer while the form may still be typed in.
+   */
+  protected readonly ingredientGroups = computed(
+    () => this.autosave()?.fields().ingredientGroups ?? [],
+  );
+  protected readonly stepGroups = computed(() => this.autosave()?.fields().stepGroups ?? []);
 
   /** The saved title, so the heading never changes under someone typing. */
   protected readonly heading = computed(() => {
@@ -222,10 +237,17 @@ export class RecipeEditor {
     });
 
     // Every edit goes to the autosave, which keeps it on this device at once.
-    const edits = this.form.valueChanges.subscribe(() => {
-      const fields = this.form.getRawValue();
-      this.fields.set(fields);
-      untracked(this.autosave)?.edit(fields);
+    const edits = this.form.valueChanges.subscribe(() => this.edited());
+
+    // A save's answer gives ids to the parts it sent new: the form takes them, so a box never holds a stale one.
+    effect(() => {
+      const fields = this.autosave()?.fields();
+      if (fields !== undefined) {
+        untracked(() => {
+          setGroups(this.form.controls.ingredientGroups, fields.ingredientGroups);
+          setGroups(this.form.controls.stepGroups, fields.stepGroups);
+        });
+      }
     });
 
     // A screen kept for another recipe's address (Back, Forward) starts again on that recipe; the address a new recipe
@@ -279,6 +301,26 @@ export class RecipeEditor {
 
   protected retryVocabulary(): void {
     void this.loadVocabulary();
+  }
+
+  /** An ingredient or step list changed shape: moved, added, removed, or pasted. */
+  protected partsChanged(kind: PartKind, groups: GroupFields[]): void {
+    setGroups(
+      kind === 'ingredients' ? this.form.controls.ingredientGroups : this.form.controls.stepGroups,
+      groups,
+    );
+    this.edited();
+  }
+
+  protected signedOut(problem: ApiProblem): void {
+    void this.signIn(problem);
+  }
+
+  /** The form, as typed now, to the page and the autosave. */
+  private edited(): void {
+    const fields = this.form.getRawValue();
+    this.fields.set(fields);
+    untracked(this.autosave)?.edit(fields);
   }
 
   /** The disclosure was opened or closed by the person. */
@@ -449,12 +491,17 @@ export class RecipeEditor {
       return;
     }
     const fields = autosave.fields();
+    // The lists first, so the form has a box for every part before the words go in.
+    setGroups(this.form.controls.ingredientGroups, fields.ingredientGroups);
+    setGroups(this.form.controls.stepGroups, fields.stepGroups);
     this.form.setValue(
       {
         ...fields,
         prep: { ...fields.prep },
         cook: { ...fields.cook },
         additional: { ...fields.additional },
+        ingredientGroups: this.form.controls.ingredientGroups.getRawValue(),
+        stepGroups: this.form.controls.stepGroups.getRawValue(),
       },
       { emitEvent: false },
     );

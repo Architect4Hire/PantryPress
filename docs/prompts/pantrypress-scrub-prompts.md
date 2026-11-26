@@ -5304,7 +5304,7 @@ BEHAVIOR: Plan, wait for approval, implement.
       parallel load, likely its time limit, since the showcase gained two specimens.
   - There was no .NET change, so `dotnet build` and `dotnet test` were not run.
 
-### PP4.14 Recipe editor: ingredients and steps
+### PP4.14 Recipe editor: ingredients and steps - done
 
 ```text
 SCOPE: Add grouped ingredient and step editing with paste-to-parse review, keyboard reorder, and flags for
@@ -5313,6 +5313,103 @@ CONSTRAINT: RCP-002, RCP-003; Template H.
 RESTRICTION: No drag-only reordering.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*PP4.14 delivery note (done 2026-11-25):*
+
+- **Owner-approved choices** (2026-11-25):
+  - A pasted list is added after what is there, with Undo. There is no "replace".
+  - "Read as" (amount, unit, ingredient, note, each cut from the line itself) shows in the paste review only. The editor
+    flags only the lines the server could not read.
+  - Every row has Move up, Move down, and Remove buttons, and Alt+Up and Alt+Down work in its box.
+- **What shipped.** There are no server changes; the routes are PP4.6's and PP4.11's.
+  - **`RecipePartsCard`** (`features/recipes/recipe-parts-card.*`): the Ingredients and Steps cards after Yield, one
+    component for both.
+    - Groups have an optional heading, asked for once there is more than one group.
+    - Each line or step has its own box, named "Ingredient 3", or "Step 2 in For the filling" once there are groups.
+    - Enter in an ingredient box starts a new line.
+    - Moving past a group's end goes into the next group. Focus stays with what moved, put back in the same task, and
+      the announcer says where it went. At either end the keys say "Already first."
+    - Removing anything with words in it offers Undo, one Undo toast per list at a time.
+    - Adding stops at the server's limits (`RecipeLimits`), and the card says so.
+    - An empty list, including one emptied by removing every line, shows one primary action and "Paste a list".
+    - A multi-line paste into an ingredient box opens the review.
+  - **Flags (RCP-002).** A line the server could not read shows a warning under its box (`PpFieldMessage`). It is linked
+    by `aria-describedby`, in plain words for each `IngredientParseProblem` (`recipe-parse-problems.ts`), for as long as
+    the box holds the words that were read. The card counts them, and a save that finds new ones says so aloud. A line
+    the save would refuse anyway (`too-long`, `ill-formed-text`) says how to fix it, not that it is kept.
+  - **Paste-to-parse (RCP-003)** (`recipe-paste.*`, `recipe-paste-review.ts`).
+    - The dialog takes the paste, reads it through the paste route, and shows what was read, each line exactly as
+      pasted.
+    - Everything is ticked except a step that is only a number, which can't be ticked.
+    - A heading can be turned back into a line in its pasted words. Its checkbox names it ("“For the filling:” is an
+      ingredient, not a heading").
+    - The review says before adding when the paste would go over a limit; this is where the 100-step limit is told.
+    - Focus goes to the first line added.
+    - Undo removes only the added lines not edited since.
+    - Refusals: the API's words at the box (focus moves there), a plain notice for 429, 5xx, or no connection, and sign
+      in on a 401. A read answered after Cancel is dropped.
+  - **Client.**
+    - `RecipesClient.pasteIngredients` and `pasteSteps`, with readers checked field by field. A step's span may be empty.
+      No `Idempotency-Key` is sent: the routes save nothing.
+    - `QuantityStyle` and `StepPasteProblem` are closed unions.
+  - **Form and autosave.**
+    - `RecipeFields` holds the two lists as typed FormArrays, and `RecipeFieldGroup` gains `ingredients` and `steps`
+      (the PP4.13 hand-off).
+    - Each part keeps a screen key beside the server's id. A save records which key went in which slot
+      (`OutstandingSave.keys`, kept in the draft).
+    - The answer gives new parts their ids, and a part the save left out (blank) loses its id, since its row was
+      removed.
+    - Ids come only from the autosave, by key.
+    - A field error is placed on its part by key wherever it has moved (`placePartErrors`, the PP4.13 hand-off).
+    - "Keep my changes", and a draft naming rows the recipe no longer has, save such parts as new.
+    - A new recipe's part-id refusal shows as field errors, not as "changed".
+    - A draft kept before PP4.14 reads back with the recipe's own lists.
+  - **`@pantrypress/ui`.**
+    - New: `PpFieldMessage`, an error or warning line for a control with no `pp-field`, in the showcase and the
+      design-system table.
+    - `PpCheckbox` takes a caller's `aria-describedby`.
+  - **Docs.** The frontend spec's autosave section has a paragraph on lists.
+- **Reviews.**
+  - `api-contract-checker`: no blockers or majors. Fixed:
+    - minor 1: wording for ingredient lines the save refuses;
+    - minor 3: a new recipe's id-only 400;
+    - the nit: unused `MAX_PASTED_LINES`.
+  - `design-review`: one blocker, B1. A saved line that was emptied kept its id, so typing in it again named a removed
+    row and saving stopped, even after a reload. It is fixed (`forgetUnsent`, authoritative ids, draft repair), with
+    tests. Also fixed:
+    - M1: the same as contract minor 1;
+    - M2: focus after a paste from the empty list and after its Undo;
+    - M3: paste errors move focus to the box;
+    - M4: one Undo toast per list, and paste Undo keeps edited lines;
+    - M5: a group's add is the secondary action and "Add a group" is quiet;
+    - M6: heading checkboxes are named;
+    - minors 1 to 6: the cancel race, `aria-keyshortcuts` and "Already first", lower-casing only the noun, announcing
+      new flags, read-only empty copy, and an emptied list showing as empty;
+    - minor 9 in part: `PpFieldMessage` uses the shared visually-hidden CSS, plus the design-system row;
+    - minor 10: `role="list"` on the review list.
+  - A Playwright run also found that a second quick Alt+Up was lost while focus came back on the next frame (1 run in 5
+    in Chromium). It is fixed by drawing and focusing in the same task: 24 of 24 repeated runs passed.
+- **Not done, as reviewed.**
+  - Design minor 7: a multi-line paste into a step box stays in the box, because steps may hold line breaks.
+  - Design minor 8: the icons are inline SVGs, as elsewhere in the app; library icons would be their own slice.
+  - Design minor 9 in part: `PpFieldMessage` overlaps the internal `PpFieldError`; merging them is a library refactor.
+  - Design minor 11: there is no "untick all" for a paste over the limit, and a trailing blank line counts toward the
+    limit check.
+  - Design M4 in part: no `scroll-padding` for the toast stack.
+- **Hand-offs.**
+  - **Server (contract minor 2):** state in the create and save OpenAPI descriptions, and in recipes spec PP4.11, that
+    the answer lists groups and parts in the order sent. Add a facade test mixing new and kept parts across groups,
+    including a replayed answer. The client relies on this (`adoptIds`, which refuses an answer of another shape).
+  - **Server (contract minor 3):** a stable code for "part not in this recipe", so the client stops matching on paths.
+  - **PP4.15:** scaled and converted previews join this page.
+- **Verification.**
+  - `npm run lint`: clean. Prettier: the changed files are clean.
+  - `npm test`: ui 187, admin 486, and site 1, all passed.
+  - `ng build pantrypress-ui`, `ng build pantrypress-admin`, `check:admin-build` (7 documents, no inline script), and
+    `ng build pantrypress-site` all succeeded.
+  - `npx playwright test`: 228 of 228 passed in Chromium, Firefox, and WebKit, including the new paste, keyboard-reorder,
+    and reload flow and axe with contrast in both modes over flags, errors, groups, and the open review.
+  - There was no .NET change, so `dotnet build` and `dotnet test` were not run.
 
 ### PP4.15 Recipe editor: preview of scaling, units, and JSON-LD readiness
 

@@ -10,6 +10,7 @@ export type { PpButtonSize, PpButtonVariant } from './primitives/button/button-b
 export { PpButton } from './primitives/button/button';
 export { PpIconButton } from './primitives/icon-button/icon-button';
 export { PpField } from './primitives/field/field';
+export { PpFieldMessage } from './primitives/field/field-message';
 export { PpFieldset } from './primitives/fieldset/fieldset';
 export { PpTextField } from './primitives/text-field/text-field';
 export { PpTextarea } from './primitives/textarea/textarea';

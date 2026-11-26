@@ -12,7 +12,7 @@ import {
   STALE_SAVE,
 } from './recipe-autosave';
 import { EMPTY_FIELDS, fieldsFrom, RecipeFields } from './recipe-form';
-import { recipeDetail } from './recipe-fixtures.spec-helper';
+import { echoParts, recipeDetail } from './recipe-fixtures.spec-helper';
 
 type Answer = ApiResult<RecipeDetail>;
 
@@ -70,8 +70,7 @@ class World {
       ...sent.content,
       id: base.id,
       version: `v${++this.versions}`,
-      ingredientGroups: base.ingredientGroups,
-      stepGroups: base.stepGroups,
+      ...echoParts(sent.content),
     } as RecipeDetail;
   }
 
@@ -627,5 +626,211 @@ describe('the recipe autosave (PP4.13, PNFR-007)', () => {
       // Saved: nothing is left for the next visit.
       expect(world.store.has('new')).toBe(false);
     });
+  });
+});
+
+describe('the recipe autosave with ingredients and steps (PP4.14)', () => {
+  let world: World;
+  const make = () => new RecipeAutosave(world.deps, 'acct-1', 'apple-pie');
+  const edit = (autosave: RecipeAutosave, change: Partial<RecipeFields>) =>
+    autosave.edit({ ...autosave.fields(), ...change });
+  const line = (key: string, text: string, id: string | null = null) => ({ key, id, text });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    world = new World();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('gives a new line the id its save got, so the next save names it rather than adding it again', async () => {
+    const autosave = make();
+    autosave.startWith(recipeDetail());
+    const [crust] = autosave.fields().ingredientGroups;
+    edit(autosave, {
+      ingredientGroups: [{ ...crust, items: [...crust.items, line('n-1', '1 egg')] }],
+    });
+    await pass(SAVE_DELAY_MS);
+    expect(world.sent[0].content.ingredientGroups[0].lines).toEqual([
+      { id: 'l1', originalText: '2 ½ cups flour' },
+      { id: null, originalText: '1 egg' },
+    ]);
+    const adopted = autosave.fields().ingredientGroups[0].items[1];
+    expect(adopted.key).toBe('n-1');
+    expect(adopted.id).not.toBeNull();
+
+    // The form has not caught up, and sends the line with no id: the one it was given is kept.
+    edit(autosave, {
+      ingredientGroups: [{ ...crust, items: [...crust.items, line('n-1', '1 large egg')] }],
+    });
+    await pass(SAVE_DELAY_MS);
+    expect(world.sent[1].content.ingredientGroups[0].lines[1]).toEqual({
+      id: adopted.id,
+      originalText: '1 large egg',
+    });
+    expect(autosave.view()).toEqual({ state: 'saved' });
+  });
+
+  it('gives ids by where each part was sent, even when the lines moved while the save was on its way', async () => {
+    const autosave = make();
+    autosave.startWith(recipeDetail({ ingredientGroups: [] }));
+    world.hold = true;
+    edit(autosave, {
+      ingredientGroups: [
+        { key: 'n-g', id: null, heading: '', items: [line('n-1', 'flour'), line('n-2', 'salt')] },
+      ],
+    });
+    await pass(SAVE_DELAY_MS);
+    // Swapped while saving.
+    edit(autosave, {
+      ingredientGroups: [
+        { key: 'n-g', id: null, heading: '', items: [line('n-2', 'salt'), line('n-1', 'flour')] },
+      ],
+    });
+    world.hold = false;
+    world.releaseAll();
+    await pass(0);
+    const answered = world.sent.length;
+    expect(answered).toBeGreaterThanOrEqual(1);
+    await pass(SAVE_DELAY_MS);
+    const last = world.sent.at(-1)!;
+    // The swap is saved by naming each line by its own id: none sent new a second time.
+    expect(last.content.ingredientGroups[0].lines.map((l) => l.originalText)).toEqual([
+      'salt',
+      'flour',
+    ]);
+    expect(last.content.ingredientGroups[0].lines.every((l) => l.id !== null)).toBe(true);
+    expect(last.content.ingredientGroups[0].id).not.toBeNull();
+  });
+
+  it('keeps which part went where in the draft, so a save sent again after a reload still gives ids', async () => {
+    const first = make();
+    first.startWith(recipeDetail({ stepGroups: [] }));
+    // No answer, and none again when leaving sends it once more.
+    world.answers.push(problem(0, 'unreachable'), problem(0, 'unreachable'));
+    edit(first, {
+      stepGroups: [{ key: 'n-g', id: null, heading: '', items: [line('n-1', 'Bake.')] }],
+    });
+    await pass(SAVE_DELAY_MS);
+    first.leave();
+    const kept = world.store.get(recipeDetail().id);
+    expect(kept?.outstanding?.keys).toEqual({
+      ingredients: [{ group: 'g1', items: ['l1'] }],
+      steps: [{ group: 'n-g', items: ['n-1'] }],
+    });
+
+    const again = make();
+    again.startWith(recipeDetail({ stepGroups: [] }));
+    await pass(0);
+    expect(world.sent.at(-1)?.key).toBe(kept?.outstanding?.key);
+    expect(again.fields().stepGroups[0].items[0].id).not.toBeNull();
+  });
+
+  it('shows an error on the line it is about, wherever that line has moved since', async () => {
+    const autosave = make();
+    autosave.startWith(recipeDetail());
+    const [crust] = autosave.fields().ingredientGroups;
+    world.answers.push(
+      problem(400, 'validation-failed', {
+        errors: {
+          'content.ingredientGroups[0].lines[1].originalText': ['Keep this to 500 characters.'],
+        },
+      }),
+    );
+    edit(autosave, {
+      ingredientGroups: [{ ...crust, items: [...crust.items, line('n-long', 'x'.repeat(501))] }],
+    });
+    await pass(SAVE_DELAY_MS);
+    expect(autosave.errors()).toEqual({
+      'ingredients.item.n-long': ['Keep this to 500 characters.'],
+    });
+    expect(autosave.view()).toEqual({ state: 'failed', detail: FIX_MARKED });
+  });
+
+  it('shows a new recipe’s refused part ids where they are, since it has no newer copy to choose', async () => {
+    const autosave = make();
+    world.answers.push(
+      problem(400, 'validation-failed', {
+        errors: { 'ingredientGroups[0].lines[0].id': ['That part is not in this recipe.'] },
+      }),
+    );
+    edit(autosave, {
+      title: 'Plum tart',
+      ingredientGroups: [{ key: 'n-g', id: null, heading: '', items: [line('n-1', 'plums')] }],
+    });
+    await pass(SAVE_DELAY_MS);
+    expect(autosave.stop()).toBeNull();
+    expect(autosave.errors()).toEqual({
+      'ingredients.item.n-1': ['That part is not in this recipe.'],
+    });
+  });
+
+  it('saves a line emptied and typed in again as new: the save that left it out removed its row', async () => {
+    const autosave = make();
+    autosave.startWith(recipeDetail());
+    const [crust] = autosave.fields().ingredientGroups;
+    const emptied = { ...crust, items: [{ ...crust.items[0], text: '' }] };
+    edit(autosave, { ingredientGroups: [emptied] });
+    await pass(SAVE_DELAY_MS);
+    expect(world.sent[0].content.ingredientGroups[0].lines).toEqual([]);
+    expect(autosave.fields().ingredientGroups[0].items[0].id).toBeNull();
+
+    // The form has not caught up and still names the old row: the id is not taken back.
+    edit(autosave, {
+      ingredientGroups: [{ ...crust, items: [{ ...crust.items[0], text: '3 cups flour' }] }],
+    });
+    await pass(SAVE_DELAY_MS);
+    expect(world.sent[1].content.ingredientGroups[0].lines).toEqual([
+      { id: null, originalText: '3 cups flour' },
+    ]);
+  });
+
+  it('lets go of an id a kept draft names that the recipe no longer has', () => {
+    const recipe = recipeDetail({ ingredientGroups: [{ id: 'g1', heading: null, lines: [] }] });
+    const fields = fieldsFrom(recipeDetail());
+    world.store.set(recipe.id, {
+      recipeId: recipe.id,
+      baseVersion: recipe.version,
+      fields: JSON.parse(JSON.stringify(fields)) as Record<string, unknown>,
+      edited: ['ingredients'],
+      outstanding: null,
+    });
+    const autosave = make();
+    autosave.startWith(recipe);
+    expect(autosave.fields().ingredientGroups[0]).toMatchObject({
+      id: 'g1',
+      items: [{ key: 'l1', id: null, text: '2 ½ cups flour' }],
+    });
+  });
+
+  it('keeps my lines over a newer copy that removed one, saving that line again as new', async () => {
+    const autosave = make();
+    autosave.startWith(recipeDetail());
+    const [crust] = autosave.fields().ingredientGroups;
+    // Someone else removed the flour line; this screen's save names it.
+    world.answers.push(
+      problem(400, 'validation-failed', {
+        errors: { 'content.ingredientGroups[0].lines[0].id': ['That part is not in this recipe.'] },
+      }),
+    );
+    edit(autosave, {
+      ingredientGroups: [{ ...crust, items: [{ ...crust.items[0], text: '3 cups flour' }] }],
+    });
+    await pass(SAVE_DELAY_MS);
+    expect(autosave.stop()).toBe('changed');
+
+    world.gets.push(
+      ok({
+        ...recipeDetail({ version: 'v9' }),
+        ingredientGroups: [{ id: 'g1', heading: 'For the crust', lines: [] }],
+      }),
+    );
+    await autosave.keepMine();
+    await pass(0);
+    const sent = world.sent.at(-1)!;
+    expect(sent.version).toBe('v9');
+    expect(sent.content.ingredientGroups).toEqual([
+      { id: 'g1', heading: 'For the crust', lines: [{ id: null, originalText: '3 cups flour' }] },
+    ]);
+    expect(autosave.view()).toEqual({ state: 'saved' });
   });
 });

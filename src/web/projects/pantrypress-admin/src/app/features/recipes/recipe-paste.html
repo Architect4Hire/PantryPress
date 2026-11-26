@@ -1,0 +1,96 @@
+<pp-dialog [(open)]="open" [heading]="words().heading" size="lg">
+  @if (step() === 'paste') {
+    <div class="paste">
+      <pp-field [label]="words().label" [hint]="words().hint" [error]="error() ?? undefined">
+        <textarea
+          #box
+          pp-textarea
+          [formControl]="text"
+          rows="10"
+          [attr.maxlength]="maxLength"
+          ppInitialFocus
+        ></textarea>
+      </pp-field>
+      @if (notice(); as notice) {
+        <pp-notice tone="danger" announce>
+          <p class="text">{{ notice }}</p>
+        </pp-notice>
+      }
+    </div>
+  } @else if (review(); as review) {
+    <div class="review">
+      <h3 #reviewHeading class="review-heading" tabindex="-1">Check what we read</h3>
+      <p class="text">{{ summary() }}</p>
+      @if (over(); as over) {
+        <pp-notice tone="danger" announce>
+          <p class="text">{{ over }}</p>
+        </pp-notice>
+      }
+      @for (group of review.groups; track group.key) {
+        <div class="review-group">
+          @if (group.heading !== null) {
+            @if (!group.asLine) {
+              <h4 class="review-group-heading">{{ group.heading }}</h4>
+            }
+            <pp-checkbox
+              [label]="headingLabel(group.headingOriginalText)"
+              [hint]="group.asLine ? 'Added as: ' + group.headingOriginalText : undefined"
+              [checked]="group.asLine"
+              (checkedChange)="toggleHeading(group.key, $event)"
+            />
+          }
+          @if (group.items.length > 0) {
+            <ul class="review-items" role="list">
+              @for (item of group.items; track item.key) {
+                <li class="review-item">
+                  <pp-checkbox
+                    [label]="item.label"
+                    [checked]="item.include"
+                    [disabled]="!item.addable"
+                    [aria-describedby]="item.flag || item.readAs ? messageId(item.key) : undefined"
+                    (checkedChange)="toggleItem(item.key, $event)"
+                  />
+                  @if (item.flag; as flag) {
+                    <pp-field-message
+                      class="review-note"
+                      tone="warning"
+                      [messageId]="messageId(item.key)"
+                      [message]="flag"
+                    />
+                  } @else if (item.readAs; as readAs) {
+                    <p class="read-as" [id]="messageId(item.key)">
+                      <span class="visually-hidden">Read as: </span>
+                      @for (part of readAs; track part.label; let last = $last) {
+                        <span class="read-as-part"
+                          ><span class="read-as-label">{{ part.label }}</span> {{ part.text
+                          }}<span class="visually-hidden">{{ last ? '' : ', ' }}</span></span
+                        >
+                      }
+                    </p>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      }
+    </div>
+  }
+
+  <div ppDialogActions class="actions">
+    @if (step() === 'paste') {
+      <button pp-button (click)="open.set(false)">Cancel</button>
+      <button pp-button variant="primary" [busy]="reading()" (click)="read()">Read the list</button>
+    } @else {
+      <button pp-button (click)="back()">Back</button>
+      <button
+        pp-button
+        variant="primary"
+        [disabled]="count() === 0 || over() !== null"
+        (click)="add()"
+      >
+        {{ addLabel() }}
+      </button>
+    }
+  </div>
+</pp-dialog>

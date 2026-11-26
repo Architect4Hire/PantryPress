@@ -47,3 +47,9 @@
   padding-block: var(--space-3);
   border-block-end: 1px solid var(--line-subtle);
 }
+
+.lines {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: var(--measure);
+}

@@ -1,11 +1,20 @@
+import { SaveKeys } from '../../core/recipes/recipe-drafts';
 import { RecipeContent, RecipeDetail, RecipeQuantity } from '../../core/recipes/recipes-client';
 import { readAmount, writeAmount } from './recipe-amount';
 import { readMinutes, TimeText, writeMinutes } from './recipe-minutes';
+import {
+  GroupFields,
+  ingredientGroupsFrom,
+  placePartErrors,
+  readParts,
+  restoreGroups,
+  stepGroupsFrom,
+} from './recipe-parts';
 
 /**
- * What the recipe editor's details, times, and yield sections edit (PP4.13), exactly as typed. Everything else in a
- * recipe - its ingredients, steps, equipment, notes, and nutrition - goes back to the server as the server last gave it,
- * with its ids, so a save from these sections never drops a part.
+ * What the recipe editor edits, exactly as typed: details, times, and yield (PP4.13), and the ingredient and step groups
+ * (PP4.14). Everything else in a recipe - its equipment, notes, and nutrition - goes back to the server as the server last
+ * gave it, so a save from this screen never drops a part.
  */
 export interface RecipeFields {
   readonly title: string;
@@ -23,6 +32,8 @@ export interface RecipeFields {
   readonly yieldLow: string;
   readonly yieldHigh: string;
   readonly yieldUnit: string;
+  readonly ingredientGroups: readonly GroupFields[];
+  readonly stepGroups: readonly GroupFields[];
 }
 
 /**
@@ -41,7 +52,9 @@ export type RecipeFieldGroup =
   | 'prep'
   | 'cook'
   | 'additional'
-  | 'yield';
+  | 'yield'
+  | 'ingredients'
+  | 'steps';
 
 const GROUP_FIELDS: Readonly<Record<RecipeFieldGroup, readonly (keyof RecipeFields)[]>> = {
   title: ['title'],
@@ -56,6 +69,9 @@ const GROUP_FIELDS: Readonly<Record<RecipeFieldGroup, readonly (keyof RecipeFiel
   cook: ['cook'],
   additional: ['additional', 'additionalTimeLabel'],
   yield: ['yieldLow', 'yieldHigh', 'yieldUnit'],
+  // A list is kept or given up whole: its order is one thing the person decided.
+  ingredients: ['ingredientGroups'],
+  steps: ['stepGroups'],
 };
 
 export const RECIPE_FIELD_GROUPS = Object.keys(GROUP_FIELDS) as readonly RecipeFieldGroup[];
@@ -99,6 +115,8 @@ export const EMPTY_FIELDS: RecipeFields = {
   yieldLow: '',
   yieldHigh: '',
   yieldUnit: '',
+  ingredientGroups: [],
+  stepGroups: [],
 };
 
 /** A recipe as the form shows it. */
@@ -120,6 +138,8 @@ export function fieldsFrom(recipe: RecipeDetail): RecipeFields {
     yieldHigh:
       recipe.yield?.kind === 'range' && recipe.yield.high ? writeAmount(recipe.yield.high) : '',
     yieldUnit: recipe.yieldUnit ?? '',
+    ingredientGroups: ingredientGroupsFrom(recipe),
+    stepGroups: stepGroupsFrom(recipe),
   };
 }
 
@@ -127,7 +147,7 @@ export function fieldsFrom(recipe: RecipeDetail): RecipeFields {
 export type FieldErrors = Readonly<Record<string, readonly string[]>>;
 
 export type ReadFields =
-  | { readonly ok: true; readonly content: RecipeContent }
+  | { readonly ok: true; readonly content: RecipeContent; readonly keys: SaveKeys }
   | { readonly ok: false; readonly errors: FieldErrors };
 
 /** Messages for what this screen cannot put into the API's form at all. Anything readable is the server's to judge. */
@@ -182,8 +202,12 @@ export function readFields(fields: RecipeFields, base: RecipeDetail | null): Rea
       ? base.keywords
       : readKeywords(fields.keywords, base?.keywords ?? []);
 
+  const ingredients = readParts(fields.ingredientGroups);
+  const steps = readParts(fields.stepGroups);
+
   return {
     ok: true,
+    keys: { ingredients: ingredients.keys, steps: steps.keys },
     content: {
       title: fields.title,
       summary: text(fields.summary),
@@ -196,15 +220,15 @@ export function readFields(fields: RecipeFields, base: RecipeDetail | null): Rea
       additionalTimeLabel: additionalMinutes === null ? null : text(fields.additionalTimeLabel),
       videoUrl: text(fields.videoUrl),
       nutrition: base?.nutrition ?? null,
-      ingredientGroups: (base?.ingredientGroups ?? []).map((group) => ({
+      ingredientGroups: ingredients.inputs.map((group) => ({
         id: group.id,
         heading: group.heading,
-        lines: group.lines.map((line) => ({ id: line.id, originalText: line.originalText })),
+        lines: group.items.map((item) => ({ id: item.id, originalText: item.text })),
       })),
-      stepGroups: (base?.stepGroups ?? []).map((group) => ({
+      stepGroups: steps.inputs.map((group) => ({
         id: group.id,
         heading: group.heading,
-        steps: group.steps.map((step) => ({ id: step.id, text: step.text })),
+        steps: group.items.map((item) => ({ id: item.id, text: item.text })),
       })),
       equipment: base?.equipment ?? [],
       notes: base?.notes ?? [],
@@ -217,8 +241,14 @@ export function readFields(fields: RecipeFields, base: RecipeDetail | null): Rea
   };
 }
 
-/** A form kept on this device, read back: every field the right shape, or nothing. */
-export function restoreFields(value: Readonly<Record<string, unknown>>): RecipeFields | null {
+/**
+ * A form kept on this device, read back: every field the right shape, or nothing. A form kept before PP4.14 has no
+ * ingredients or steps; it never edited them, so they are the recipe's as `base` holds them.
+ */
+export function restoreFields(
+  value: Readonly<Record<string, unknown>>,
+  base: RecipeDetail | null,
+): RecipeFields | null {
   const texts = ['title', 'summary', 'videoUrl', 'keywords', 'additionalTimeLabel'] as const;
   const amounts = ['yieldLow', 'yieldHigh', 'yieldUnit'] as const;
   const lists = ['courses', 'cuisines', 'diets', 'allergens'] as const;
@@ -236,6 +266,15 @@ export function restoreFields(value: Readonly<Record<string, unknown>>): RecipeF
     ) ||
     !times.every((name) => isTime(value[name]))
   ) {
+    return null;
+  }
+  const parts = (name: 'ingredientGroups' | 'stepGroups', from: () => GroupFields[]) =>
+    value[name] === undefined ? from() : restoreGroups(value[name]);
+  const ingredientGroups = parts('ingredientGroups', () =>
+    base === null ? [] : ingredientGroupsFrom(base),
+  );
+  const stepGroups = parts('stepGroups', () => (base === null ? [] : stepGroupsFrom(base)));
+  if (ingredientGroups === null || stepGroups === null) {
     return null;
   }
   const time = (name: (typeof times)[number]) => {
@@ -258,6 +297,8 @@ export function restoreFields(value: Readonly<Record<string, unknown>>): RecipeF
     yieldLow: value['yieldLow'] as string,
     yieldHigh: value['yieldHigh'] as string,
     yieldUnit: value['yieldUnit'] as string,
+    ingredientGroups,
+    stepGroups,
   };
 }
 
@@ -300,14 +341,20 @@ export function readKeywords(text: string, known: readonly string[] = []): strin
   return keywords;
 }
 
-/** The API's field errors by path, without the save's `content.` prefix. */
-export function fieldErrorsFrom(errors: Readonly<Record<string, readonly string[]>>): FieldErrors {
+/**
+ * The API's field errors by path, without the save's `content.` prefix. An error at an ingredient or step slot is moved
+ * onto the part the save sent there (`keys`), so it stays with that part wherever it moves.
+ */
+export function fieldErrorsFrom(
+  errors: Readonly<Record<string, readonly string[]>>,
+  keys?: SaveKeys,
+): FieldErrors {
   const read: Record<string, readonly string[]> = {};
   for (const [path, messages] of Object.entries(errors)) {
     const bare = path.startsWith('content.') ? path.slice('content.'.length) : path;
     read[bare] = [...(read[bare] ?? []), ...messages];
   }
-  return read;
+  return placePartErrors(read, keys);
 }
 
 /** Where each of this screen's errors is shown, by the path's first name; any other path is not this screen's. */
@@ -327,6 +374,11 @@ const ERROR_SLOTS: Readonly<Record<string, string>> = {
   yield: 'yieldLow',
   'yield.high': 'yieldHigh',
   yieldUnit: 'yieldUnit',
+  // Errors not placed on a part (a count over the limit, or a slot no save named) are the section's.
+  ingredientGroups: 'ingredients',
+  stepGroups: 'steps',
+  ingredients: 'ingredients',
+  steps: 'steps',
 };
 
 /** The errors gathered by where the screen shows them, and those that belong to no field here. */
@@ -337,7 +389,12 @@ export function placeErrors(errors: FieldErrors): {
   const slots: Record<string, string> = {};
   const elsewhere: string[] = [];
   for (const [path, messages] of Object.entries(errors)) {
-    // A range's high end has its own box; every other path is placed by its first name.
+    // An error already placed on a part keeps its place. A range's high end has its own box; every other path is placed
+    // by its first name.
+    if (/^(ingredients|steps)\.(item|group)\./.test(path)) {
+      slots[path] = [slots[path], ...messages].filter((m) => !!m).join(' ');
+      continue;
+    }
     const name =
       path === 'yield.high' || path.startsWith('yield.high.')
         ? 'yield.high'

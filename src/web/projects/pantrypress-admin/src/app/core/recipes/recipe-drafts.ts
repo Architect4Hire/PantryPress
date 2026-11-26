@@ -13,6 +13,23 @@ export interface OutstandingSave {
   readonly content: RecipeContent;
   /** When it was first sent (UTC ISO 8601): the server remembers its key for 24 hours (PP1.9). */
   readonly sentAt?: string;
+  /**
+   * Which of the screen's parts went where in `content` (PP4.14), so the answer's ids can be given to the parts that were
+   * sent new, and a refusal at `ingredientGroups[0].lines[2]` can be shown at that line wherever it has moved since.
+   * Absent on a save kept before PP4.14.
+   */
+  readonly keys?: SaveKeys;
+}
+
+/** The screen's own key for each group and each line or step, in the order `content` sent them. */
+export interface SaveKeys {
+  readonly ingredients: readonly SavedGroupKeys[];
+  readonly steps: readonly SavedGroupKeys[];
+}
+
+export interface SavedGroupKeys {
+  readonly group: string;
+  readonly items: readonly string[];
 }
 
 /**
@@ -151,6 +168,7 @@ function readDraft(value: unknown): RecipeDraft | null {
       // Sent back exactly as it was sent; the server reads it again, as it reads every save.
       content: outstanding['content'] as unknown as RecipeContent,
       ...(isText(outstanding['sentAt']) ? { sentAt: outstanding['sentAt'] } : {}),
+      ...(isSaveKeys(outstanding['keys']) ? { keys: outstanding['keys'] } : {}),
     };
   }
   return {
@@ -160,6 +178,23 @@ function readDraft(value: unknown): RecipeDraft | null {
     edited: value['edited'] as string[],
     outstanding: save,
   };
+}
+
+const isGroupKeys = (value: unknown): value is SavedGroupKeys =>
+  isRecord(value) &&
+  isText(value['group']) &&
+  Array.isArray(value['items']) &&
+  (value['items'] as unknown[]).every(isText);
+
+/** A save's part keys read back: both lists the right shape, or none (and the answer's ids are then not taken). */
+function isSaveKeys(value: unknown): value is SaveKeys {
+  return (
+    isRecord(value) &&
+    ['ingredients', 'steps'].every(
+      (name) =>
+        Array.isArray(value[name]) && (value[name] as unknown[]).every((g) => isGroupKeys(g)),
+    )
+  );
 }
 
 function storageOf(document: Document): Storage | null {

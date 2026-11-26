@@ -74,6 +74,20 @@ false`), and hydration runs without event replay or incremental hydration (on by
   never `disabled`, so the words can still be read and copied; only the chips, which have no read-only state, are
   disabled. Every way of setting typed words aside - the newer copy, a blank recipe, showing the recipe as it is - offers
   Undo in its toast. The post editor and the design studio (PP5, PP10) are meant to reuse this shape.
+- Lists in an autosaved editor (PP4.14: a recipe's ingredient and step groups, `RecipePartsCard`). Every part carries a
+  key of the screen's own beside the server's id (null until a save answers). A save keeps which key went in which slot
+  (`OutstandingSave.keys`, in the draft too), so the answer - whose parts come back in the order sent (PP4.11) - gives
+  each new part its id, and a field error at `ingredientGroups[0].lines[2]` is shown on that part wherever it has moved.
+  Ids come only from the autosave, by key, so a form that has not caught up can neither drop one nor bring one back. A
+  blank part stays on the screen and in the draft, never sent; a save that left out a part that had an id removed its
+  row, so the part loses that id and is saved as new when typed in again. A draft naming a row the recipe no longer has,
+  and "Keep my changes" over a newer copy that removed a part, likewise save that part as new rather than be refused. Reordering is never drag-only: Move up, Move down, and Remove buttons on every row, and Alt+Up and Alt+Down in a
+  row's box; moving past a group's end goes into the next group. Focus stays with what moved - put back in the same task,
+  so a second quick Alt+Up still reaches the box - and the announcer says where it went. Removing anything with words in
+  it offers Undo (one Undo toast per list at a time), and an undone part comes back as new. A pasted list
+  (RCP-003) is read by the paste route, reviewed with what was read shown in the blogger's own words, and only what is
+  ticked is added, with Undo; nothing is saved until autosave sends it and the server reads every line again. A line the
+  server could not read is flagged under its box (`PpFieldMessage`, warning) for as long as its words are the ones read.
 - The app's one `pp-toast-region` is in `app.html`, so every page has the polite announcer a notice speaks through;
   no screen or shell draws another.
 

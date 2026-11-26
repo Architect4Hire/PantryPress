@@ -242,6 +242,70 @@ export const RECIPE_CHANGED_CODE = 'recipe-changed';
 /** The longest search the list takes, once trimmed (`RecipeListFilter.MaxSearchLength`). */
 export const MAX_SEARCH_LENGTH = 100;
 
+/** How a pasted amount is written, as the API spells `QuantityStyle`. */
+export type QuantityStyle = 'fraction' | 'decimal';
+
+/** Why a pasted step cannot be kept as it is (`StepPasteProblem`), a closed wire contract (recipes.md, PP4.6). */
+export type StepPasteProblem = 'no-text' | 'too-long' | 'ill-formed-text';
+
+const STEP_PROBLEMS: readonly string[] = [
+  'no-text',
+  'too-long',
+  'ill-formed-text',
+] satisfies StepPasteProblem[];
+
+/** One proposed ingredient line: the line exactly as pasted, and what the parser read from it. Advice only. */
+export interface PastedIngredientLine {
+  readonly originalText: string;
+  readonly status: IngredientParseStatus;
+  readonly problem: IngredientParseProblem | null;
+  readonly quantity: RecipeQuantity | null;
+  readonly quantitySpan: RecipeTextSpan | null;
+  readonly style: QuantityStyle | null;
+  readonly unitCode: string | null;
+  readonly unitSpan: RecipeTextSpan | null;
+  readonly item: string | null;
+  readonly note: string | null;
+}
+
+/** One proposed step: the line as pasted, and the step proposed from it (its number or bullet cut off). */
+export interface PastedStep {
+  readonly originalText: string;
+  /** Empty when the line is only a number or bullet. */
+  readonly text: string;
+  readonly textSpan: RecipeTextSpan;
+  readonly problem: StepPasteProblem | null;
+}
+
+/**
+ * One proposed group. A heading comes with its line exactly as pasted (`headingOriginalText`), so a line misread as a
+ * heading can be turned back into a line in the blogger's own words.
+ */
+export interface PastedGroup {
+  readonly heading: string | null;
+  readonly headingOriginalText: string | null;
+  readonly headingSpan: RecipeTextSpan | null;
+}
+
+export interface PastedIngredientGroup extends PastedGroup {
+  readonly lines: readonly PastedIngredientLine[];
+}
+
+export interface PastedStepGroup extends PastedGroup {
+  readonly steps: readonly PastedStep[];
+}
+
+export interface PastedIngredientList {
+  readonly groups: readonly PastedIngredientGroup[];
+}
+
+export interface PastedStepList {
+  readonly groups: readonly PastedStepGroup[];
+}
+
+/** The most one paste reads (`RecipeLimits.MaxPastedTextLength`); the server's number, and its 400 says the rest. */
+export const MAX_PASTED_TEXT_LENGTH = 30_000;
+
 /**
  * A site's recipes (PP4.11, PP4.12a) on ApiService's admin surface, through the gateway. Every call names the site by
  * the route's slug alone, and the site policy decides (auth.md); a recipe is named by its id within that site. No call
@@ -343,6 +407,29 @@ export class RecipesClient {
       await this.api.post<unknown>(apiPath`sites/${slug}/recipes/${id}/restore`, {
         idempotencyKey,
       }),
+    );
+  }
+
+  /**
+   * Reads a pasted ingredient list into proposed groups and lines for review (RCP-003, PP4.6). It saves nothing, so it
+   * takes no `Idempotency-Key`; a list too long or with nothing in it is a 400 at `text`.
+   */
+  async pasteIngredients(slug: string, text: string): Promise<ApiResult<PastedIngredientList>> {
+    return read(
+      await this.api.post<unknown>(apiPath`sites/${slug}/recipes/paste/ingredients`, {
+        body: { text },
+      }),
+      readPastedIngredientList,
+    );
+  }
+
+  /** Reads a pasted step list into proposed groups and steps for review, as `pasteIngredients` does. */
+  async pasteSteps(slug: string, text: string): Promise<ApiResult<PastedStepList>> {
+    return read(
+      await this.api.post<unknown>(apiPath`sites/${slug}/recipes/paste/steps`, {
+        body: { text },
+      }),
+      readPastedStepList,
     );
   }
 
@@ -684,4 +771,108 @@ export const readRecipeDetail: Reader<RecipeDetail> = (body) => {
     archivedAt: summary.archivedAt,
     canEdit: summary.canEdit,
   };
+};
+
+// ---- Paste-to-parse readers (PP4.6). ----
+
+const isStepProblem = (value: unknown): value is StepPasteProblem =>
+  typeof value === 'string' && STEP_PROBLEMS.includes(value);
+const isStyle = (value: unknown): value is QuantityStyle =>
+  value === 'fraction' || value === 'decimal';
+
+/** A step's span may be empty: a line that is only a number has no step in it. */
+const readStepSpan: Reader<RecipeTextSpan> = (body) =>
+  isRecord(body) &&
+  isWhole(body['start']) &&
+  isWhole(body['length']) &&
+  body['start'] >= 0 &&
+  body['length'] >= 0
+    ? { start: body['start'], length: body['length'] }
+    : null;
+
+const readPastedLine: Reader<PastedIngredientLine> = (body) => {
+  if (!isRecord(body) || !isString(body['originalText'])) {
+    return null;
+  }
+  const status = body['status'];
+  const problem = optional(body['problem'], isParseProblem);
+  const quantity = optionalOf(body['quantity'], readRecipeQuantity);
+  const quantitySpan = optionalOf(body['quantitySpan'], readSpan);
+  const style = optional(body['style'], isStyle);
+  const unitCode = optional(body['unitCode'], isString);
+  const unitSpan = optionalOf(body['unitSpan'], readSpan);
+  const item = optional(body['item'], isString);
+  const note = optional(body['note'], isString);
+  if (
+    (status !== 'parsed' && status !== 'unparsed') ||
+    [problem, quantity, quantitySpan, style, unitCode, unitSpan, item, note].includes(undefined)
+  ) {
+    return null;
+  }
+  return {
+    originalText: body['originalText'],
+    status,
+    problem: problem ?? null,
+    quantity: quantity ?? null,
+    quantitySpan: quantitySpan ?? null,
+    style: style ?? null,
+    unitCode: unitCode ?? null,
+    unitSpan: unitSpan ?? null,
+    item: item ?? null,
+    note: note ?? null,
+  };
+};
+
+const readPastedStep: Reader<PastedStep> = (body) => {
+  if (!isRecord(body) || !isString(body['originalText']) || !isString(body['text'])) {
+    return null;
+  }
+  const textSpan = readStepSpan(body['textSpan']);
+  const problem = optional(body['problem'], isStepProblem);
+  return textSpan === null || problem === undefined
+    ? null
+    : { originalText: body['originalText'], text: body['text'], textSpan, problem };
+};
+
+function readPastedGroup<T, K extends string>(
+  key: K,
+  reader: Reader<T>,
+): Reader<PastedGroup & Record<K, readonly T[]>> {
+  return (body) => {
+    if (!isRecord(body)) {
+      return null;
+    }
+    const heading = optional(body['heading'], isString);
+    const headingOriginalText = optional(body['headingOriginalText'], isString);
+    const headingSpan = optionalOf(body['headingSpan'], readSpan);
+    const parts = listOf(body[key], reader);
+    if (
+      heading === undefined ||
+      headingOriginalText === undefined ||
+      headingSpan === undefined ||
+      parts === null ||
+      // A heading always comes with its line, and none without one.
+      (heading === null) !== (headingOriginalText === null)
+    ) {
+      return null;
+    }
+    return { heading, headingOriginalText, headingSpan, [key]: parts } as PastedGroup &
+      Record<K, readonly T[]>;
+  };
+}
+
+/** The API's `PastedIngredientList`, checked field by field. */
+export const readPastedIngredientList: Reader<PastedIngredientList> = (body) => {
+  const groups = isRecord(body)
+    ? listOf(body['groups'], readPastedGroup('lines', readPastedLine))
+    : null;
+  return groups === null ? null : { groups };
+};
+
+/** The API's `PastedStepList`, checked field by field. */
+export const readPastedStepList: Reader<PastedStepList> = (body) => {
+  const groups = isRecord(body)
+    ? listOf(body['groups'], readPastedGroup('steps', readPastedStep))
+    : null;
+  return groups === null ? null : { groups };
 };

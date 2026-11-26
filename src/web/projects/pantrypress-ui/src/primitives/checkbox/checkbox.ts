@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   ElementRef,
   forwardRef,
@@ -30,7 +31,7 @@ import { nextId } from '../field/field-context';
         type="checkbox"
         [checked]="checked()"
         [disabled]="isDisabled()"
-        [attr.aria-describedby]="hint() ? hintId : null"
+        [attr.aria-describedby]="describedBy()"
         (change)="toggle($event)"
         (blur)="onTouched()"
       />
@@ -46,8 +47,17 @@ export class PpCheckbox extends PpChoiceBase<boolean> {
   readonly label = input.required<string>();
   readonly hint = input<string>();
   readonly checked = model(false);
+  /* eslint-disable-next-line @angular-eslint/no-input-rename -- the native attribute's name, joined with the hint's */
+  readonly callerDescribedBy = input<string | undefined>(undefined, { alias: 'aria-describedby' });
 
   protected readonly hintId = `${nextId('checkbox')}-hint`;
+  /** The hint, then the caller's own description ids (a flag shown beside the box, say). */
+  protected readonly describedBy = computed(
+    () =>
+      [this.hint() ? this.hintId : null, this.callerDescribedBy()]
+        .filter((id) => !!id && id.trim() !== '')
+        .join(' ') || null,
+  );
   private readonly box = viewChild.required<ElementRef<HTMLInputElement>>('box');
 
   constructor() {

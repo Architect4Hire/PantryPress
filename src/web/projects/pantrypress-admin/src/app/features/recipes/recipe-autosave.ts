@@ -1,7 +1,12 @@
 import { computed, signal } from '@angular/core';
 import { PpSaveState } from '@pantrypress/ui';
 import { ApiProblem, ApiResult } from '../../core/api/api-problem';
-import { OutstandingSave, RecipeDraft, RecipeDrafts } from '../../core/recipes/recipe-drafts';
+import {
+  OutstandingSave,
+  RecipeDraft,
+  RecipeDrafts,
+  SaveKeys,
+} from '../../core/recipes/recipe-drafts';
 import {
   RECIPE_ARCHIVED_CODE,
   RECIPE_CHANGED_CODE,
@@ -24,6 +29,7 @@ import {
   restoreFields,
   withGroups,
 } from './recipe-form';
+import { adoptIds, AnsweredGroup, forgetUnsent, keepKnownIds, withKnownIds } from './recipe-parts';
 
 /** How long a pause in typing is before it is saved: inside PNFR-007's two seconds. */
 export const SAVE_DELAY_MS = 1500;
@@ -177,7 +183,7 @@ export class RecipeAutosave {
    */
   startNew(): boolean {
     const draft = this.deps.drafts.read(this.account, this.slug, null);
-    const fields = draft === null ? null : restoreFields(draft.fields);
+    const fields = draft === null ? null : restoreFields(draft.fields, null);
     if (draft === null || fields === null) {
       return false;
     }
@@ -213,7 +219,7 @@ export class RecipeAutosave {
 
   /** Puts back what `startOver` or `useSaved` let go: the undo of either. */
   bringBack(kept: RecipeDraft): void {
-    const fields = restoreFields(kept.fields);
+    const fields = restoreFields(kept.fields, this.baseState());
     if (fields === null) {
       return;
     }
@@ -257,7 +263,16 @@ export class RecipeAutosave {
     this.baseState.set(recipe);
     this.fieldsState.set(fieldsFrom(recipe));
     const draft = this.deps.drafts.read(this.account, this.slug, recipe.id);
-    const fields = draft === null ? null : restoreFields(draft.fields);
+    const kept = draft === null ? null : restoreFields(draft.fields, recipe);
+    // A kept part naming a row the recipe no longer has is saved as new: named, the save would be refused.
+    const fields =
+      kept === null
+        ? null
+        : {
+            ...kept,
+            ingredientGroups: keepKnownIds(kept.ingredientGroups, ingredientsOf(recipe)),
+            stepGroups: keepKnownIds(kept.stepGroups, stepsOf(recipe)),
+          };
     if (draft === null || fields === null) {
       if (!recipe.canEdit) {
         this.stopState.set('read-only');
@@ -284,9 +299,17 @@ export class RecipeAutosave {
     return true;
   }
 
-  /** The person changed the form. */
-  edit(fields: RecipeFields): void {
+  /**
+   * The person changed the form. A part's id, once a save gave it, is never lost to a form that has not caught up with
+   * it yet: sent without it, the part would be saved a second time.
+   */
+  edit(typed: RecipeFields): void {
     const before = this.fieldsState();
+    const fields: RecipeFields = {
+      ...typed,
+      ingredientGroups: withKnownIds(typed.ingredientGroups, before.ingredientGroups),
+      stepGroups: withKnownIds(typed.stepGroups, before.stepGroups),
+    };
     for (const group of changedGroups(before, fields)) {
       this.edited.add(group);
     }
@@ -318,7 +341,13 @@ export class RecipeAutosave {
       return;
     }
     this.stopState.set(null);
-    this.fieldsState.set(withGroups(fieldsFrom(latest), this.fieldsState(), this.edited));
+    const kept = withGroups(fieldsFrom(latest), this.fieldsState(), this.edited);
+    // A part the newer copy no longer has is saved again as a new one, in the person's words, rather than refused.
+    this.fieldsState.set({
+      ...kept,
+      ingredientGroups: keepKnownIds(kept.ingredientGroups, ingredientsOf(latest)),
+      stepGroups: keepKnownIds(kept.stepGroups, stepsOf(latest)),
+    });
     this.keep();
     this.schedule(0);
   }
@@ -432,6 +461,7 @@ export class RecipeAutosave {
       version: base?.version ?? null,
       content: read.content,
       sentAt: new Date(Date.now()).toISOString(),
+      keys: read.keys,
     });
     this.keep();
     return true;
@@ -464,17 +494,35 @@ export class RecipeAutosave {
       return;
     }
     if (result.ok) {
-      this.saved(result.value);
+      this.saved(result.value, save.keys);
     } else {
-      this.failed(result.problem);
+      this.failed(result.problem, save.keys);
     }
     if (this.again && this.stopState() === null && !this.retrying()) {
       this.schedule(0);
     }
   }
 
-  private saved(recipe: RecipeDetail): void {
+  private saved(recipe: RecipeDetail, keys: SaveKeys | undefined): void {
     const first = this.baseState() === null;
+    if (keys !== undefined) {
+      // The parts this save sent new have ids now, and the ones it left out (blank) have none any more: the server
+      // removed them. The form keeps both, so the next save names exactly the rows the recipe has.
+      const fields = this.fieldsState();
+      this.fieldsState.set({
+        ...fields,
+        ingredientGroups: adoptIds(
+          forgetUnsent(fields.ingredientGroups, keys.ingredients),
+          keys.ingredients,
+          ingredientsOf(recipe),
+        ),
+        stepGroups: adoptIds(
+          forgetUnsent(fields.stepGroups, keys.steps),
+          keys.steps,
+          stepsOf(recipe),
+        ),
+      });
+    }
     // A screen that has gone owns its drafts only while no newer screen has written over them.
     const mine = (id: string | null) => !this.closed || this.ownsDraft(id);
     const ownedNew = first && mine(null);
@@ -546,7 +594,7 @@ export class RecipeAutosave {
     return save;
   }
 
-  private failed(problem: ApiProblem): void {
+  private failed(problem: ApiProblem, keys: SaveKeys | undefined): void {
     if (problem.status === 401) {
       // Everything stays here, the waiting save included, for when the person is back.
       this.clearTimer();
@@ -575,15 +623,17 @@ export class RecipeAutosave {
     this.attempts = 0;
     this.retrying.set(false);
     this.keep();
-    this.refused(problem);
+    this.refused(problem, keys);
   }
 
-  private refused(problem: ApiProblem): void {
+  /** A final answer. `keys` are the refused save's, which place an error on the part it is about. */
+  private refused(problem: ApiProblem, keys?: SaveKeys): void {
     if (problem.status === 401) {
       this.deps.signedOut(problem);
       return;
     }
-    if (problem.status === 400 && onlyMissingParts(problem.errors)) {
+    // A new recipe has no newer copy to choose: its errors are shown where they are.
+    if (problem.status === 400 && this.baseState() !== null && onlyMissingParts(problem.errors)) {
       // The server checks part ids before the version (recipes.md, PP4.11): a part another save removed means the recipe
       // changed somewhere else, and is the person's choice like any other change.
       this.stopState.set('changed');
@@ -607,7 +657,7 @@ export class RecipeAutosave {
         return;
     }
     if (problem.errors !== undefined && Object.keys(problem.errors).length > 0) {
-      this.serverErrors.set(fieldErrorsFrom(problem.errors));
+      this.serverErrors.set(fieldErrorsFrom(problem.errors, keys));
       this.refusalState.set(null);
     } else {
       this.refusalState.set(problem.title);
@@ -662,6 +712,15 @@ function onlyMissingParts(errors: ApiProblem['errors']): boolean {
       /^(content\.)?(ingredientGroups|stepGroups)\[\d+\](\.(lines|steps)\[\d+\])?\.id$/.test(path),
     )
   );
+}
+
+/** A recipe's ingredient groups as ids only, in order. */
+function ingredientsOf(recipe: RecipeDetail): AnsweredGroup[] {
+  return recipe.ingredientGroups.map((group) => ({ id: group.id, items: group.lines }));
+}
+
+function stepsOf(recipe: RecipeDetail): AnsweredGroup[] {
+  return recipe.stepGroups.map((group) => ({ id: group.id, items: group.steps }));
 }
 
 function groupsOf(names: readonly string[]): RecipeFieldGroup[] {

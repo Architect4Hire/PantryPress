@@ -3,11 +3,11 @@
   <ItemGroup>
     <PackageReference Include="FluentValidation" Version="12.2.0" />
     <!-- PP1.2: token and secret protection for Accounts. The abstractions only; each host configures the key ring. -->
-    <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" Version="10.0.13" />
-    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.13" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.13" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.13" />
-    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.13" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" Version="10.0.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.14" />
     <PackageReference Include="NodaTime" Version="3.3.6" />
     <!-- PP2.12: the platform cache. Only Managers/Caching/RedisPlatformCache.cs may name it (DomainBoundaryTests). -->
     <PackageReference Include="StackExchange.Redis" Version="2.13.17" />

@@ -1,0 +1,19 @@
+:host {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin: 0;
+  color: var(--danger-text);
+  font-size: var(--text-1);
+  font-weight: 600;
+  line-height: var(--leading-2);
+}
+
+:host([data-tone='warning']) {
+  color: var(--warning-text);
+}
+
+.icon {
+  flex: none;
+  margin-block-start: 0.15em;
+}

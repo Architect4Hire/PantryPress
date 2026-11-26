@@ -1,4 +1,4 @@
-import { RecipeDetail } from '../../core/recipes/recipes-client';
+import { RecipeContent, RecipeDetail } from '../../core/recipes/recipes-client';
 
 /** A recipe as the API answers it, with a part of every kind this screen does not edit, for the specs. */
 export function recipeDetail(extra: Partial<RecipeDetail> = {}): RecipeDetail {
@@ -61,5 +61,55 @@ export function recipeDetail(extra: Partial<RecipeDetail> = {}): RecipeDetail {
     archivedAt: null,
     canEdit: true,
     ...extra,
+  };
+}
+
+let minted = 0;
+
+/**
+ * A save's ingredients and steps as the server answers them (PP4.11): in the order sent, each keeping the id it was sent
+ * with and a new part getting one. A line starting with `?` stands for one the parser cannot read.
+ */
+export function echoParts(
+  content: RecipeContent,
+): Pick<RecipeDetail, 'ingredientGroups' | 'stepGroups'> {
+  const mint = (prefix: string) => `${prefix}-${(minted += 1)}`;
+  return {
+    ingredientGroups: content.ingredientGroups.map((group) => ({
+      id: group.id ?? mint('g'),
+      heading: group.heading,
+      lines: group.lines.map((line) =>
+        line.originalText.startsWith('?')
+          ? {
+              id: line.id ?? mint('l'),
+              originalText: line.originalText,
+              status: 'unparsed' as const,
+              problem: 'unreadable-quantity' as const,
+              quantity: null,
+              quantitySpan: null,
+              unitCode: null,
+              unitSpan: null,
+              item: null,
+              note: null,
+            }
+          : {
+              id: line.id ?? mint('l'),
+              originalText: line.originalText,
+              status: 'parsed' as const,
+              problem: null,
+              quantity: null,
+              quantitySpan: null,
+              unitCode: null,
+              unitSpan: null,
+              item: line.originalText,
+              note: null,
+            },
+      ),
+    })),
+    stepGroups: content.stepGroups.map((group) => ({
+      id: group.id ?? mint('sg'),
+      heading: group.heading,
+      steps: group.steps.map((step) => ({ id: step.id ?? mint('st'), text: step.text })),
+    })),
   };
 }

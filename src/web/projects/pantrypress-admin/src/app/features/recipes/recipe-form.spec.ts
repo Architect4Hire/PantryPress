@@ -34,13 +34,34 @@ describe('the recipe form (PP4.13)', () => {
       yieldLow: '8',
       yieldHigh: '',
       yieldUnit: 'servings',
+      // Each part's key on screen is its id (PP4.14).
+      ingredientGroups: [
+        {
+          key: 'g1',
+          id: 'g1',
+          heading: 'For the crust',
+          items: [{ key: 'l1', id: 'l1', text: '2 ½ cups flour' }],
+        },
+      ],
+      stepGroups: [
+        {
+          key: 's1',
+          id: 's1',
+          heading: '',
+          items: [{ key: 'st1', id: 'st1', text: 'Make the crust.' }],
+        },
+      ],
     });
   });
 
-  it('saves every part it does not edit exactly as the server gave it, with its ids', () => {
+  it('saves every part unchanged exactly as the server gave it, with its ids', () => {
     const read = readFields(fieldsFrom(base), base);
     expect(read.ok).toBe(true);
     if (!read.ok) return;
+    expect(read.keys).toEqual({
+      ingredients: [{ group: 'g1', items: ['l1'] }],
+      steps: [{ group: 's1', items: ['st1'] }],
+    });
     expect(read.content.ingredientGroups).toEqual([
       { id: 'g1', heading: 'For the crust', lines: [{ id: 'l1', originalText: '2 ½ cups flour' }] },
     ]);
@@ -183,10 +204,56 @@ describe('the recipe form (PP4.13)', () => {
 
   it('reads a form kept on this device back only when every field is the right shape', () => {
     const kept = JSON.parse(JSON.stringify(fieldsFrom(base))) as Record<string, unknown>;
-    expect(restoreFields(kept)).toEqual(fieldsFrom(base));
-    expect(restoreFields({ ...kept, title: 3 })).toBeNull();
-    expect(restoreFields({ ...kept, courses: [1] })).toBeNull();
-    expect(restoreFields({ ...kept, prep: { hours: '1' } })).toBeNull();
+    expect(restoreFields(kept, base)).toEqual(fieldsFrom(base));
+    expect(restoreFields({ ...kept, title: 3 }, base)).toBeNull();
+    expect(restoreFields({ ...kept, courses: [1] }, base)).toBeNull();
+    expect(restoreFields({ ...kept, prep: { hours: '1' } }, base)).toBeNull();
+    expect(
+      restoreFields({ ...kept, ingredientGroups: [{ key: 'g1', id: 'g1', heading: 'x' }] }, base),
+    ).toBeNull();
+  });
+
+  it('reads a form kept before PP4.14 with the recipe’s own ingredients and steps', () => {
+    const kept = JSON.parse(JSON.stringify(fieldsFrom(base))) as Record<string, unknown>;
+    delete kept['ingredientGroups'];
+    delete kept['stepGroups'];
+    kept['title'] = 'Typed before';
+    expect(restoreFields(kept, base)).toEqual({ ...fieldsFrom(base), title: 'Typed before' });
+    // A new recipe kept then had none.
+    const fresh = restoreFields(kept, null);
+    expect([fresh?.ingredientGroups, fresh?.stepGroups]).toEqual([[], []]);
+  });
+
+  it('places an error at a part’s slot on the part the save sent there, wherever it is now', () => {
+    const keys = {
+      ingredients: [
+        { group: 'n-a', items: ['n-1', 'n-2'] },
+        { group: 'g1', items: ['l1'] },
+      ],
+      steps: [{ group: 's1', items: ['st1'] }],
+    };
+    const errors = fieldErrorsFrom(
+      {
+        'content.ingredientGroups[0].lines[1].originalText': ['Keep this to 500 characters.'],
+        'content.ingredientGroups[1].heading': ['Keep this to 100 characters.'],
+        'content.ingredientGroups': ['A recipe holds up to 20 groups.'],
+        'content.stepGroups[0].steps[0].text': ['Write the step.'],
+        // A slot the save did not send: the section's.
+        'content.stepGroups[4].steps[0].text': ['Write the step.'],
+        'content.notes[0]': ['Keep this to 2,000 characters.'],
+      },
+      keys,
+    );
+    expect(placeErrors(errors)).toEqual({
+      slots: {
+        'ingredients.item.n-2': 'Keep this to 500 characters.',
+        'ingredients.group.g1': 'Keep this to 100 characters.',
+        ingredients: 'A recipe holds up to 20 groups.',
+        'steps.item.st1': 'Write the step.',
+        steps: 'Write the step.',
+      },
+      elsewhere: ['Keep this to 2,000 characters.'],
+    });
   });
 
   it('places the server’s errors under their boxes, and the rest where they can be read', () => {
@@ -196,7 +263,7 @@ describe('the recipe form (PP4.13)', () => {
       'content.yield.low': ['Enter an amount above zero.'],
       'content.prepMinutes': ['Enter a time from 0 to 43,200 minutes.'],
       'content.keywords[3]': ['Keep this to 60 characters.'],
-      'content.ingredientGroups[0].lines[0].originalText': ['Keep this to 500 characters.'],
+      'content.equipment[0]': ['Keep this to 200 characters.'],
     });
     expect(placeErrors(errors)).toEqual({
       slots: {
@@ -206,7 +273,7 @@ describe('the recipe form (PP4.13)', () => {
         prep: 'Enter a time from 0 to 43,200 minutes.',
         keywords: 'Keep this to 60 characters.',
       },
-      elsewhere: ['Keep this to 500 characters.'],
+      elsewhere: ['Keep this to 200 characters.'],
     });
   });
 });

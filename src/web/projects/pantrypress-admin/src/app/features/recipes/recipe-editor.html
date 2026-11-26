@@ -324,6 +324,34 @@
           </div>
         </section>
       </pp-card>
+
+      <pp-card>
+        <ppa-recipe-parts
+          kind="ingredients"
+          [array]="form.controls.ingredientGroups"
+          [groups]="ingredientGroups()"
+          [base]="base()"
+          [locked]="locked()"
+          [slots]="placed().slots"
+          [slug]="site()?.slug ?? ''"
+          (partsChange)="partsChanged('ingredients', $event)"
+          (signedOut)="signedOut($event)"
+        />
+      </pp-card>
+
+      <pp-card>
+        <ppa-recipe-parts
+          kind="steps"
+          [array]="form.controls.stepGroups"
+          [groups]="stepGroups()"
+          [base]="base()"
+          [locked]="locked()"
+          [slots]="placed().slots"
+          [slug]="site()?.slug ?? ''"
+          (partsChange)="partsChanged('steps', $event)"
+          (signedOut)="signedOut($event)"
+        />
+      </pp-card>
     </form>
   }
 }

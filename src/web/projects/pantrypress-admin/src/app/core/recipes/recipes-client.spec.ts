@@ -3,6 +3,8 @@ import { ApiClient, ApiReadOptions, ApiWriteOptions } from '../api/api-client';
 import { ApiPath } from '../api/api-path';
 import { ApiResult } from '../api/api-problem';
 import {
+  readPastedIngredientList,
+  readPastedStepList,
   readRecipeDetail,
   readRecipeQuantity,
   readRecipeSummaryPage,
@@ -343,5 +345,119 @@ describe('the recipe readers', () => {
     expect(readRecipeVocabulary(VOCABULARY)).toEqual(VOCABULARY);
     expect(readRecipeVocabulary({ ...VOCABULARY, diets: [{ code: 'vegan' }] })).toBeNull();
     expect(readRecipeVocabulary({ ...VOCABULARY, allergens: undefined })).toBeNull();
+  });
+});
+
+const PASTED_INGREDIENTS = {
+  groups: [
+    {
+      heading: null,
+      headingOriginalText: null,
+      headingSpan: null,
+      lines: [
+        {
+          originalText: '2½ cups flour, sifted',
+          status: 'parsed',
+          problem: null,
+          quantity: { kind: 'amount', low: { numerator: 5, denominator: 2 }, high: null },
+          quantitySpan: { start: 0, length: 2 },
+          style: 'fraction',
+          unitCode: 'cup',
+          unitSpan: { start: 3, length: 4 },
+          item: 'flour',
+          note: 'sifted',
+        },
+      ],
+    },
+    {
+      heading: 'For the filling',
+      headingOriginalText: 'For the filling:',
+      headingSpan: { start: 0, length: 15 },
+      lines: [
+        {
+          originalText: '1 / 2 cup milk',
+          status: 'unparsed',
+          problem: 'ambiguous-quantity',
+          quantity: null,
+          quantitySpan: null,
+          style: null,
+          unitCode: null,
+          unitSpan: null,
+          item: null,
+          note: null,
+        },
+      ],
+    },
+  ],
+};
+
+const PASTED_STEPS = {
+  groups: [
+    {
+      heading: null,
+      headingOriginalText: null,
+      headingSpan: null,
+      steps: [
+        {
+          originalText: '1. Bake.',
+          text: 'Bake.',
+          textSpan: { start: 3, length: 5 },
+          problem: null,
+        },
+        // A line that is only a number has an empty step at an empty span.
+        { originalText: 'Step 2', text: '', textSpan: { start: 6, length: 0 }, problem: 'no-text' },
+      ],
+    },
+  ],
+};
+
+describe('paste-to-parse (PP4.6, PP4.14)', () => {
+  let api: FakeApi;
+  let client: RecipesClient;
+
+  beforeEach(() => {
+    api = new FakeApi();
+    TestBed.configureTestingModule({ providers: [{ provide: ApiClient, useValue: api }] });
+    client = TestBed.inject(RecipesClient);
+  });
+
+  it('sends the paste as it is to its own route, with no key, since it saves nothing', async () => {
+    api.answer = { ok: true, status: 200, value: PASTED_INGREDIENTS };
+    const ingredients = await client.pasteIngredients('apple-pie', ' 2½ cups flour\r\n');
+    api.answer = { ok: true, status: 200, value: PASTED_STEPS };
+    const steps = await client.pasteSteps('apple-pie', '1. Bake.');
+    expect(api.calls.map((c) => [c.method, c.path, c.options])).toEqual([
+      [
+        'POST',
+        'sites/apple-pie/recipes/paste/ingredients',
+        { body: { text: ' 2½ cups flour\r\n' } },
+      ],
+      ['POST', 'sites/apple-pie/recipes/paste/steps', { body: { text: '1. Bake.' } }],
+    ]);
+    expect(ingredients.ok && ingredients.value).toEqual(PASTED_INGREDIENTS);
+    expect(steps.ok && steps.value).toEqual(PASTED_STEPS);
+  });
+
+  it('refuses a proposal not in its own shape', () => {
+    const line = PASTED_INGREDIENTS.groups[0].lines[0];
+    const withLine = (extra: Record<string, unknown>) => ({
+      groups: [{ ...PASTED_INGREDIENTS.groups[0], lines: [{ ...line, ...extra }] }],
+    });
+    expect(readPastedIngredientList(withLine({ style: 'roman' }))).toBeNull();
+    expect(readPastedIngredientList(withLine({ problem: 'made-up' }))).toBeNull();
+    expect(readPastedIngredientList(withLine({ status: 'maybe' }))).toBeNull();
+    // A heading always comes with its line.
+    expect(
+      readPastedIngredientList({
+        groups: [{ ...PASTED_INGREDIENTS.groups[1], headingOriginalText: null }],
+      }),
+    ).toBeNull();
+    const step = PASTED_STEPS.groups[0].steps[0];
+    const withStep = (extra: Record<string, unknown>) => ({
+      groups: [{ ...PASTED_STEPS.groups[0], steps: [{ ...step, ...extra }] }],
+    });
+    expect(readPastedStepList(withStep({ problem: 'no-item' }))).toBeNull();
+    expect(readPastedStepList(withStep({ textSpan: { start: -1, length: 0 } }))).toBeNull();
+    expect(readPastedStepList({ groups: 'none' })).toBeNull();
   });
 });
