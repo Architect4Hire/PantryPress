@@ -29,9 +29,10 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       display: grid;
       justify-items: center;
       gap: var(--space-3);
-      padding: var(--space-7) var(--space-5);
-      border: 1px dashed var(--line-subtle);
-      border-radius: var(--r);
+      padding: var(--space-8) var(--space-5);
+      border: 1px dashed var(--line);
+      border-radius: var(--r-lg);
+      background: var(--surface);
       text-align: center;
     }
 
@@ -50,6 +51,10 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       color: var(--muted);
       font-size: var(--text-2);
       line-height: var(--leading-2);
+    }
+
+    .action {
+      margin-block-start: var(--space-2);
     }
 
     .action:empty {

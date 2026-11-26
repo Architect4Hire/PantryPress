@@ -5419,6 +5419,106 @@ CONSTRAINT: RCP-004, RCP-005, RCP-008; Template H.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
 
+*PP4.15 delivery note (2026-11-26; not yet marked done, see "Verification"):*
+
+- **Owner-approved choices** (2026-11-26):
+  - One pass, not split, although the route and the screen are two seams (decision log).
+  - The preview shows the recipe as last saved, and takes no body.
+  - Custom servings are 1 to 1,000, offered only for a yield of one whole number, and ignored rather than refused
+    otherwise.
+- **What shipped, server.** There is no migration. The rules are in recipes spec "Recipe preview (PP4.15)".
+  - `GET /api/v1/sites/{siteSlug}/recipes/{recipeId:guid}/preview?servings=N` (`SiteAuthor`, `RecipePreviewController`),
+    through `IRecipePreviewFacade`. It reads the working copy under the recipe's lock, as a read does, saves nothing, and
+    asks no role, since every member reads every recipe.
+  - `RecipePreviewer` (pure) lays out what `ScaleLine`, `ConvertLine`, `ConvertStep`, `ScaleYield`, and
+    `RecipeJsonLd.Write(…, None)` give:
+    - ½×, 1×, 2×, 3×, then the servings asked for, each as written, US, and metric;
+    - steps per unit system;
+    - the issues, required first, each with its severity and `from`.
+  - New:
+    - `RecipeJsonLdIssueSource` (`this-recipe`, `the-post`), with `RecipeJsonLdIssues.SourceOf` naming every issue;
+    - `ScaleFactor.OffersServings`;
+    - `RecipeYieldText`, now the one yield writer, shared with the JSON-LD (its golden files are unchanged);
+    - `RecipeLimits.MaxPreviewServings`;
+    - `RecipePreviewQueryValidator`;
+    - the per-account limit `RecipePreviewsPerAccountPerMinute` (60), its own allowance.
+  - Wire contracts from here on: `UnscaledReason`, `RecipePreviewUnits`, `RecipeJsonLdSeverity`, and
+    `RecipeJsonLdIssueSource`, pinned in `RecipesApiContractTests`.
+- **What shipped, admin.**
+  - `RecipePreviewCard` (`recipe-preview-card.*`, wording in `recipe-preview-words.ts`) is the last card on the editor:
+    - Size (Half, Original, Double, Triple, and Servings when offered, with its box beside it) and Units (As written, US,
+      Metric), both `pp-radio-group`, switched at once and announced;
+    - lines kept as written say why in words, tied by `aria-describedby`; rounded amounts are marked;
+    - steps are converted in US and Metric;
+    - "Search results" lists what is needed and what would make it richer. The post's author and date are one sentence,
+      its photo is asked for on its own, and a video nothing here can close is said once as a fact.
+    - It asks once per saved version after a pause, drops older answers, and says "Updating…" only while something is
+      waiting or asked. Going back to a fixed size asks nothing.
+    - A failed update keeps the last preview under a warning. Servings that could not be shown say so alone. With no
+      preview at all, it shows a danger notice with Try again (busy while asking).
+  - `RecipesClient.preview`, with readers checked field by field; the editor passes `catchingUp` from the save state.
+  - Docs: the recipes spec, the frontend spec (including that the client's enum readers are closed, so a new server value
+    ships with its reader), `recipes.md`'s spec map, and the decision log.
+- **Reviews.** No reviewer found a blocker.
+  - `site-isolation-auditor`: no majors. Fixed:
+    - minors 1 and 2: the other site's recipe, live or archived, is unknown in both directions;
+    - note 3: with no site, the facade throws;
+    - note 4: the preview clears when the slug changes.
+  - `api-contract-checker`: no majors. Fixed:
+    - minor 1: `SourceOf` names every issue;
+    - minor 2: `UnscaledReason`'s docs;
+    - minor 3: the client comment;
+    - minor 4: recorded in the frontend spec;
+    - nits 5 and 6: the parameter's limit is pinned, and the description covers archived recipes and "refused either way".
+  - `architecture-reviewer`: no majors. Fixed:
+    - minor 1: `RecipeYieldText`;
+    - minor 2: as contract minor 1;
+    - minor 3: `ScaleFactor.OffersServings`;
+    - nit 5: `UnitSystems`.
+    - Minor 4 and nit 6 are hand-offs below.
+  - `design-review`: three majors, all fixed:
+    - "Updating…" stuck after a failure (also test-gap major 3: a preview newer than the editor's copy);
+    - a video listed as a task that blocks "ready";
+    - "Getting… servings" stuck after a refusal or failure.
+    - Minors 4 to 9 are fixed: the servings box beside Size, announcements, busy Try again, no promises in the copy,
+      worded size names, and no new request when leaving Servings.
+    - The size hint is fixed, and step headings follow the ingredients' rule.
+  - `test-gap-analyzer`: no blockers. Added:
+    - majors 1 to 7: the preview changes nothing; it follows a save; "Updating…"; a burst asks once; the fall back to 1×;
+      rounded marks, empty parts, and group headings; and browser axe over rounded text, a required issue, the post's
+      photo, and the no-preview notice, in both modes;
+    - minors 8 to 13 and 16 and 17.
+- **Not done, as reviewed.**
+  - Test gaps 14 (a test that the site-lookup ceiling exceeds the routes' sum) and 15 (pinning `MAX_PREVIEW_SERVINGS`
+    against the server). Both stay comments, as before.
+  - A repeated `servings=2&servings=3` binds the first value (ASP.NET's binding); it is not refused.
+  - Contract nit 7: `recipeId` here, `id` on the recipe. It is pinned as shipped.
+  - Design nits: a shared section-heading style, the inner card's padding on narrow screens, and the mockup's "Times stay
+    the same" note.
+  - `Contracts/RecipeJsonLdGap.cs` is an unused older copy of `RecipeJsonLdIssue`; it is left for its own cleanup.
+- **Hand-offs.**
+  - **PP7.11:** build the card's variants with `RecipePreviewer`'s composition, or a variants builder taken out of it,
+    rather than again, and offer servings through `ScaleFactor.OffersServings`.
+  - **PP4.13a, PP7.7:** the PP4.9 hand-off "preview the same times and facts" is not in this preview. The editor already
+    shows total time; nutrition has no editor until PP4.13a. Preview the facts there, or on the card (PP7.7).
+  - **POST-006:** word the readiness check's issues from the same `from` and severity.
+- **Verification.**
+  - `dotnet build PantryPress.slnx`: 0 warnings, 0 errors, with no `NU1903` switch (Aspire 13.6.5).
+    `dotnet format --verify-no-changes`: clean.
+  - `dotnet test`: 4,003 of 4,004 passed. The one failure, `RecipeJsonLdCorpusTests.Every_approved_file_has_its_case`, was
+    there before this change. Commit 2514260 added `README.md` and `*.case.json` files to the JSON-LD corpus folder that
+    the test does not expect. Nothing here touches it.
+  - `npm run lint`: clean. `npm test`: ui 187, admin 519, site 1, all passed. `npm run build`, including
+    `check:admin-build` (7 documents, no inline script): succeeded.
+  - `npx playwright test e2e/recipe-editor.e2e.ts`: 48 of 48 passed in Chromium, Firefox, and WebKit.
+    - The full suite was run three times, with 1, 1, and 3 failures, in different tests each time, preview and not.
+    - Meanwhile, files outside this prompt were being changed in the same tree: the auth and dashboard screens, the
+      showcase, `@pantrypress/ui` primitives, tokens, icons, and fonts. The dev server Playwright uses rebuilt and
+      reloaded pages under the runs, and reported compile errors in the showcase. A reload explains each failure (a
+      navigation interrupted by one back to the same page, a preview reset to 1×, a destroyed page context).
+    - The full suite owes one clean run once that work settles. This prompt is not marked done until it has one.
+  - `aspire run` was not restarted: the user's own run is up, and nothing here changes a resource or the schema.
+
 ### PP4.16 Recipe audit
 
 ```text

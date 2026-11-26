@@ -53,6 +53,7 @@ const PAGE_SIZE = 20;
       <ul class="sites">
         @for (site of items(); track site.slug) {
           <li class="site">
+            <span class="mark" aria-hidden="true">{{ initial(site.name) }}</span>
             <a class="name" [routerLink]="['/dashboard/sites', site.slug]">{{ site.name }}</a>
             <span class="host">{{ site.host }}</span>
             <span class="meta">
@@ -80,6 +81,11 @@ export class DashboardHome {
   protected readonly roles = ROLE_WORDS;
   protected readonly statuses = STATUS_WORDS;
   protected readonly tone = statusTone;
+
+  /** The site's first letter, drawn as its mark; decoration, hidden from screen readers. */
+  protected initial(name: string): string {
+    return [...name.trim()][0]?.toUpperCase() ?? '';
+  }
 
   protected readonly status = signal<PpListStatus>('loading');
   protected readonly items = signal<readonly SiteSummary[]>([]);

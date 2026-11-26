@@ -16,7 +16,7 @@ import { PendingInvitation } from '../../core/sites/pending-invitation';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [PpDropdown, PpDropdownItem],
   template: `
-    <pp-dropdown label="Account" align="end" [caption]="caption()">
+    <pp-dropdown label="Account" align="end" side="auto" block [caption]="caption()">
       <button pp-dropdown-item (click)="signOut()">Sign out</button>
     </pp-dropdown>
   `,

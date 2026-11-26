@@ -20,6 +20,8 @@ export { PpSwitch } from './primitives/switch/switch';
 export type { PpRadioOption } from './primitives/radio-group/radio-group';
 export { PpRadioGroup } from './primitives/radio-group/radio-group';
 export type { PpTone } from './primitives/status/tone';
+export type { PpIconName } from './primitives/icon/icon';
+export { PpIcon } from './primitives/icon/icon';
 export { PpCard } from './primitives/card/card';
 export { PpPageHeader } from './primitives/page-header/page-header';
 export { PpTab, PpTabs } from './primitives/tabs/tabs';

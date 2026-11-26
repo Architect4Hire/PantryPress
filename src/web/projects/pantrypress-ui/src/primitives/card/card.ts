@@ -12,10 +12,11 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     :host {
       display: block;
       box-sizing: border-box;
-      padding: var(--space-5);
+      padding: clamp(var(--space-5), 3vw, var(--space-6));
       border: 1px solid var(--line-subtle);
-      border-radius: var(--r);
+      border-radius: var(--r-lg);
       background: var(--surface);
+      box-shadow: var(--shadow-1);
       color: var(--ink);
     }
   `,

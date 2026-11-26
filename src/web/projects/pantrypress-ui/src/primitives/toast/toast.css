@@ -8,11 +8,11 @@
   padding-block: var(--space-3);
   padding-inline: var(--space-4) var(--space-3);
   border: 1px solid var(--line-subtle);
-  border-inline-start: 4px solid var(--tone);
+  border-inline-start: 3px solid var(--tone);
   border-radius: var(--r);
   background: var(--surface);
   color: var(--ink);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-3);
   pointer-events: auto;
 }
 

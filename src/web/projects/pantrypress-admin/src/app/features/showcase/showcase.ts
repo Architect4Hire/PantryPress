@@ -24,7 +24,9 @@ import {
   PpField,
   PpFieldMessage,
   PpFieldset,
+  PpIcon,
   PpIconButton,
+  PpIconName,
   PpList,
   PpNotice,
   PpPageHeader,
@@ -76,6 +78,7 @@ type PageMode = 'auto' | 'light' | 'dark';
     PpField,
     PpFieldMessage,
     PpFieldset,
+    PpIcon,
     PpIconButton,
     PpList,
     PpNotice,
@@ -99,6 +102,24 @@ type PageMode = 'auto' | 'light' | 'dark';
 })
 export class Showcase {
   protected readonly panels = [new ShowcasePanel('light'), new ShowcasePanel('dark')] as const;
+
+  protected readonly iconNames: readonly PpIconName[] = [
+    'sites',
+    'overview',
+    'recipes',
+    'posts',
+    'pages',
+    'media',
+    'design',
+    'settings',
+    'members',
+    'plus',
+    'search',
+    'external',
+    'sign-out',
+    'arrow-right',
+    'selector',
+  ];
 
   protected readonly pageModes: readonly PpRadioOption<PageMode>[] = [
     { value: 'auto', label: 'Follow this device' },

@@ -17,8 +17,9 @@ public static class RecipesServiceCollectionExtensions
     /// a blogger edits, and freezes a recipe into a revision (PP4.4) through <see cref="IRecipeRevisionsFacade"/>, on the
     /// site the request entered. It reads pasted ingredient and step lists for review (PP4.6) through
     /// <see cref="IRecipePasteFacade"/>, which touches no store, and creates, reads, lists, saves, archives, restores, and
-    /// duplicates recipes (PP4.11) through <see cref="IRecipesFacade"/>, which asks Sites the caller's role. The host also
-    /// registers <c>PantryPressDbContext</c>, the clock, and the Sites module. ApiService is the first host to call this
+    /// duplicates recipes (PP4.11) through <see cref="IRecipesFacade"/>, which asks Sites the caller's role, and previews a
+    /// recipe's sizes, unit systems, and search issues for the editor (PP4.15) through <see cref="IRecipePreviewFacade"/>.
+    /// The host also registers <c>PantryPressDbContext</c>, the clock, and the Sites module. ApiService is the first host to call this
     /// (PP4.6); no route freezes a revision until PP5.14.
     /// </summary>
     public static IServiceCollection AddRecipes(this IServiceCollection services)
@@ -37,6 +38,8 @@ public static class RecipesServiceCollectionExtensions
         services.AddScoped<IValidator<UpdateRecipeRequest>, UpdateRecipeRequestValidator>();
         services.AddScoped<IValidator<ListRecipesQuery>, ListRecipesQueryValidator>();
         services.AddScoped<IRecipesFacade, RecipesFacade>();
+        services.AddScoped<IValidator<RecipePreviewQuery>, RecipePreviewQueryValidator>();
+        services.AddScoped<IRecipePreviewFacade, RecipePreviewFacade>();
         return services;
     }
 }

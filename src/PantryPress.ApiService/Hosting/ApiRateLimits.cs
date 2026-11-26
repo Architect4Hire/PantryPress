@@ -77,13 +77,20 @@ public sealed class ApiRateLimitOptions
     public int RecipeCreatesPerAccountPerMinute { get; set; } = 30;
 
     /// <summary>
+    /// Recipe previews one signed-in account may ask for in a minute (PP4.15), across its sites. The editor asks once after
+    /// each save that changed the recipe, and again for a new number of servings; each preview scales and converts every
+    /// line fifteen times, so this bounds the work one account can ask for.
+    /// </summary>
+    public int RecipePreviewsPerAccountPerMinute { get; set; } = 60;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
     /// site routes' own per-minute allowances, so it binds only on a caller probing sites it does not belong to; every
     /// later prompt that adds a site route (autosave, media) checks it still is. PP4.11 raised it from 300 when the recipe
     /// routes brought the sum to about 470 (reading a site 60, members 60 and 30, invitations 20 an hour, paste 30, recipe
-    /// reads 120, saves 120, and creates 30).
+    /// reads 120, saves 120, and creates 30); PP4.15's previews (60) bring it to about 530.
     /// </summary>
     public int SiteLookupsPerAccountPerMinute { get; set; } = 600;
 
@@ -119,6 +126,7 @@ internal static class ApiRateLimits
     public const string RecipeRead = "recipes-read";
     public const string RecipeSave = "recipes-save";
     public const string RecipeCreate = "recipes-create";
+    public const string RecipePreview = "recipes-preview";
 
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
@@ -134,6 +142,7 @@ internal static class ApiRateLimits
                     && o.SiteMembersPerAccountPerMinute > 0 && o.SiteMemberChangesPerAccountPerMinute > 0
                     && o.RecipePastesPerAccountPerMinute > 0 && o.RecipeReadsPerAccountPerMinute > 0
                     && o.RecipeSavesPerAccountPerMinute > 0 && o.RecipeCreatesPerAccountPerMinute > 0
+                    && o.RecipePreviewsPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -250,6 +259,13 @@ internal static class ApiRateLimits
             {
                 var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
                 return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.RecipeCreatesPerAccountPerMinute));
+            });
+
+            // The editor's preview (PP4.15), its own allowance so previewing never spends a read or a save.
+            options.AddPolicy(RecipePreview, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.RecipePreviewsPerAccountPerMinute));
             });
 
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);

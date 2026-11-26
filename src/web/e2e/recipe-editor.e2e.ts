@@ -5,8 +5,8 @@ import { expect, Page, Route, test } from '@playwright/test';
  * The recipe editor in a browser (PP4.13, PNFR-007, PP4.14), with the gateway and the API stood in for at the network:
  * making a recipe by keyboard, saving every pause, keeping what was typed through a lost connection and a reload, a
  * recipe changed somewhere else, one the caller may only read, pasting and reviewing a list, moving lines by keyboard
- * alone, and axe with contrast on in both modes. What the server keeps, reads, and refuses is proven in its own tests;
- * here only what the screen sends and does with each answer is.
+ * alone, the preview by size, units, and servings (PP4.15), and axe with contrast on in both modes. What the server
+ * keeps, reads, and refuses is proven in its own tests; here only what the screen sends and does with each answer is.
  */
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -175,6 +175,114 @@ function readPaste(text: string, kind: 'ingredients' | 'steps') {
   return { groups };
 }
 
+/**
+ * A recipe's preview the way PP4.15 answers it, enough for the screen: each line not at 1x as written reads
+ * `[n/d units] words`, a line starting with `?` stays as written and is flagged, and steps in US or metric read
+ * `[units] words`. The issues are the post's three, and a summary or ingredients when the recipe has none.
+ */
+function answerPreview(current: Recipe, servings: number | null) {
+  const units = ['as-written', 'us', 'metric'];
+  const low = (
+    current['yield'] as { kind: string; low: { numerator: number; denominator: number } } | null
+  )?.low;
+  const whole = low && low.denominator === 1 ? low.numerator : null;
+  const sizes = [
+    [1, 2],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+  ].map(([numerator, denominator]) => ({
+    factor: { numerator, denominator },
+    servings: null as number | null,
+  }));
+  if (servings !== null && whole !== null) {
+    sizes.push({ factor: { numerator: servings, denominator: whole }, servings });
+  }
+  const groups = (current['ingredientGroups'] ?? []) as {
+    id: string;
+    heading: string | null;
+    lines: { id: string; originalText: string }[];
+  }[];
+  const stepGroups = (current['stepGroups'] ?? []) as {
+    id: string;
+    heading: string | null;
+    steps: { id: string; text: string }[];
+  }[];
+  const issues = [
+    { code: 'image-missing', severity: 'required', from: 'the-post' },
+    { code: 'author-missing', severity: 'recommended', from: 'the-post' },
+    { code: 'date-published-missing', severity: 'recommended', from: 'the-post' },
+  ];
+  if (!current['summary']) {
+    issues.push({ code: 'description-missing', severity: 'recommended', from: 'this-recipe' });
+  }
+  if (groups.every((g) => g.lines.length === 0)) {
+    issues.push({ code: 'ingredients-missing', severity: 'recommended', from: 'this-recipe' });
+  }
+  if (current['nutrition'] && !current['yield']) {
+    issues.unshift({
+      code: 'yield-missing-for-nutrition',
+      severity: 'required',
+      from: 'this-recipe',
+    });
+  }
+  return {
+    recipeId: current.id,
+    version: current.version,
+    offersServings: whole !== null,
+    variants: sizes.flatMap((size) =>
+      units.map((unit) => {
+        const unchanged =
+          size.factor.numerator === size.factor.denominator && unit === 'as-written';
+        // Halving stands in for a size whose amounts round.
+        const rounded = size.factor.numerator * 2 === size.factor.denominator;
+        return {
+          factor: size.factor,
+          servings: size.servings,
+          units: unit,
+          yield:
+            whole === null
+              ? null
+              : {
+                  text: `${(whole * size.factor.numerator) / size.factor.denominator} ${current['yieldUnit'] ?? ''}`.trim(),
+                  isRounded: rounded,
+                },
+          ingredientGroups: groups.map((g) => ({
+            id: g.id,
+            heading: g.heading,
+            lines: g.lines.map((l) => {
+              const kept = l.originalText.startsWith('?');
+              return {
+                id: l.id,
+                text:
+                  unchanged || kept
+                    ? l.originalText
+                    : `[${size.factor.numerator}/${size.factor.denominator} ${unit}] ${l.originalText}`,
+                unscaled: kept && !unchanged ? 'unparsed' : null,
+                isRounded: rounded && !kept,
+                isConverted: !kept && unit !== 'as-written',
+              };
+            }),
+          })),
+        };
+      }),
+    ),
+    steps: units.map((unit) => ({
+      units: unit,
+      groups: stepGroups.map((g) => ({
+        id: g.id,
+        heading: g.heading,
+        steps: g.steps.map((s) => ({
+          id: s.id,
+          text: unit === 'as-written' ? s.text : `[${unit}] ${s.text}`,
+          isConverted: unit !== 'as-written',
+        })),
+      })),
+    })),
+    issues,
+  };
+}
+
 /** Answers the admin surface for one browser, keeping recipes the way the API would, versions and replays included. */
 async function standIn(page: Page) {
   const recipes = new Map<string, Recipe>([
@@ -195,7 +303,8 @@ async function standIn(page: Page) {
   const replays = new Map<string, Recipe>();
   const pastes: string[] = [];
   const saves: { method: string; key: string | null; body: Record<string, unknown> }[] = [];
-  const state = { offline: false, versions: 1 };
+  const previews: (string | null)[] = [];
+  const state = { offline: false, versions: 1, previewDown: false };
 
   const json = (route: Route, status: number, body?: unknown) =>
     route.fulfill({
@@ -251,6 +360,18 @@ async function standIn(page: Page) {
       recipes.set(made.id, made);
       return json(route, 201, made);
     }
+    const preview = /^sites\/apple-pie\/recipes\/([\w-]+)\/preview$/.exec(path);
+    if (preview && method === 'GET') {
+      const servings = url.searchParams.get('servings');
+      previews.push(servings);
+      if (state.previewDown) {
+        return route.abort('internetdisconnected');
+      }
+      const current = recipes.get(preview[1]);
+      return current
+        ? json(route, 200, answerPreview(current, servings === null ? null : Number(servings)))
+        : json(route, 404, { status: 404, code: 'recipe-not-found', title: 'No recipe.' });
+    }
     const one = /^sites\/apple-pie\/recipes\/([\w-]+)$/.exec(path);
     if (one) {
       const current = recipes.get(one[1]);
@@ -295,6 +416,7 @@ async function standIn(page: Page) {
     recipes,
     saves,
     pastes,
+    previews,
     state,
     /** Someone else saves the recipe, moving its version. */
     changeElsewhere(id: string, content: Record<string, unknown>) {
@@ -580,6 +702,148 @@ for (const mode of ['light', 'dark'] as const) {
     await dialog.getByRole('button', { name: 'Read the list' }).click();
     await expect(dialog.getByRole('heading', { name: 'Check what we read' })).toBeVisible();
     await expect(dialog.getByText('only a step number', { exact: false })).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+  });
+}
+
+/** The recipe with lines and steps to preview, saved as the API would hold it. */
+function withParts(api: Awaited<ReturnType<typeof standIn>>) {
+  api.changeElsewhere(PIE_ID, {
+    ...answerParts({
+      ingredientGroups: [
+        {
+          id: null,
+          heading: null,
+          lines: [
+            { id: null, originalText: '2 cups flour' },
+            { id: null, originalText: '? a knob of butter' },
+          ],
+        },
+      ],
+      stepGroups: [{ id: null, heading: null, steps: [{ id: null, text: 'Bake at 425°F.' }] }],
+    }),
+  });
+}
+
+test('previews the saved recipe by size, units, and servings, by keyboard, and follows each save', async ({
+  page,
+}) => {
+  const api = await standIn(page);
+  withParts(api);
+  await page.goto(`${LIBRARY}/${PIE_ID}`);
+  const preview = page.locator('ppa-recipe-preview');
+  const lines = preview.locator('.line-text');
+  await expect(lines).toHaveText(['2 cups flour', '? a knob of butter']);
+  await expect(preview.getByText('Makes 8 servings')).toBeVisible();
+
+  // The arrow keys move between the sizes, as radios do; nothing is asked of the server.
+  const asked = api.previews.length;
+  await preview.getByRole('radio', { name: 'Original (1×)' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(preview.getByRole('radio', { name: 'Double (2×)' })).toBeChecked();
+  await expect(preview.getByRole('radio', { name: 'Double (2×)' })).toBeFocused();
+  await expect(lines).toHaveText(['[2/1 as-written] 2 cups flour', '? a knob of butter']);
+  await expect(
+    preview.getByText("Kept as you wrote it: we couldn't read this line."),
+  ).toBeVisible();
+  await expect(preview.locator('.line').nth(1)).toHaveAccessibleDescription(
+    "Kept as you wrote it: we couldn't read this line.",
+  );
+
+  await preview.getByRole('radio', { name: 'Metric grams and °C' }).check();
+  await expect(lines.first()).toHaveText('[2/1 metric] 2 cups flour');
+  await expect(preview.locator('.step')).toHaveText(['[metric] Bake at 425°F.']);
+  expect(api.previews.length).toBe(asked);
+
+  // A number of servings is asked for.
+  await preview.getByRole('radio', { name: 'Servings' }).check();
+  await preview.getByRole('textbox', { name: 'How many servings' }).fill('12');
+  await expect(lines.first()).toHaveText('[12/8 metric] 2 cups flour');
+  await expect(preview.getByText('Makes 12 servings')).toBeVisible();
+  expect(api.previews.at(-1)).toBe('12');
+
+  // The summary is saved, and the preview asked for again no longer lists it.
+  await expect(preview.getByText('A summary that describes the recipe.')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Summary' }).fill('');
+  await expect(status(page)).toHaveText('Saved');
+  await expect(preview.getByText('A summary that describes the recipe.')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Summary' }).fill('A deep-dish pie.');
+  await expect(status(page)).toHaveText('Saved');
+  await expect(preview.getByText('A summary that describes the recipe.')).toHaveCount(0);
+  await expect(
+    preview.getByText('This recipe has everything search results ask of it.'),
+  ).toBeVisible();
+});
+
+test('keeps the last preview when it cannot be updated, and tries again', async ({ page }) => {
+  const api = await standIn(page);
+  withParts(api);
+  await page.goto(`${LIBRARY}/${PIE_ID}`);
+  const preview = page.locator('ppa-recipe-preview');
+  await expect(preview.locator('.line-text').first()).toHaveText('2 cups flour');
+
+  api.state.previewDown = true;
+  await page.getByRole('textbox', { name: 'Summary' }).fill('Changed');
+  await expect(status(page)).toHaveText('Saved');
+  await expect(preview.getByText('This preview may be out of date')).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(preview.locator('.line-text').first()).toHaveText('2 cups flour');
+
+  api.state.previewDown = false;
+  await preview.getByRole('button', { name: 'Try again' }).click();
+  await expect(preview.getByText('This preview may be out of date')).toHaveCount(0);
+});
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`the preview has no accessibility violations in ${mode} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    const api = await standIn(page);
+    withParts(api);
+    await page.goto(`${LIBRARY}/${PIE_ID}`);
+    const preview = page.locator('ppa-recipe-preview');
+    await expect(preview.locator('.line-text').first()).toHaveText('2 cups flour');
+    await preview.getByRole('radio', { name: 'Half (½×)' }).check();
+    await preview.getByRole('radio', { name: 'US cups and °F' }).check();
+    await expect(preview.locator('.flag')).toBeVisible();
+    await expect(preview.locator('.line .rounded')).toBeVisible();
+    await expect(preview.locator('.yield .rounded')).toBeVisible();
+    await expect(preview.locator('.ready')).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+
+    await preview.getByRole('radio', { name: 'Servings' }).check();
+    await preview.getByRole('textbox', { name: 'How many servings' }).fill('lots');
+    await expect(
+      preview.getByText('Enter a whole number of servings from 1 to 1,000.'),
+    ).toBeVisible();
+    api.state.previewDown = true;
+    await page.getByRole('textbox', { name: 'Summary' }).fill('');
+    // A save, then the preview's pause, then its refused question: slower than one wait under a full parallel run.
+    await expect(status(page)).toHaveText('Saved');
+    await expect(preview.getByText('This preview may be out of date')).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(await violations(page)).toEqual([]);
+
+    // Something the recipe needs, listed, and the photo its post is asked for.
+    api.state.previewDown = false;
+    api.recipes.set(
+      'r3',
+      recipe('r3', {
+        title: 'Plum jam',
+        summary: 'Sweet.',
+        nutrition: { servingSize: '1 spoon', calories: 40 },
+      }),
+    );
+    await page.goto(`${LIBRARY}/r3`);
+    await expect(preview.getByText('Needed for a recipe search result:')).toBeVisible();
+    await expect(preview.locator('.photo')).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+
+    // No preview at all.
+    api.state.previewDown = true;
+    await page.goto(`${LIBRARY}/${PIE_ID}`);
+    await expect(preview.getByText("We couldn't show the preview")).toBeVisible();
     expect(await violations(page)).toEqual([]);
   });
 }

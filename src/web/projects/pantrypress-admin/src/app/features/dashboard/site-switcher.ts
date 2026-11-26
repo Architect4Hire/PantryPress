@@ -17,7 +17,7 @@ import { DashboardSites } from './dashboard-sites';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [PpDropdown, PpDropdownItem, RouterLink],
   template: `
-    <pp-dropdown prefix="Site" [label]="label()" [caption]="caption() ?? undefined">
+    <pp-dropdown prefix="Site" block [label]="label()" [caption]="caption() ?? undefined">
       @for (site of items(); track site.slug) {
         <a
           pp-dropdown-item

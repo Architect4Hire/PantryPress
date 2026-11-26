@@ -10,6 +10,18 @@
   max-inline-size: 100%;
 }
 
+/* Block: the trigger fills its column, words at the start and the chevron at the end. */
+:host([data-block]) {
+  display: block;
+}
+
+:host([data-block]) .trigger {
+  inline-size: 100%;
+  justify-content: space-between;
+  padding-inline: var(--space-3);
+  text-align: start;
+}
+
 .prefix {
   color: var(--muted);
   font-weight: 400;
@@ -44,16 +56,27 @@
   max-inline-size: min(22rem, calc(100vw - 2 * var(--space-4)));
   max-block-size: min(24rem, 70vh);
   overflow-y: auto;
-  padding: var(--space-2);
-  border: 1px solid var(--line);
+  padding: var(--space-1);
+  border: 1px solid var(--line-subtle);
   border-radius: var(--r);
   background: var(--surface);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-3);
   color: var(--ink);
 }
 
 .popup[data-align='end'] {
   inset-inline: auto 0;
+}
+
+:host([data-block]) .popup {
+  inset-inline: 0;
+  min-inline-size: 0;
+  max-inline-size: none;
+}
+
+/* Above: the panel opens upward, for a trigger at the foot of a column with nothing below it. */
+.popup[data-side='above'] {
+  inset-block: auto calc(100% + var(--space-1));
 }
 
 .popup[hidden] {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentValidation;
 using PantryPress.Domain.Modules.Recipes.Business;
 using PantryPress.Domain.Modules.Recipes.Contracts;
@@ -47,5 +48,20 @@ internal sealed class CreateRecipeRevisionRequestValidator : AbstractValidator<C
         RuleFor(r => r.ExpectedVersion)
             .Must(version => version is { Length: RecipeRevisionRules.VersionLength })
             .WithMessage("Reload the recipe and try again.");
+    }
+}
+
+/// <summary>
+/// What the editor's preview is asked for beyond the fixed sizes (PP4.15): a number of servings, from one to the preview's
+/// most (owner decision). Whether the recipe offers servings at all is the previewer's to say, never a reason to refuse.
+/// </summary>
+internal sealed class RecipePreviewQueryValidator : AbstractValidator<RecipePreviewQuery>
+{
+    public RecipePreviewQueryValidator()
+    {
+        RuleFor(q => q.Servings)
+            .InclusiveBetween(1, RecipeLimits.MaxPreviewServings)
+            .When(q => q.Servings is not null)
+            .WithMessage($"Choose 1 to {RecipeLimits.MaxPreviewServings.ToString("N0", CultureInfo.InvariantCulture)} servings.");
     }
 }

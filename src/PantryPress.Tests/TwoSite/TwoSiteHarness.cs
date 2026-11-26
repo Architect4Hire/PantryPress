@@ -123,6 +123,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
                 ["RateLimits:SiteLookupsPerAccountPerMinute"] = "100000",
                 ["RateLimits:SiteMemberChangesPerAccountPerMinute"] = "100000",
                 ["RateLimits:RecipePastesPerAccountPerMinute"] = "100000",
+                ["RateLimits:RecipePreviewsPerAccountPerMinute"] = "100000",
                 ["RateLimits:RecipeReadsPerAccountPerMinute"] = "100000",
                 ["RateLimits:RecipeSavesPerAccountPerMinute"] = "100000",
                 ["RateLimits:RecipeCreatesPerAccountPerMinute"] = "100000",

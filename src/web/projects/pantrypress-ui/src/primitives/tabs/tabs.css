@@ -23,6 +23,7 @@
 }
 
 .tab:hover {
+  background: var(--surface-2);
   color: var(--ink);
 }
 
@@ -33,9 +34,9 @@
 
 .tab[aria-selected='true']::after {
   position: absolute;
-  inset-inline: var(--space-2);
+  inset-inline: var(--space-3);
   inset-block-end: 0;
-  block-size: 3px;
+  block-size: 2px;
   border-radius: var(--r-full);
   background: var(--accent);
   content: '';

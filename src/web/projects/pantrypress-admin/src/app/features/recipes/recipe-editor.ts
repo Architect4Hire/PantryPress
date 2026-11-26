@@ -45,6 +45,7 @@ import { placeErrors, RecipeFields } from './recipe-form';
 import { readMinutes, totalMinutes, writeDuration } from './recipe-minutes';
 import { GroupFields, PartKind } from './recipe-parts';
 import { RecipePartsCard } from './recipe-parts-card';
+import { RecipePreviewCard } from './recipe-preview-card';
 import { GroupForm, setGroups } from './recipe-parts-form';
 
 /** The editor's address for a recipe the server has not made yet. */
@@ -82,7 +83,7 @@ const time = () =>
 /**
  * The recipe editor (PP4.13, RCP-001): one page for one recipe, under `/dashboard/sites/{siteSlug}/recipes/{id}`, or
  * `…/recipes/new` for one not made yet. It draws the details, times, and yield (PP4.13), and the ingredients and steps
- * (PP4.14, `RecipePartsCard`); the previews (PP4.15) join the same page.
+ * (PP4.14, `RecipePartsCard`), and the preview of what readers will see (PP4.15, `RecipePreviewCard`).
  *
  * - There is no Save button: every pause is saved (`RecipeAutosave`, PNFR-007), and the header says where saving stands.
  * - A new recipe is made once it has a title, and its address then becomes its own without moving focus.
@@ -107,6 +108,7 @@ const time = () =>
     PpTextField,
     ReactiveFormsModule,
     RecipePartsCard,
+    RecipePreviewCard,
     RouterLink,
   ],
   templateUrl: './recipe-editor.html',
@@ -180,6 +182,11 @@ export class RecipeEditor {
     () => this.autosave()?.view() ?? { state: 'none' as const },
   );
   protected readonly refusal = computed(() => this.autosave()?.refusal() ?? null);
+  /** Whether what is saved is about to change: a save waiting, on its way, or being sent again. */
+  protected readonly catchingUp = computed(() => {
+    const state = this.saveView().state;
+    return state === 'pending' || state === 'saving' || state === 'retrying';
+  });
   /** Whether the recipe can be changed here at all. Its words stay readable and selectable either way. */
   protected readonly locked = computed(() => {
     const stop = this.stop();

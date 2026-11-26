@@ -172,11 +172,8 @@ internal static class RecipeJsonLd
     }
 
     // The yield in the recipe card's words at 1x (PP4.7): the amount, then the blogger's own unit word if any.
-    private static string YieldText(Quantity yield, string? unit)
-    {
-        var amount = QuantityText.Format(yield, QuantityStyle.Fraction);
-        return Present(unit) is { } word ? $"{amount} {word}" : amount;
-    }
+    private static string YieldText(Quantity yield, string? unit) =>
+        RecipeYieldText.Write(QuantityText.Format(yield, QuantityStyle.Fraction), unit);
 
     private static void WriteInstructions(Utf8JsonWriter writer, List<RecipeSnapshotStepGroup> groups)
     {

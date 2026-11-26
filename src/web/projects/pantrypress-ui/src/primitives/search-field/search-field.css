@@ -5,12 +5,12 @@
 
 .search {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 .label {
   color: var(--ink);
-  font-size: var(--text-2);
+  font-size: var(--text-1);
   font-weight: 600;
   line-height: var(--leading-1);
 }
@@ -38,12 +38,12 @@
 .input {
   box-sizing: border-box;
   inline-size: 100%;
-  min-block-size: 2.5rem;
+  min-block-size: var(--control-h);
   margin: 0;
   padding-block: var(--space-2);
-  padding-inline: var(--space-3) calc(2rem + var(--space-2));
+  padding-inline: var(--space-3) calc(var(--control-h-sm) + var(--space-2));
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -62,6 +62,7 @@
 }
 
 .input:focus-visible {
+  border-color: var(--accent);
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

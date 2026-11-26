@@ -1,4 +1,4 @@
-<ppa-auth-frame [heading]="heading()">
+<ppa-auth-frame [heading]="heading()" [lead]="lead()" [photoId]="12">
   @if (reason(); as reason) {
     <pp-notice tone="info" announce>{{ reason }}</pp-notice>
   }
@@ -40,10 +40,10 @@
     </form>
     <p class="links">
       <a routerLink="/forgot-password">Forgot your password?</a>
-      @if (signUpOpen()) {
-        <a routerLink="/sign-up">Create an account</a>
-      }
     </p>
+    @if (signUpOpen()) {
+      <p class="footer">New to PantryPress? <a routerLink="/sign-up">Create an account</a></p>
+    }
   } @else {
     <form class="form" [formGroup]="code" (ngSubmit)="completeSecondStep()" novalidate>
       <pp-field

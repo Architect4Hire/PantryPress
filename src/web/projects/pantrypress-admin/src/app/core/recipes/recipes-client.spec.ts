@@ -6,6 +6,7 @@ import {
   readPastedIngredientList,
   readPastedStepList,
   readRecipeDetail,
+  readRecipePreview,
   readRecipeQuantity,
   readRecipeSummaryPage,
   readRecipeVocabulary,
@@ -459,5 +460,140 @@ describe('paste-to-parse (PP4.6, PP4.14)', () => {
     expect(readPastedStepList(withStep({ problem: 'no-item' }))).toBeNull();
     expect(readPastedStepList(withStep({ textSpan: { start: -1, length: 0 } }))).toBeNull();
     expect(readPastedStepList({ groups: 'none' })).toBeNull();
+  });
+});
+
+describe('the recipe preview (PP4.15)', () => {
+  const PREVIEW = {
+    recipeId: '0b9c8a52-1f3e-4b7a-9d2c-5e6f7a8b9c0d',
+    version: 'AAAAAAAAB9E=',
+    offersServings: true,
+    variants: [
+      {
+        factor: { numerator: 2, denominator: 1 },
+        servings: null,
+        units: 'metric',
+        yield: { text: '16 servings', isRounded: false },
+        ingredientGroups: [
+          {
+            id: 'g1',
+            heading: null,
+            lines: [
+              { id: 'l1', text: '600 g flour', unscaled: null, isRounded: true, isConverted: true },
+              {
+                id: 'l2',
+                text: '1 cup (120 g) flour',
+                unscaled: 'other-amounts',
+                isRounded: false,
+                isConverted: false,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        factor: { numerator: 3, denominator: 2 },
+        servings: 12,
+        units: 'as-written',
+        yield: null,
+        ingredientGroups: [],
+      },
+    ],
+    steps: [
+      {
+        units: 'us',
+        groups: [
+          { id: 's1', heading: 'Bake', steps: [{ id: 'st1', text: 'Bake.', isConverted: false }] },
+        ],
+      },
+    ],
+    issues: [
+      { code: 'image-missing', severity: 'required', from: 'the-post' },
+      { code: 'calories-missing', severity: 'recommended', from: 'this-recipe' },
+    ],
+  };
+
+  let api: FakeApi;
+  let client: RecipesClient;
+
+  beforeEach(() => {
+    api = new FakeApi();
+    TestBed.configureTestingModule({ providers: [{ provide: ApiClient, useValue: api }] });
+    client = TestBed.inject(RecipesClient);
+  });
+
+  it('asks at its own route, sending servings only when they are a whole number', async () => {
+    api.answer = { ok: true, status: 200, value: PREVIEW };
+    const plain = await client.preview('apple-pie', 'r 1');
+    await client.preview('apple-pie', 'r 1', 12);
+    await client.preview('apple-pie', 'r 1', 2.5);
+    expect(api.calls.map((c) => [c.method, c.path, c.options])).toEqual([
+      ['GET', 'sites/apple-pie/recipes/r%201/preview', { query: {} }],
+      ['GET', 'sites/apple-pie/recipes/r%201/preview', { query: { servings: 12 } }],
+      ['GET', 'sites/apple-pie/recipes/r%201/preview', { query: {} }],
+    ]);
+    expect(plain.ok && plain.value).toEqual(PREVIEW);
+  });
+
+  it('reads a preview exactly as the API writes it', () => {
+    expect(readRecipePreview(PREVIEW)).toEqual(PREVIEW);
+  });
+
+  it('refuses a preview not in its own shape', () => {
+    const variant = PREVIEW.variants[0];
+    const line = variant.ingredientGroups[0].lines[0];
+    const withLine = (extra: Record<string, unknown>) => ({
+      ...PREVIEW,
+      variants: [
+        {
+          ...variant,
+          ingredientGroups: [{ ...variant.ingredientGroups[0], lines: [{ ...line, ...extra }] }],
+        },
+      ],
+    });
+    expect(readRecipePreview(withLine({ unscaled: 'made-up' }))).toBeNull();
+    expect(readRecipePreview(withLine({ isRounded: 'yes' }))).toBeNull();
+    expect(readRecipePreview(withLine({ text: 3 }))).toBeNull();
+    expect(
+      readRecipePreview({ ...PREVIEW, variants: [{ ...variant, units: 'imperial' }] }),
+    ).toBeNull();
+    expect(
+      readRecipePreview({
+        ...PREVIEW,
+        variants: [{ ...variant, factor: { numerator: 0, denominator: 1 } }],
+      }),
+    ).toBeNull();
+    expect(readRecipePreview({ ...PREVIEW, variants: [{ ...variant, servings: 1.5 }] })).toBeNull();
+    expect(
+      readRecipePreview({
+        ...PREVIEW,
+        steps: [
+          {
+            units: 'us',
+            groups: [{ id: 's1', heading: null, steps: [{ id: 'x', text: 'Bake.' }] }],
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect(
+      readRecipePreview({
+        ...PREVIEW,
+        issues: [{ code: 'made-up', severity: 'required', from: 'the-post' }],
+      }),
+    ).toBeNull();
+    expect(
+      readRecipePreview({
+        ...PREVIEW,
+        issues: [{ code: 'image-missing', severity: 'urgent', from: 'the-post' }],
+      }),
+    ).toBeNull();
+    expect(
+      readRecipePreview({
+        ...PREVIEW,
+        issues: [{ code: 'image-missing', severity: 'required', from: 'post' }],
+      }),
+    ).toBeNull();
+    expect(readRecipePreview({ ...PREVIEW, offersServings: 'true' })).toBeNull();
+    expect(readRecipePreview({ ...PREVIEW, version: null })).toBeNull();
   });
 });

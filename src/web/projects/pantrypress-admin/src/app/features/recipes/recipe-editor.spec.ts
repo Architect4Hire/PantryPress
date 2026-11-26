@@ -18,8 +18,9 @@ import { SessionClient, SessionView } from '../../core/session/session-client';
 import { SiteDetail, SitesClient } from '../../core/sites/sites-client';
 import dashboardRoutes from '../dashboard/dashboard.routes';
 import { SAVE_DELAY_MS } from './recipe-autosave';
+import { PREVIEW_PAUSE_MS } from './recipe-preview-card';
 import { fieldsFrom } from './recipe-form';
-import { echoParts, recipeDetail } from './recipe-fixtures.spec-helper';
+import { echoParts, previewOf, recipeDetail } from './recipe-fixtures.spec-helper';
 
 @Component({ template: '<h1>Sign in</h1>' })
 class SignInStandIn {}
@@ -142,6 +143,15 @@ class FakeRecipes {
   }
   pasteSteps(...args: unknown[]) {
     return this.pasteCalls.take(['steps', ...args]);
+  }
+  // The preview (PP4.15) of whatever recipe it is asked about, at its own version.
+  readonly previewCalls = new Calls<ApiResult<unknown>>(() => ({
+    ok: true,
+    status: 200,
+    value: previewOf(PIE),
+  }));
+  preview(...args: unknown[]) {
+    return this.previewCalls.take(args);
   }
 }
 
@@ -275,7 +285,7 @@ describe('the recipe editor (PP4.13)', () => {
       [...page.main().querySelectorAll('h2')]
         .filter((h) => h.closest('dialog') === null)
         .map((h) => h.textContent?.trim()),
-    ).toEqual(['Details', 'Times', 'Yield', 'Ingredients', 'Steps']);
+    ).toEqual(['Details', 'Times', 'Yield', 'Ingredients', 'Steps', 'Preview']);
     expect(page.input('Title').value).toBe('Apple pie');
     expect(page.input('Title').required).toBe(true);
     expect(page.input('Summary').value).toBe('A deep-dish pie.');
@@ -296,6 +306,49 @@ describe('the recipe editor (PP4.13)', () => {
     expect(page.status()).toBe('Saved');
     expect(page.button('All recipes').getAttribute('href')).toBe(
       '/dashboard/sites/apple-pie/recipes',
+    );
+  });
+
+  // PP4.15: the preview shows the recipe as saved, and is asked for again once each save that moved the version lands.
+  it('previews the saved recipe, and again after each save', async () => {
+    const page = await open(EDITOR);
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS);
+    await page.settle();
+    expect(page.recipes.previewCalls.made).toEqual([['apple-pie', PIE.id, undefined]]);
+    expect(page.main().querySelector('ppa-recipe-preview .line-text')?.textContent?.trim()).toBe(
+      '2 ½ cups flour',
+    );
+
+    await page.type(page.input('Title'), 'Apple crumble pie');
+    await page.pause();
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS);
+    await page.settle();
+    expect(page.recipes.previewCalls.made).toHaveLength(2);
+  });
+
+  it('the preview says it is updating while a save is waiting, and stops once it has caught up', async () => {
+    const page = await open(EDITOR);
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS);
+    await page.settle();
+    const preview = () => page.main().querySelector('ppa-recipe-preview')?.textContent ?? '';
+    expect(preview()).not.toContain('Updating…');
+
+    await page.type(page.input('Title'), 'Apple crumble pie');
+    expect(preview()).toContain('Updating…');
+
+    await page.pause();
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS);
+    await page.settle();
+    expect(preview()).not.toContain('Updating…');
+  });
+
+  it('a new recipe has no preview until it is made', async () => {
+    const page = await open(NEW);
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS);
+    await page.settle();
+    expect(page.recipes.previewCalls.made).toEqual([]);
+    expect(page.main().querySelector('ppa-recipe-preview')?.textContent).toContain(
+      'The preview appears once your recipe has a title.',
     );
   });
 

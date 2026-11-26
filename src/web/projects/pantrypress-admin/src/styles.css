@@ -1,5 +1,10 @@
 /* Global styles. Colors and sizes come only from @pantrypress/ui tokens, loaded ahead of this file (design-system.md). */
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -7,4 +12,32 @@ body {
   font-family: var(--f-body);
   font-size: var(--base);
   line-height: var(--leading-2);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Every heading speaks in the display face; each screen sets its own size. */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--f-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+  line-height: var(--leading-1);
+}
+
+a {
+  color: var(--accent-text);
+  text-underline-offset: 0.18em;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+img {
+  max-inline-size: 100%;
 }

@@ -1,4 +1,4 @@
-<ppa-auth-frame [heading]="heading()">
+<ppa-auth-frame [heading]="heading()" [photoId]="4">
   @if (pending()) {
     <ppa-pending-sign-in (cleared)="pending.set(false)" />
   }

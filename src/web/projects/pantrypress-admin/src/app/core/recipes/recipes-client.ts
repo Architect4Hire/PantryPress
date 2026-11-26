@@ -306,6 +306,127 @@ export interface PastedStepList {
 /** The most one paste reads (`RecipeLimits.MaxPastedTextLength`); the server's number, and its 400 says the rest. */
 export const MAX_PASTED_TEXT_LENGTH = 30_000;
 
+/** Why a previewed line is shown as written though its variant would change it (`UnscaledReason`), a closed wire contract. */
+export type UnscaledReason = 'unparsed' | 'other-amounts';
+
+/** The unit systems a recipe card offers (`RecipePreviewUnits`): the blogger's own measures, US, or metric. */
+export type RecipePreviewUnits = 'as-written' | 'us' | 'metric';
+
+/** What a recipe's search result would lack (`RecipeJsonLdIssue`), a closed wire contract (PP4.10). */
+export type RecipeJsonLdIssue =
+  | 'image-missing'
+  | 'yield-missing-for-nutrition'
+  | 'author-missing'
+  | 'date-published-missing'
+  | 'description-missing'
+  | 'times-missing'
+  | 'prep-time-missing'
+  | 'cook-time-missing'
+  | 'yield-missing'
+  | 'ingredients-missing'
+  | 'instructions-missing'
+  | 'category-missing'
+  | 'cuisine-missing'
+  | 'keywords-missing'
+  | 'calories-missing'
+  | 'video-not-described';
+
+const JSON_LD_ISSUES: readonly string[] = [
+  'image-missing',
+  'yield-missing-for-nutrition',
+  'author-missing',
+  'date-published-missing',
+  'description-missing',
+  'times-missing',
+  'prep-time-missing',
+  'cook-time-missing',
+  'yield-missing',
+  'ingredients-missing',
+  'instructions-missing',
+  'category-missing',
+  'cuisine-missing',
+  'keywords-missing',
+  'calories-missing',
+  'video-not-described',
+] satisfies RecipeJsonLdIssue[];
+
+/** Whether a recipe can have a recipe search result without it (`RecipeJsonLdSeverity`). */
+export type RecipeJsonLdSeverity = 'required' | 'recommended';
+
+/** Who supplies what an issue names (`RecipeJsonLdIssueSource`): this recipe, or the post it is published in. */
+export type RecipeJsonLdIssueSource = 'this-recipe' | 'the-post';
+
+/** One ingredient line as a reader would see it in a variant (`RecipePreviewLine`). */
+export interface RecipePreviewLine {
+  readonly id: string;
+  readonly text: string;
+  readonly unscaled: UnscaledReason | null;
+  readonly isRounded: boolean;
+  readonly isConverted: boolean;
+}
+
+export interface RecipePreviewIngredientGroup {
+  readonly id: string;
+  readonly heading: string | null;
+  readonly lines: readonly RecipePreviewLine[];
+}
+
+/** A yield as the card writes it (`8 servings`). */
+export interface RecipePreviewYield {
+  readonly text: string;
+  readonly isRounded: boolean;
+}
+
+/** The yield and ingredients at one size in one unit system (`RecipePreviewVariant`). */
+export interface RecipePreviewVariant {
+  readonly factor: RecipeFraction;
+  /** The servings asked for, for the custom size; null for a fixed one. */
+  readonly servings: number | null;
+  readonly units: RecipePreviewUnits;
+  readonly yield: RecipePreviewYield | null;
+  readonly ingredientGroups: readonly RecipePreviewIngredientGroup[];
+}
+
+export interface RecipePreviewStep {
+  readonly id: string;
+  readonly text: string;
+  readonly isConverted: boolean;
+}
+
+export interface RecipePreviewStepGroup {
+  readonly id: string;
+  readonly heading: string | null;
+  readonly steps: readonly RecipePreviewStep[];
+}
+
+/** The steps in one unit system; steps are never scaled. */
+export interface RecipePreviewSteps {
+  readonly units: RecipePreviewUnits;
+  readonly groups: readonly RecipePreviewStepGroup[];
+}
+
+export interface RecipePreviewIssue {
+  readonly code: RecipeJsonLdIssue;
+  readonly severity: RecipeJsonLdSeverity;
+  readonly from: RecipeJsonLdIssueSource;
+}
+
+/**
+ * A recipe as last saved, as its card would show it (`RecipePreview`, PP4.15): every size in every unit system, the steps
+ * in each, and what its search result would lack. `version` names the save it shows.
+ */
+export interface RecipePreview {
+  readonly recipeId: string;
+  readonly version: string;
+  readonly offersServings: boolean;
+  readonly variants: readonly RecipePreviewVariant[];
+  readonly steps: readonly RecipePreviewSteps[];
+  readonly issues: readonly RecipePreviewIssue[];
+}
+
+/** The most servings the preview scales to (`RecipeLimits.MaxPreviewServings`); the server's number. */
+export const MAX_PREVIEW_SERVINGS = 1000;
+
 /**
  * A site's recipes (PP4.11, PP4.12a) on ApiService's admin surface, through the gateway. Every call names the site by
  * the route's slug alone, and the site policy decides (auth.md); a recipe is named by its id within that site. No call
@@ -430,6 +551,23 @@ export class RecipesClient {
         body: { text },
       }),
       readPastedStepList,
+    );
+  }
+
+  /**
+   * The recipe as last saved, as its card would show it (RCP-004, RCP-005, RCP-008; PP4.15). Saves nothing. `servings`, a
+   * whole number from 1 to `MAX_PREVIEW_SERVINGS`, adds that size when the recipe offers servings and is ignored otherwise;
+   * outside that range it is a 400 at `servings`. A value that is not a whole number is not sent at all, so it is answered
+   * with the fixed sizes alone; the screen checks the box before asking.
+   */
+  async preview(slug: string, id: string, servings?: number): Promise<ApiResult<RecipePreview>> {
+    const query: Record<string, number> = {};
+    if (servings !== undefined && Number.isInteger(servings)) {
+      query['servings'] = servings;
+    }
+    return read(
+      await this.api.get<unknown>(apiPath`sites/${slug}/recipes/${id}/preview`, { query }),
+      readRecipePreview,
     );
   }
 
@@ -875,4 +1013,107 @@ export const readPastedStepList: Reader<PastedStepList> = (body) => {
     ? listOf(body['groups'], readPastedGroup('steps', readPastedStep))
     : null;
   return groups === null ? null : { groups };
+};
+
+// ---- Preview readers (PP4.15). ----
+
+const UNITS: readonly string[] = ['as-written', 'us', 'metric'] satisfies RecipePreviewUnits[];
+const isUnits = (value: unknown): value is RecipePreviewUnits =>
+  typeof value === 'string' && UNITS.includes(value);
+const isUnscaled = (value: unknown): value is UnscaledReason =>
+  value === 'unparsed' || value === 'other-amounts';
+const isIssue = (value: unknown): value is RecipeJsonLdIssue =>
+  typeof value === 'string' && JSON_LD_ISSUES.includes(value);
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+
+const readPreviewLine: Reader<RecipePreviewLine> = (body) => {
+  if (
+    !isRecord(body) ||
+    !isString(body['id']) ||
+    !isString(body['text']) ||
+    !isBoolean(body['isRounded']) ||
+    !isBoolean(body['isConverted'])
+  ) {
+    return null;
+  }
+  const unscaled = optional(body['unscaled'], isUnscaled);
+  return unscaled === undefined
+    ? null
+    : {
+        id: body['id'],
+        text: body['text'],
+        unscaled,
+        isRounded: body['isRounded'],
+        isConverted: body['isConverted'],
+      };
+};
+
+const readPreviewStep: Reader<RecipePreviewStep> = (body) =>
+  isRecord(body) && isString(body['id']) && isString(body['text']) && isBoolean(body['isConverted'])
+    ? { id: body['id'], text: body['text'], isConverted: body['isConverted'] }
+    : null;
+
+const readPreviewYield: Reader<RecipePreviewYield> = (body) =>
+  isRecord(body) && isString(body['text']) && isBoolean(body['isRounded'])
+    ? { text: body['text'], isRounded: body['isRounded'] }
+    : null;
+
+const readPreviewVariant: Reader<RecipePreviewVariant> = (body) => {
+  if (!isRecord(body) || !isUnits(body['units'])) {
+    return null;
+  }
+  const factor = readRecipeFraction(body['factor']);
+  const servings = optional(body['servings'], isWhole);
+  const quantity = optionalOf(body['yield'], readPreviewYield);
+  const ingredientGroups = listOf(body['ingredientGroups'], readGroup('lines', readPreviewLine));
+  if (
+    factor === null ||
+    servings === undefined ||
+    quantity === undefined ||
+    ingredientGroups === null
+  ) {
+    return null;
+  }
+  return { factor, servings, units: body['units'], yield: quantity, ingredientGroups };
+};
+
+const readPreviewSteps: Reader<RecipePreviewSteps> = (body) => {
+  if (!isRecord(body) || !isUnits(body['units'])) {
+    return null;
+  }
+  const groups = listOf(body['groups'], readGroup('steps', readPreviewStep));
+  return groups === null ? null : { units: body['units'], groups };
+};
+
+const readPreviewIssue: Reader<RecipePreviewIssue> = (body) =>
+  isRecord(body) &&
+  isIssue(body['code']) &&
+  (body['severity'] === 'required' || body['severity'] === 'recommended') &&
+  (body['from'] === 'this-recipe' || body['from'] === 'the-post')
+    ? { code: body['code'], severity: body['severity'], from: body['from'] }
+    : null;
+
+/** The API's `RecipePreview`, checked field by field. */
+export const readRecipePreview: Reader<RecipePreview> = (body) => {
+  if (
+    !isRecord(body) ||
+    !isString(body['recipeId']) ||
+    !isString(body['version']) ||
+    !isBoolean(body['offersServings'])
+  ) {
+    return null;
+  }
+  const variants = listOf(body['variants'], readPreviewVariant);
+  const steps = listOf(body['steps'], readPreviewSteps);
+  const issues = listOf(body['issues'], readPreviewIssue);
+  return variants === null || steps === null || issues === null
+    ? null
+    : {
+        recipeId: body['recipeId'],
+        version: body['version'],
+        offersServings: body['offersServings'],
+        variants,
+        steps,
+        issues,
+      };
 };

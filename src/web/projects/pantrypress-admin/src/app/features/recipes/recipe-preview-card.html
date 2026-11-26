@@ -1,0 +1,171 @@
+<section class="section" aria-labelledby="preview-heading">
+  <div class="top">
+    <h2 class="section-heading" id="preview-heading">Preview</h2>
+    @if (preview() !== null && updating()) {
+      <p class="updating">Updating…</p>
+    }
+  </div>
+  <p class="section-hint">How readers will see this recipe, as last saved.</p>
+
+  @if (recipe() === null) {
+    <p class="empty-text">The preview appears once your recipe has a title.</p>
+  } @else if (preview(); as current) {
+    @if (failure(); as failure) {
+      <pp-notice tone="warning" heading="This preview may be out of date" announce>
+        <p class="text">{{ failure }}</p>
+        <button pp-button size="sm" [busy]="asking()" (click)="retry()">Try again</button>
+      </pp-notice>
+    }
+
+    <div class="choices">
+      <div class="choice">
+        <pp-radio-group
+          legend="Size"
+          hint="Ingredient amounts change with the size."
+          [options]="sizeOptions()"
+          [formControl]="sizeControl"
+        />
+        @if (size() === 'servings') {
+          <pp-field
+            class="servings"
+            label="How many servings"
+            [hint]="servingsHint"
+            [error]="servingsError()"
+          >
+            <input
+              pp-text-field
+              [formControl]="servingsControl"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="4"
+            />
+          </pp-field>
+        }
+      </div>
+      <pp-radio-group
+        class="choice"
+        legend="Units"
+        [options]="unitsOptions"
+        [formControl]="unitsControl"
+      />
+    </div>
+
+    <div class="card" role="group" aria-label="The recipe card">
+      @if (variant(); as shown) {
+        @if (shown.yield; as made) {
+          <p class="yield">
+            Makes {{ made.text }}
+            @if (made.isRounded) {
+              <span class="rounded">(rounded)</span>
+            }
+          </p>
+        }
+
+        <h3 class="part-heading">Ingredients</h3>
+        @if (hasLines()) {
+          @for (group of shown.ingredientGroups; track group.id) {
+            @if (group.lines.length > 0) {
+              @if (showGroupHeadings() && group.heading) {
+                <h4 class="group-heading">{{ group.heading }}</h4>
+              }
+              <ul class="lines">
+                @for (line of group.lines; track line.id) {
+                  <li class="line" [attr.aria-describedby]="line.unscaled ? flagId(line.id) : null">
+                    <span class="line-text">{{ line.text }}</span>
+                    @if (line.isRounded) {
+                      <span class="rounded">(rounded)</span>
+                    }
+                    @if (line.unscaled; as reason) {
+                      <span class="flag" [id]="flagId(line.id)">{{ unscaledWords[reason] }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          }
+        } @else {
+          <p class="empty-text">Add ingredients to see them scaled and converted.</p>
+        }
+      } @else if (servingsNote(); as note) {
+        @switch (note.kind) {
+          @case ('enter') {
+            <p class="empty-text">Enter a number of servings to see the recipe at that size.</p>
+          }
+          @case ('getting') {
+            <p class="empty-text">Getting the recipe at {{ servings() }} servings…</p>
+          }
+          @case ('trouble') {
+            <pp-notice tone="warning" [heading]="troubleHeading()">
+              @if (note.kind === 'trouble') {
+                <p class="text">{{ note.message }}</p>
+              }
+              <button pp-button size="sm" [busy]="asking()" (click)="retry()">Try again</button>
+            </pp-notice>
+          }
+        }
+      }
+
+      <h3 class="part-heading">Steps</h3>
+      @if (!hasSteps()) {
+        <p class="empty-text">Add steps to see them here.</p>
+      } @else if (units() === 'as-written') {
+        <p class="empty-text">
+          Steps stay as you wrote them at every size. Choose US or Metric to see their temperatures
+          converted.
+        </p>
+      } @else {
+        @for (group of steps(); track group.id) {
+          @if (group.steps.length > 0) {
+            @if (showStepHeadings() && group.heading) {
+              <h4 class="group-heading">{{ group.heading }}</h4>
+            }
+            <ol class="steps">
+              @for (step of group.steps; track step.id) {
+                <li class="step">{{ step.text }}</li>
+              }
+            </ol>
+          }
+        }
+      }
+    </div>
+
+    <section class="search" aria-labelledby="search-heading">
+      <h3 class="part-heading" id="search-heading">Search results</h3>
+      @if (ready()) {
+        <p class="ready">This recipe has everything search results ask of it.</p>
+      }
+      @if (needed().length > 0) {
+        <p class="list-heading" id="needed-heading">Needed for a recipe search result:</p>
+        <ul class="issues" aria-labelledby="needed-heading">
+          @for (issue of needed(); track issue.code) {
+            <li>{{ issueWords(issue) }}</li>
+          }
+        </ul>
+      }
+      @if (richer().length > 0) {
+        <p class="list-heading" id="richer-heading">Would make the search result richer:</p>
+        <ul class="issues" aria-labelledby="richer-heading">
+          @for (issue of richer(); track issue.code) {
+            <li>{{ issueWords(issue) }}</li>
+          }
+        </ul>
+      }
+      @if (postPhoto()) {
+        <p class="post photo">{{ photoWords }}</p>
+      }
+      @if (fromPost(); as post) {
+        <p class="post">{{ post }}</p>
+      }
+      @for (issue of notYet(); track issue.code) {
+        <p class="post">{{ issueWords(issue) }}</p>
+      }
+    </section>
+  } @else if (failure(); as failure) {
+    <pp-notice tone="danger" heading="We couldn't show the preview" announce>
+      <p class="text">{{ failure }}</p>
+      <button pp-button size="sm" [busy]="asking()" (click)="retry()">Try again</button>
+    </pp-notice>
+  } @else {
+    <pp-progress label="Getting the preview" />
+  }
+</section>

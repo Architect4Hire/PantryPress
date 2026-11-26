@@ -65,5 +65,11 @@ public sealed record ScaleFactor
         return new(Rational.Create(servings, whole.Numerator));
     }
 
+    /// <summary>
+    /// Whether a recipe with <paramref name="yield"/> can be scaled to a number of servings (<see cref="ForServings"/>): a
+    /// yield of one whole number only. The editor's preview (PP4.15) and a recipe card (PP7.11) both ask this.
+    /// </summary>
+    public static bool OffersServings(Quantity? yield) => ForServings(yield, 1) is not null;
+
     public override string ToString() => Value + "x";
 }

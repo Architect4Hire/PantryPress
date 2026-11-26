@@ -8,17 +8,19 @@
 
 :root {
   /* Color pairs, light */
-  --L-bg: #faf8f5;
+  --L-bg: #f6f6f3;
   --L-surface: #ffffff;
-  --L-ink: #1c2326;
-  --L-muted: #566166;
-  --L-line: #858f93;
-  --L-line-subtle: #e4e0d9;
-  --L-accent: #0d6470;
-  --L-accent-hover: #0a525c;
-  --L-accent-active: #084149;
+  --L-surface-2: #efefeb;
+  --L-ink: #16181a;
+  --L-muted: #5b6064;
+  --L-line: #7f8488;
+  --L-line-subtle: #e4e4df;
+  --L-accent: #0f7b4c;
+  --L-accent-hover: #0c6940;
+  --L-accent-active: #0a5534;
   --L-accent-ink: #ffffff;
-  --L-accent-text: #0d6470;
+  --L-accent-text: #0d7246;
+  --L-accent-soft: #e2f3ea;
   --L-hl: #f5891f;
   --L-hl-ink: #2a1d05;
   --L-danger: #b42318;
@@ -34,23 +36,27 @@
   --L-info-ink: #ffffff;
   --L-info-text: #1f5ea8;
   --L-focus: #c2410c;
-  --L-disabled: #ebe8e3;
-  --L-disabled-ink: #858c90;
-  --L-overlay: rgb(16 24 28 / 0.5);
-  --L-shadow: rgb(16 24 28 / 0.12);
+  --L-disabled: #ebebe7;
+  --L-disabled-ink: #878b8e;
+  --L-overlay: rgb(12 14 16 / 0.5);
+  --L-shadow: rgb(16 24 28 / 0.1);
+  --L-scrim: rgb(8 8 8 / 0.8);
+  --L-on-scrim: #ffffff;
 
   /* Color pairs, dark */
-  --D-bg: #121718;
-  --D-surface: #1b2225;
-  --D-ink: #e7ecec;
-  --D-muted: #a2adb0;
-  --D-line: #6c787c;
-  --D-line-subtle: #2b3437;
-  --D-accent: #4db6c1;
-  --D-accent-hover: #6cc4cd;
-  --D-accent-active: #8bd1d8;
-  --D-accent-ink: #081c1f;
-  --D-accent-text: #73cbd4;
+  --D-bg: #141414;
+  --D-surface: #1c1c1c;
+  --D-surface-2: #262626;
+  --D-ink: #ededed;
+  --D-muted: #a3a3a3;
+  --D-line: #707070;
+  --D-line-subtle: #2c2c2c;
+  --D-accent: #3ecf8e;
+  --D-accent-hover: #5cd9a1;
+  --D-accent-active: #7ee2b5;
+  --D-accent-ink: #06160e;
+  --D-accent-text: #4cd497;
+  --D-accent-soft: #183527;
   --D-hl: #f5a04a;
   --D-hl-ink: #2a1d05;
   --D-danger: #f97066;
@@ -66,25 +72,33 @@
   --D-info-ink: #08182e;
   --D-info-text: #8dbaf3;
   --D-focus: #ff9d4d;
-  --D-disabled: #262e31;
-  --D-disabled-ink: #6f7a7e;
+  --D-disabled: #242424;
+  --D-disabled-ink: #6e6e6e;
   --D-overlay: rgb(0 0 0 / 0.6);
-  --D-shadow: rgb(0 0 0 / 0.4);
+  --D-shadow: rgb(0 0 0 / 0.5);
+  --D-scrim: rgb(8 8 8 / 0.8);
+  --D-on-scrim: #ffffff;
 
-  /* Type. System stacks until PPL.6 brings the self-hosted brand fonts; nothing is fetched. */
-  --f-display: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --f-body: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --display-weight: 700;
+  /*
+   * Type: Fredoka for display and DM Sans for reading, self-hosted by fonts.css (design-system.md); the system stack
+   * stands in until a face arrives, and is all there is where fonts.css is not loaded. Nothing is fetched from here.
+   */
+  --f-display: 'Fredoka Variable', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --f-body: 'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --display-weight: 600;
   --display-track: -0.01em;
   --base: 1rem;
+  --text-0: 0.75rem;
   --text-1: 0.875rem;
   --text-2: var(--base);
   --text-3: 1.125rem;
   --text-4: 1.25rem;
   --text-5: 1.5rem;
   --text-6: 2rem;
+  --text-7: 2.5rem;
   --leading-1: 1.25;
   --leading-2: 1.5;
+  --track-label: 0.08em;
   --measure: 42rem;
 
   /* Space */
@@ -98,9 +112,14 @@
   --space-8: 4rem;
 
   /* Radius */
-  --r-sm: 4px;
-  --r: 8px;
+  --r-sm: 6px;
+  --r: 10px;
+  --r-lg: 14px;
   --r-full: 9999px;
+
+  /* Controls: one height for every button, field, and select in a row, so they line up */
+  --control-h: 2.75rem;
+  --control-h-sm: 2.25rem;
 
   /* Motion */
   --dur-1: 100ms;
@@ -115,8 +134,8 @@
 :root,
 [data-mode] {
   --shadow-1: 0 1px 2px var(--shadow);
-  --shadow-2: 0 2px 8px var(--shadow);
-  --shadow-3: 0 8px 24px var(--shadow);
+  --shadow-2: 0 1px 2px var(--shadow), 0 6px 16px var(--shadow);
+  --shadow-3: 0 2px 6px var(--shadow), 0 18px 48px var(--shadow);
 }
 
 /* Active colors: light, and auto unless the reader prefers dark */
@@ -126,6 +145,7 @@
   color-scheme: light;
   --bg: var(--L-bg);
   --surface: var(--L-surface);
+  --surface-2: var(--L-surface-2);
   --ink: var(--L-ink);
   --muted: var(--L-muted);
   --line: var(--L-line);
@@ -135,6 +155,7 @@
   --accent-active: var(--L-accent-active);
   --accent-ink: var(--L-accent-ink);
   --accent-text: var(--L-accent-text);
+  --accent-soft: var(--L-accent-soft);
   --hl: var(--L-hl);
   --hl-ink: var(--L-hl-ink);
   --danger: var(--L-danger);
@@ -154,6 +175,8 @@
   --disabled-ink: var(--L-disabled-ink);
   --overlay: var(--L-overlay);
   --shadow: var(--L-shadow);
+  --scrim: var(--L-scrim);
+  --on-scrim: var(--L-on-scrim);
 }
 
 /* Active colors: dark */
@@ -161,6 +184,7 @@
   color-scheme: dark;
   --bg: var(--D-bg);
   --surface: var(--D-surface);
+  --surface-2: var(--D-surface-2);
   --ink: var(--D-ink);
   --muted: var(--D-muted);
   --line: var(--D-line);
@@ -170,6 +194,7 @@
   --accent-active: var(--D-accent-active);
   --accent-ink: var(--D-accent-ink);
   --accent-text: var(--D-accent-text);
+  --accent-soft: var(--D-accent-soft);
   --hl: var(--D-hl);
   --hl-ink: var(--D-hl-ink);
   --danger: var(--D-danger);
@@ -189,6 +214,8 @@
   --disabled-ink: var(--D-disabled-ink);
   --overlay: var(--D-overlay);
   --shadow: var(--D-shadow);
+  --scrim: var(--D-scrim);
+  --on-scrim: var(--D-on-scrim);
 }
 
 /* Active colors: auto follows the reader's setting, in CSS alone, so a prerendered page needs no script */
@@ -198,6 +225,8 @@
     color-scheme: dark;
     --bg: var(--D-bg);
     --surface: var(--D-surface);
+    --surface-2: var(--D-surface-2);
+    --surface-2: var(--D-surface-2);
     --ink: var(--D-ink);
     --muted: var(--D-muted);
     --line: var(--D-line);
@@ -207,6 +236,8 @@
     --accent-active: var(--D-accent-active);
     --accent-ink: var(--D-accent-ink);
     --accent-text: var(--D-accent-text);
+    --accent-soft: var(--D-accent-soft);
+    --accent-soft: var(--D-accent-soft);
     --hl: var(--D-hl);
     --hl-ink: var(--D-hl-ink);
     --danger: var(--D-danger);
@@ -226,6 +257,10 @@
     --disabled-ink: var(--D-disabled-ink);
     --overlay: var(--D-overlay);
     --shadow: var(--D-shadow);
+    --scrim: var(--D-scrim);
+    --on-scrim: var(--D-on-scrim);
+    --scrim: var(--D-scrim);
+    --on-scrim: var(--D-on-scrim);
   }
 }
 

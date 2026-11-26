@@ -88,6 +88,19 @@ false`), and hydration runs without event replay or incremental hydration (on by
   (RCP-003) is read by the paste route, reviewed with what was read shown in the blogger's own words, and only what is
   ticked is added, with Undo; nothing is saved until autosave sends it and the server reads every line again. A line the
   server could not read is flagged under its box (`PpFieldMessage`, warning) for as long as its words are the ones read.
+- The recipe preview (PP4.15, `RecipePreviewCard`): the last card on the editor, the recipe as last saved as its card
+  would read. It asks `RecipesClient.preview` once per saved version, after a short pause, and drops an answer to an older
+  question; "Updating…" shows only while a save is pending or a question is waiting or asked, never for a version that
+  differs for good (a failed ask, a newer save from elsewhere). Every fixed size and unit system comes in one answer, so
+  switching is instant and announced; a number of servings is asked for, offered only when the server says the recipe
+  offers servings, and going back to a fixed size asks nothing. Everything shown is the server's: the lines, why one is
+  kept as written (tied to it by `aria-describedby`), and each search issue with its severity and who supplies it, worded
+  in `recipe-preview-words.ts` without "JSON-LD". The post's author and date are one sentence, its photo is asked for on
+  its own, and an issue nothing here can close (`video-not-described`) is said once as a fact, never listed as a task. A
+  failed update keeps the last preview under a warning with Try again; servings that could not be shown say so alone.
+- The admin client's readers accept only the enum values they know (`UnscaledReason`, `RecipeJsonLdIssue`, severity,
+  source, as `IngredientParseProblem` already does), so a new server value makes the whole answer unreadable until the
+  client learns it. Admin and API ship together, so for this client a new enum value is shipped with its reader.
 - The app's one `pp-toast-region` is in `app.html`, so every page has the polite announcer a notice speaks through;
   no screen or shell draws another.
 

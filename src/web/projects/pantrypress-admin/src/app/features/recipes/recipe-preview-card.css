@@ -1,0 +1,133 @@
+.section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.section-heading {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--f-display);
+  font-size: var(--text-4);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+  line-height: var(--leading-1);
+}
+
+.section-hint,
+.updating,
+.empty-text,
+.post {
+  margin: 0;
+  color: var(--muted);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.choice {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: var(--space-3);
+  align-content: start;
+}
+
+.servings {
+  max-width: 16rem;
+}
+
+.card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+
+.yield {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.part-heading {
+  margin: var(--space-2) 0 0;
+  color: var(--ink);
+  font-size: var(--text-3);
+  line-height: var(--leading-1);
+}
+
+.group-heading {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-2);
+}
+
+.lines,
+.steps,
+.issues {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.line {
+  color: var(--ink);
+}
+
+.line-text {
+  overflow-wrap: anywhere;
+}
+
+.rounded {
+  margin-inline-start: var(--space-1);
+  color: var(--muted);
+}
+
+.flag {
+  display: block;
+  color: var(--warning-text);
+}
+
+.step {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.search {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.photo {
+  color: var(--ink);
+}
+
+.list-heading {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ready {
+  margin: 0;
+  color: var(--success-text);
+  font-weight: 600;
+}
+
+.text {
+  margin: 0;
+}

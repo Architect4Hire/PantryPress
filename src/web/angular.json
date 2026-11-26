@@ -32,6 +32,7 @@
             ],
             "styles": [
               "projects/pantrypress-ui/src/styles/tokens.css",
+              "projects/pantrypress-ui/src/styles/fonts.css",
               "projects/pantrypress-admin/src/styles.css"
             ]
           },

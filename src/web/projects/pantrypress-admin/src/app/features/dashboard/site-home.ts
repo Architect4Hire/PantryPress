@@ -41,26 +41,35 @@ import { statusTone } from './site-status';
   `,
   styles: `
     .heading {
-      margin: 0 0 var(--space-4);
+      margin: 0 0 var(--space-5);
       font-size: var(--text-4);
     }
     .facts {
       display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
       gap: var(--space-3);
       margin: 0;
     }
     .facts div {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-1) var(--space-3);
-      align-items: center;
+      display: grid;
+      gap: var(--space-2);
+      align-content: start;
+      padding: var(--space-4);
+      border: 1px solid var(--line-subtle);
+      border-radius: var(--r);
+      background: var(--surface-2);
     }
     dt {
-      min-inline-size: 7rem;
       color: var(--muted);
+      font-size: var(--text-0);
+      font-weight: 700;
+      letter-spacing: var(--track-label);
+      text-transform: uppercase;
     }
     dd {
       margin: 0;
+      color: var(--ink);
+      font-weight: 600;
       overflow-wrap: anywhere;
     }
   `,

@@ -51,13 +51,16 @@ const roles = [...root.keys()]
   .map((name) => name.slice(4));
 const pairValue = (mode: 'L' | 'D', role: string): string => root.get(`--${mode}-${role}`) ?? '';
 
-/** Roles drawn with transparency (scrims, shadows); they sit under or around content, never behind text. */
-const translucent = ['overlay', 'shadow'];
+/**
+ * Roles drawn with transparency. Overlays and shadows sit under or around content, never behind text; the scrim sits
+ * behind text over a photograph, and is measured below at its worst, over a pure white photo.
+ */
+const translucent = ['overlay', 'shadow', 'scrim'];
 /**
  * Roles no contrast pair measures, and why: decoration has no floor (WCAG 1.4.11), a disabled control is exempt
  * (1.4.3, 1.4.11), and translucent roles sit behind content.
  */
-const unmeasured = ['line-subtle', 'disabled', 'disabled-ink', ...translucent];
+const unmeasured = ['line-subtle', 'disabled', 'disabled-ink', 'on-scrim', ...translucent];
 
 // A literal color anywhere: hex or a color function. In a style sheet, where copy cannot trip it, a named color too.
 const literalColor =
@@ -109,7 +112,7 @@ function styleSources(): string[] {
     .filter((file) => !exempt.includes(file));
 }
 
-const surfaces = ['bg', 'surface'];
+const surfaces = ['bg', 'surface', 'surface-2'];
 const textOnSurfaces = [
   'ink',
   'muted',
@@ -138,7 +141,32 @@ const pairs: { fg: string; bg: string; min: number }[] = [
   ...inkOnFills.map(([fg, bg]) => ({ fg, bg, min: 4.5 })),
   // A progress bar's fill carries the amount on its track (PP3.4), so the track holds a floor for that one pair.
   { fg: 'accent', bg: 'line-subtle', min: 3 },
+  // The selected item's tint (navigation, chosen rows): its words, and a focus ring drawn on it.
+  { fg: 'accent-text', bg: 'accent-soft', min: 4.5 },
+  { fg: 'ink', bg: 'accent-soft', min: 4.5 },
+  { fg: 'focus', bg: 'accent-soft', min: 3 },
 ];
+
+/** A translucent `rgb(r g b / a)` laid over an opaque hex: the color a reader sees. */
+function over(translucentColor: string, under: string): string {
+  const match = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(translucentColor.trim());
+  if (!match) {
+    throw new Error(`Not a translucent rgb() color: ${translucentColor}`);
+  }
+  const alpha = Number(match[4]);
+  const base = under.replace('#', '');
+  return (
+    '#' +
+    [1, 2, 3]
+      .map((i, k) => {
+        const below = parseInt(base.slice(k * 2, k * 2 + 2), 16);
+        return Math.round(Number(match[i]) * alpha + below * (1 - alpha))
+          .toString(16)
+          .padStart(2, '0');
+      })
+      .join('')
+  );
+}
 
 describe('contrastRatio', () => {
   it('matches the WCAG reference values', () => {
@@ -225,6 +253,14 @@ describe('@pantrypress/ui tokens', () => {
     expect(failures).toEqual([]);
   });
 
+  it.each(['L', 'D'] as const)(
+    'keeps words over a photograph readable at the scrim, even over a white photo, in %s mode',
+    (mode) => {
+      const worst = over(pairValue(mode, 'scrim'), '#ffffff');
+      expect(contrastRatio(pairValue(mode, 'on-scrim'), worst)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
   it('keeps every opaque color role an opaque hex, so it can be measured', () => {
     for (const role of roles.filter((r) => !translucent.includes(r))) {
       for (const mode of ['L', 'D'] as const) {
@@ -243,7 +279,7 @@ describe('@pantrypress/ui tokens', () => {
           namedColor.test(declaration.slice(declaration.indexOf(':') + 1)) ||
           /\b(?:transparent|currentcolor)\b/i.test(declaration),
       )
-      .filter((declaration) => !/^--[LD]-[a-z-]+\s*:/.test(declaration));
+      .filter((declaration) => !/^--[LD]-[a-z][a-z0-9-]*\s*:/.test(declaration));
     expect(offenders).toEqual([]);
   });
 

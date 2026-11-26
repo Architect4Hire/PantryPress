@@ -59,5 +59,6 @@ original quantity.
 | Tables, parts, stored quantity | Model |
 | `RecipeRevision`, snapshot, `CreateRevisionAsync` | Revisions (PP4.4) |
 | Routes, save rules, list, search, limits, rate limits | Recipe routes (PP4.11) |
+| The editor's preview route and `RecipePreviewer` | Recipe preview (PP4.15) |
 | Units and vocabularies | Reference vocabulary (PP4.1) |
 | `RecipeJsonLd` | JSON-LD (PP4.10) |

@@ -61,6 +61,12 @@ export class SignUp {
         ? 'Create your account'
         : 'Check your email',
   );
+  /** The line under the heading while the form shows, as sign-in has; the other states say enough in their own words. */
+  protected readonly lead = computed(() =>
+    this.open() && this.sentTo() === null
+      ? "It takes a minute. We'll email you a link to confirm your address."
+      : undefined,
+  );
 
   protected readonly form = new FormGroup({
     email: new FormControl('', { nonNullable: true }),

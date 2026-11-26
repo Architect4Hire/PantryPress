@@ -145,8 +145,8 @@ an invariant itself changes.
   - The unit span changes only to agree in number, and only for a word in `UnitInflections` (`a pinch` doubled reads
     `2 pinches`). The list is spelled-out words only: an abbreviation (`lbs`), the item (`1 eggs`), and the yield's word are
     never changed.
-- Page data precomputes every variant (RND-003, PP7.11); PP4.15 previews them. `UnscaledReason`'s kebab-case names become
-  a wire contract when page data carries them.
+- Page data precomputes every variant (RND-003, PP7.11); PP4.15 previews them ("Recipe preview (PP4.15)").
+  `UnscaledReason`'s kebab-case names are a wire contract from PP4.15, the first answer to carry them.
 - The golden table is `PantryPress.Tests/Recipes/Corpus/scaling.txt`: real lines at ½×, 2×, 3×, ¾×, and 5⁄4×, approved by
   reading, with nothing that rewrites it.
 
@@ -354,6 +354,33 @@ an invariant itself changes.
   needs `ALLOW_SNAPSHOT_ISOLATION`, a MigrationService change for later if it matters.
 - `RecipeNutritionColumns` (in `Repositories/`, with no EF Core) is the one mapping between the nutrition columns and the
   snapshot's hundredths and the API's amounts, since Business names no `decimal`; the data layer passes it up.
+
+## Recipe preview (PP4.15)
+
+- `GET /api/v1/sites/{siteSlug}/recipes/{recipeId:guid}/preview?servings=N` (`SiteAuthor`), through
+  `IRecipePreviewFacade`. It saves nothing, audits nothing, and reads only the working copy as last saved, under the
+  recipe's lock like a read, so it is always one save's; `version` names that save. Every member previews every recipe of
+  the site, archived ones included, as every member reads it (SITE-010). It takes no body: the editor saves every pause
+  (PNFR-007), so the preview follows a step behind the typing (owner decision).
+- `RecipePreviewer` in `Business/` is pure and decides nothing of its own: every line is `RecipeScaler.ScaleLine` (as
+  written) or `RecipeConverter.ConvertLine` (US, metric) of the stored line and its parts, the yield is `ScaleYield` with
+  the blogger's word, steps are `ConvertStep`, and the issues are `RecipeJsonLd.Write(snapshot, RecipeJsonLdContext.None)`'s
+  report. What a blogger sees is what page data will show (PP7.11 builds the same variants).
+  - Variants: ½×, 1×, 2×, 3×, then the servings asked for, each as written, US, and metric, in that order. Steps come per
+    unit system; they are never scaled.
+  - Custom servings are 1 to `RecipeLimits.MaxPreviewServings` (1,000; owner decision), a `servings` field error outside
+    it. They are previewed only when `offersServings` (a yield of one whole number, `ScaleFactor.ForServings`), and
+    ignored otherwise, never refused, so a yield changed under the request is not an error.
+  - Issues come required first, then in the report's order, each with its severity and `from`
+    (`RecipeJsonLdIssues.SourceOf`): `the-post` for the image, author, and publish date, which a recipe does not hold
+    (PP4.10), and `this-recipe` for the rest.
+- Wire contracts from here on: `UnscaledReason` (`unparsed`, `other-amounts`, the PP4.7 and PP4.8 hand-offs),
+  `RecipePreviewUnits` (`as-written`, `us`, `metric`), `RecipeJsonLdSeverity`, and `RecipeJsonLdIssueSource`
+  (`this-recipe`, `the-post`), pinned in `RecipesApiContractTests`. `RecipeJsonLdIssue`'s names were pinned by PP4.10.
+- Rate limit per account: `RecipePreviewsPerAccountPerMinute` (60), its own allowance, so previewing never spends a read
+  or a save. `SiteLookupsPerAccountPerMinute` (600) stays above the site routes' sum, now about 530.
+- The answer is bounded by `RecipeLimits`: at every limit, 200 lines of 500 characters in 15 variants. A typical recipe's
+  is about 10 KB.
 
 ## Reference vocabulary (PP4.1)
 

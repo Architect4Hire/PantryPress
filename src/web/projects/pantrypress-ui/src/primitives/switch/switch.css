@@ -8,7 +8,7 @@
   position: relative;
   flex: none;
   box-sizing: border-box;
-  inline-size: 2.5rem;
+  inline-size: 2.75rem;
   block-size: 1.5rem;
   margin: 0;
   border: 1px solid var(--line);
@@ -41,11 +41,11 @@
 .switch:checked::before {
   border-color: var(--accent-ink);
   background: var(--accent-ink);
-  transform: translateX(1rem);
+  transform: translateX(1.25rem);
 }
 
 :host(:dir(rtl)) .switch:checked::before {
-  transform: translateX(-1rem);
+  transform: translateX(-1.25rem);
 }
 
 .switch:disabled {
@@ -59,5 +59,5 @@
 }
 
 .hint {
-  padding-inline-start: calc(2.5rem + var(--space-3));
+  padding-inline-start: calc(2.75rem + var(--space-3));
 }

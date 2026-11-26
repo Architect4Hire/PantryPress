@@ -4,8 +4,8 @@ namespace PantryPress.Domain.Modules.Recipes.Contracts;
 /// Why an ingredient line is shown exactly as written in a variant that would otherwise change it (RCP-004, RCP-005), so a
 /// reader can be told the line was not scaled or converted: at a scale other than 1× (PP4.7), or in a converted variant at
 /// any scale (PP4.8). A line with nothing to scale or convert - "salt", "to taste", a count, a unit already in the variant's
-/// system - is shown as written with no reason at all. Never stored; page data will carry it (PP7.11), and enums are
-/// written as kebab-case names (api-contract.md), so from then on renaming a member is a breaking change.
+/// system - is shown as written with no reason at all. Never stored. The editor's preview carries it (PP4.15), and page data
+/// will (PP7.11); enums are written as kebab-case names (api-contract.md), so renaming a member is a breaking change.
 /// </summary>
 public enum UnscaledReason
 {

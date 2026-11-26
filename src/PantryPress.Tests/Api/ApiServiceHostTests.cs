@@ -142,6 +142,7 @@ public sealed class ApiServiceHostTests
                 "/api/v1/sites/{siteSlug}/recipes/{recipeId}",
                 "/api/v1/sites/{siteSlug}/recipes/{recipeId}/archive",
                 "/api/v1/sites/{siteSlug}/recipes/{recipeId}/duplicate",
+                "/api/v1/sites/{siteSlug}/recipes/{recipeId}/preview",
                 "/api/v1/sites/{siteSlug}/recipes/{recipeId}/restore",
                 "/api/v1/slug-availability",
             ],

@@ -70,9 +70,39 @@ public enum RecipeJsonLdSeverity
     Recommended,
 }
 
+/// <summary>
+/// Who supplies what an issue says is missing (PP4.15): the recipe, which the blogger fills in the recipe editor, or the post
+/// it is published in, whose page gives the image, author, and publish date (<c>RecipeJsonLdContext</c>).
+/// </summary>
+public enum RecipeJsonLdIssueSource
+{
+    /// <summary>Something the recipe itself holds.</summary>
+    ThisRecipe,
+
+    /// <summary>Something the post the recipe is published in gives it.</summary>
+    ThePost,
+}
+
 /// <summary>Each issue's fixed severity, from Google's recipe structured data guidance as checked on 2026-11-14.</summary>
 public static class RecipeJsonLdIssues
 {
+    /// <summary>
+    /// Who supplies what <paramref name="issue"/> names: the post's page for the image, the author, and the publish date,
+    /// which a recipe does not hold (PP4.10), and the recipe for the rest. Every issue is named, so a new one must be given
+    /// its source on purpose: its answer is a wire value (PP4.15).
+    /// </summary>
+    public static RecipeJsonLdIssueSource SourceOf(RecipeJsonLdIssue issue) => issue switch
+    {
+        RecipeJsonLdIssue.ImageMissing or RecipeJsonLdIssue.AuthorMissing or RecipeJsonLdIssue.DatePublishedMissing
+            => RecipeJsonLdIssueSource.ThePost,
+        RecipeJsonLdIssue.YieldMissingForNutrition or RecipeJsonLdIssue.DescriptionMissing or RecipeJsonLdIssue.TimesMissing
+            or RecipeJsonLdIssue.PrepTimeMissing or RecipeJsonLdIssue.CookTimeMissing or RecipeJsonLdIssue.YieldMissing
+            or RecipeJsonLdIssue.IngredientsMissing or RecipeJsonLdIssue.InstructionsMissing or RecipeJsonLdIssue.CategoryMissing
+            or RecipeJsonLdIssue.CuisineMissing or RecipeJsonLdIssue.KeywordsMissing or RecipeJsonLdIssue.CaloriesMissing
+            or RecipeJsonLdIssue.VideoNotDescribed => RecipeJsonLdIssueSource.ThisRecipe,
+        _ => throw new ArgumentOutOfRangeException(nameof(issue), issue, "Not a JSON-LD issue."),
+    };
+
     public static RecipeJsonLdSeverity SeverityOf(RecipeJsonLdIssue issue) => issue switch
     {
         RecipeJsonLdIssue.ImageMissing or RecipeJsonLdIssue.YieldMissingForNutrition => RecipeJsonLdSeverity.Required,

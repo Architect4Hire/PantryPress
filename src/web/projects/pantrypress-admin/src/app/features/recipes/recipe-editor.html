@@ -352,6 +352,15 @@
           (signedOut)="signedOut($event)"
         />
       </pp-card>
+
+      <pp-card>
+        <ppa-recipe-preview
+          [slug]="site()?.slug ?? ''"
+          [recipe]="base()"
+          [catchingUp]="catchingUp()"
+          (signedOut)="signedOut($event)"
+        />
+      </pp-card>
     </form>
   }
 }

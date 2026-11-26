@@ -105,6 +105,25 @@
   </ppa-specimen>
 
   <ppa-specimen
+    anchor="icon"
+    heading="Icon"
+    use="A line icon beside words that already say what it means: navigation, a heading, a button. Decoration only, never a control's name."
+    [panels]="panels"
+  >
+    <ng-template ppaPanel>
+      <div class="row icons">
+        @for (name of iconNames; track name) {
+          <span class="icon-sample"><pp-icon [name]="name" />{{ name }}</span>
+        }
+      </div>
+      <div class="row">
+        <button pp-button variant="primary"><pp-icon name="plus" [size]="18" />New recipe</button>
+        <a pp-button routerLink="."><pp-icon name="external" [size]="18" />View site</a>
+      </div>
+    </ng-template>
+  </ppa-specimen>
+
+  <ppa-specimen
     anchor="field"
     heading="Field and text field"
     use="A label, a hint above, and an error below, around one text control."

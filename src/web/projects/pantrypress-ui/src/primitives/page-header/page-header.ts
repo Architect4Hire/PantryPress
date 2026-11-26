@@ -24,6 +24,8 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       align-items: flex-end;
       justify-content: space-between;
       margin-block-end: var(--space-6);
+      padding-block-end: var(--space-5);
+      border-block-end: 1px solid var(--line-subtle);
     }
 
     .text {
@@ -35,7 +37,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       margin: 0;
       color: var(--ink);
       font-family: var(--f-display);
-      font-size: var(--text-6);
+      font-size: clamp(var(--text-5), 1.2rem + 1.2vw, var(--text-6));
       font-weight: var(--display-weight);
       letter-spacing: var(--display-track);
       line-height: var(--leading-1);
@@ -54,6 +56,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       display: flex;
       flex-wrap: wrap;
       gap: var(--space-3);
+      align-items: center;
     }
 
     .actions:empty {

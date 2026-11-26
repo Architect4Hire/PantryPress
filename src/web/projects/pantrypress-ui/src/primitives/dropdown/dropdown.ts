@@ -1,15 +1,20 @@
 import {
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
   inject,
   input,
   model,
+  signal,
   viewChild,
 } from '@angular/core';
 import { PpButton } from '../button/button';
 import { PpButtonSize, PpButtonVariant } from '../button/button-base';
 import { nextId } from '../field/field-context';
+
+/** Room the panel needs below the button before `auto` keeps it there: its tallest, 24rem, at 16px. */
+const ROOM_BELOW = 384;
 
 /**
  * A button that shows and hides a short panel of links and buttons (PP3.9): a site switcher, an account menu. It is
@@ -70,6 +75,7 @@ import { nextId } from '../field/field-context';
       class="popup"
       [id]="panelId"
       [attr.data-align]="align()"
+      [attr.data-side]="placement()"
       [hidden]="!open()"
       (click)="chosen($event)"
     >
@@ -81,6 +87,7 @@ import { nextId } from '../field/field-context';
   `,
   host: {
     '[attr.data-open]': 'open() ? "" : null',
+    '[attr.data-block]': 'block() ? "" : null',
     '(keydown.escape)': 'escape($event)',
     // Safari does not focus a pressed button, so after a press Escape reaches the page, not the dropdown.
     '(document:keydown.escape)': 'escape($event)',
@@ -101,10 +108,19 @@ export class PpDropdown {
   readonly caption = input<string>();
   /** Which edge of the button the panel lines up with: `start` under the button's start, `end` under its end. */
   readonly align = input<'start' | 'end'>('start');
+  /**
+   * Which way the panel opens: `below` the button, `above` it, or `auto`, which opens it above only when the button sits
+   * too near the foot of the window for the panel to fit below and there is more room above (a side bar's last item).
+   */
+  readonly side = input<'below' | 'above' | 'auto'>('below');
+  /** Whether the button fills its column (a side bar's site switcher), its chevron at the far end. */
+  readonly block = input(false, { transform: booleanAttribute });
   readonly variant = input<PpButtonVariant>('secondary');
   readonly size = input<PpButtonSize>('md');
   readonly open = model(false);
 
+  /** The way the panel opened, decided as it opens. */
+  protected readonly placement = signal<'below' | 'above'>('below');
   protected readonly panelId = nextId('dropdown');
   protected readonly captionId = `${this.panelId}-caption`;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -123,7 +139,24 @@ export class PpDropdown {
   }
 
   protected toggle(): void {
+    if (!this.open()) {
+      this.placement.set(this.sideToOpen());
+    }
     this.open.update((open) => !open);
+  }
+
+  private sideToOpen(): 'below' | 'above' {
+    const side = this.side();
+    if (side !== 'auto') {
+      return side;
+    }
+    const view = this.host.ownerDocument.defaultView;
+    const button = (this.trigger().nativeElement as HTMLElement).getBoundingClientRect();
+    if (!view || button.height === 0) {
+      return 'below';
+    }
+    const below = view.innerHeight - button.bottom;
+    return below < ROOM_BELOW && button.top > below ? 'above' : 'below';
   }
 
   protected escape(event: Event): void {

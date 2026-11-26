@@ -32,7 +32,7 @@ dialog[open] {
   gap: var(--space-3);
   align-items: flex-start;
   justify-content: space-between;
-  padding: var(--space-5) var(--space-5) 0;
+  padding: var(--space-6) var(--space-6) 0;
 }
 
 .heading {
@@ -52,7 +52,7 @@ dialog[open] {
 .body {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-6);
   font-size: var(--text-2);
   line-height: var(--leading-2);
 }
@@ -62,7 +62,7 @@ dialog[open] {
   flex-wrap: wrap;
   gap: var(--space-3);
   justify-content: flex-end;
-  padding: 0 var(--space-5) var(--space-5);
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 
 .footer:empty {

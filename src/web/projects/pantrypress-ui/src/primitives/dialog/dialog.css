@@ -13,5 +13,5 @@
 .dialog {
   inline-size: min(calc(100% - 2 * var(--space-4)), var(--dialog-size));
   max-block-size: calc(100% - 2 * var(--space-6));
-  border-radius: var(--r);
+  border-radius: var(--r-lg);
 }

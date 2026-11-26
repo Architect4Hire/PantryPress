@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { PpIcon } from '@pantrypress/ui';
 import { isSameScreen } from '../../core/navigation/same-screen';
 import { AccountMenu } from './account-menu';
 import { DashboardSites } from './dashboard-sites';
@@ -18,20 +19,23 @@ import { SITE_SECTIONS } from './site-sections';
 import { SiteSwitcher } from './site-switcher';
 
 /**
- * The dashboard's frame (PP3.9, PP-D19): a skip link, a header with the product name, the site switcher, and the
- * account menu, the navigation, and the one `<main>` the screens draw into. Each screen brings the page's one `h1`.
- * The site comes from the route alone (`DashboardSites`).
+ * The dashboard's frame (PP3.9, PP-D19): a skip link, then a side bar - the logo linking to your sites, the site
+ * switcher, the navigation in labelled groups, and the account menu at its foot - and the one `<main>` the screens draw
+ * into. Each screen brings the page's one `h1`. The site comes from the route alone (`DashboardSites`). On a narrow
+ * screen the side bar becomes a band across the top: the logo and switcher, then the navigation and account menu in a
+ * row, in the same order as on a wide one, so reading order and tab order never part.
  *
  * - After each move inside the dashboard, focus goes to the new screen's heading, so a screen reader hears where it
  *   is; the first screen a document opens on keeps the browser's own start. A site's screen has no heading until the
  *   API has answered for the site, so focus waits on the main area and goes on to the heading once it is drawn.
- * - Nothing in it is fixed or sticky, so nothing can cover a focused control (2.4.11) and no scroll padding is owed.
+ * - On a wide screen the side bar stays in view as the page scrolls, but beside the main area, never over it, so it can
+ *   cover no focused control (2.4.11) and no scroll padding is owed. On a narrow one nothing is fixed or sticky.
  * - It draws no toast region: the app's one is in `app.html` (PP3.8).
  */
 @Component({
   selector: 'ppa-dashboard-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AccountMenu, RouterLink, RouterLinkActive, RouterOutlet, SiteSwitcher],
+  imports: [AccountMenu, PpIcon, RouterLink, RouterLinkActive, RouterOutlet, SiteSwitcher],
   providers: [DashboardSites],
   templateUrl: './dashboard-shell.html',
   styleUrl: './dashboard-shell.css',

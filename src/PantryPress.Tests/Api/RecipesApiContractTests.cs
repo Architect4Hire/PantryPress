@@ -21,6 +21,7 @@ public sealed class RecipesApiContractTests
         { One + "/restore", "post", ["204", "400", "401", "403", "404", "409", "413", "422", "429", "500", "502", "504"] },
         { One + "/duplicate", "post", ["201", "400", "401", "403", "404", "409", "413", "422", "429", "500", "502", "504"] },
         { List + "/vocabulary", "get", ["200", "401", "404", "413", "429", "500", "502", "504"] },
+        { One + "/preview", "get", ["200", "400", "401", "404", "413", "429", "500", "502", "504"] },
     };
 
     // PP4.12a: the list's search and filters are query parameters the admin client is written from, and its 400 says what
@@ -132,6 +133,68 @@ public sealed class RecipesApiContractTests
             ],
             Properties(schemas, "RecipeNutrition"));
     }
+
+    // PP4.15: the preview's shape is what the editor is written from, and it is the first wire to carry why a line is shown as
+    // written (UnscaledReason, the PP4.7 and PP4.8 hand-offs), so those names, the unit systems, and the issues' severities and
+    // sources become a contract here. The issues' own names were pinned when they were made (PP4.10).
+    [Fact]
+    public async Task The_preview_names_every_field_the_editor_reads()
+    {
+        using var document = await AdminDocumentAsync();
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.Equal(["recipeId", "version", "offersServings", "variants", "steps", "issues"], Properties(schemas, "RecipePreview"));
+        Assert.Equal(["factor", "servings", "units", "yield", "ingredientGroups"], Properties(schemas, "RecipePreviewVariant"));
+        Assert.Equal(["text", "isRounded"], Properties(schemas, "RecipePreviewYield"));
+        Assert.Equal(["id", "heading", "lines"], Properties(schemas, "RecipePreviewIngredientGroup"));
+        Assert.Equal(["id", "text", "unscaled", "isRounded", "isConverted"], Properties(schemas, "RecipePreviewLine"));
+        Assert.Equal(["units", "groups"], Properties(schemas, "RecipePreviewSteps"));
+        Assert.Equal(["id", "heading", "steps"], Properties(schemas, "RecipePreviewStepGroup"));
+        Assert.Equal(["id", "text", "isConverted"], Properties(schemas, "RecipePreviewStep"));
+        Assert.Equal(["code", "severity", "from"], Properties(schemas, "RecipePreviewIssue"));
+
+        Assert.Equal(["unparsed", "other-amounts"], EnumValues(schemas, "UnscaledReason"));
+        Assert.Equal(["as-written", "us", "metric"], EnumValues(schemas, "RecipePreviewUnits"));
+        Assert.Equal(["required", "recommended"], EnumValues(schemas, "RecipeJsonLdSeverity"));
+        Assert.Equal(["this-recipe", "the-post"], EnumValues(schemas, "RecipeJsonLdIssueSource"));
+        Assert.Equal(
+            [
+                "image-missing", "yield-missing-for-nutrition", "author-missing", "date-published-missing", "description-missing",
+                "times-missing", "prep-time-missing", "cook-time-missing", "yield-missing", "ingredients-missing",
+                "instructions-missing", "category-missing", "cuisine-missing", "keywords-missing", "calories-missing",
+                "video-not-described",
+            ],
+            EnumValues(schemas, "RecipeJsonLdIssue"));
+    }
+
+    [Fact]
+    public async Task The_preview_says_what_it_shows_and_what_servings_may_be()
+    {
+        using var document = await AdminDocumentAsync();
+        var get = document.RootElement.GetProperty("paths").GetProperty(One + "/preview").GetProperty("get");
+
+        Assert.Equal(
+            ["recipeId", "servings", "siteSlug"],
+            get.GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+        var limit = $"1 to {RecipeLimits.MaxPreviewServings.ToString("N0", CultureInfo.InvariantCulture)}";
+        Assert.Contains(limit, Description(get, "400"), StringComparison.Ordinal);
+        Assert.Contains(limit, get.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.Contains(
+            limit,
+            get.GetProperty("parameters").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "servings")
+                .GetProperty("description").GetString(),
+            StringComparison.Ordinal);
+        var description = get.GetProperty("description").GetString();
+        foreach (var said in new[] { "Saves nothing", "last saved", "archived recipes included", "offersServings", "ignored", "refused either way", "required first" })
+        {
+            Assert.Contains(said, description, StringComparison.Ordinal);
+        }
+    }
+
+    private static List<string?> EnumValues(JsonElement schemas, string name) =>
+        [.. schemas.GetProperty(name).GetProperty("enum").EnumerateArray()
+            .Where(v => v.ValueKind != JsonValueKind.Null)
+            .Select(v => v.GetString())];
 
     private static async Task<JsonDocument> AdminDocumentAsync()
     {

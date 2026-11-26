@@ -62,6 +62,12 @@ public static class RecipeLimits
     /// </summary>
     public const long MaxQuantityTerm = 1_000_000;
 
+    /// <summary>
+    /// The most servings the editor's preview scales a recipe to (PP4.15; owner decision): far past any kitchen's, and far
+    /// inside <see cref="MaxQuantityTerm"/>, so a custom size is always a valid scale factor.
+    /// </summary>
+    public const int MaxPreviewServings = 1000;
+
     /// <summary>Nutrition values are entered per serving, to two decimal places (RCP-006).</summary>
     public const int NutritionPrecision = 9;
 

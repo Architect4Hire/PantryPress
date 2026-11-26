@@ -1,4 +1,4 @@
-<ppa-auth-frame [heading]="heading()">
+<ppa-auth-frame [heading]="heading()" [lead]="lead()" [photoId]="3">
   @if (pending()) {
     <ppa-pending-sign-in (cleared)="pending.set(false)" />
   }
@@ -8,7 +8,7 @@
       PantryPress is early in development, and we're building it in the open. You'll be able to
       create an account here when it launches.
     </p>
-    <p class="links"><a routerLink="/sign-in">Already have an account? Sign in</a></p>
+    <p class="footer">Already have an account? <a routerLink="/sign-in">Sign in</a></p>
   } @else if (sentTo(); as email) {
     <div class="step">
       <p class="lead">
@@ -71,6 +71,6 @@
         <button pp-button variant="primary" type="submit" [busy]="busy()">Create account</button>
       </div>
     </form>
-    <p class="links"><a routerLink="/sign-in">Already have an account? Sign in</a></p>
+    <p class="footer">Already have an account? <a routerLink="/sign-in">Sign in</a></p>
   }
 </ppa-auth-frame>

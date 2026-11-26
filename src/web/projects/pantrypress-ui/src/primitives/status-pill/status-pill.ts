@@ -19,16 +19,17 @@ import { PpTone } from '../status/tone';
       padding: 0 var(--space-3);
       border: 1px solid transparent;
       border-radius: var(--r-full);
-      font-size: var(--text-1);
-      font-weight: 600;
+      font-size: var(--text-0);
+      font-weight: 700;
+      letter-spacing: 0.02em;
       line-height: var(--leading-1);
       white-space: nowrap;
     }
 
     :host([data-tone='neutral']) {
       border-color: var(--line);
-      background: var(--surface);
-      color: var(--muted);
+      background: var(--surface-2);
+      color: var(--ink);
     }
 
     :host([data-tone='info']) {

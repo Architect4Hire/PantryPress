@@ -1,4 +1,10 @@
-import { RecipeContent, RecipeDetail } from '../../core/recipes/recipes-client';
+import {
+  RecipeContent,
+  RecipeDetail,
+  RecipeFraction,
+  RecipePreview,
+  RecipePreviewVariant,
+} from '../../core/recipes/recipes-client';
 
 /** A recipe as the API answers it, with a part of every kind this screen does not edit, for the specs. */
 export function recipeDetail(extra: Partial<RecipeDetail> = {}): RecipeDetail {
@@ -111,5 +117,94 @@ export function echoParts(
       heading: group.heading,
       steps: group.steps.map((step) => ({ id: step.id ?? mint('st'), text: step.text })),
     })),
+  };
+}
+
+const FACTORS = [
+  { numerator: 1, denominator: 2 },
+  { numerator: 1, denominator: 1 },
+  { numerator: 2, denominator: 1 },
+  { numerator: 3, denominator: 1 },
+];
+const UNITS = ['as-written', 'us', 'metric'] as const;
+
+/**
+ * A recipe's preview as the server would answer it (PP4.15), marked so a spec can tell variants apart: each line reads
+ * `[n/d units] words`, except at 1x as written, which is the blogger's own; a line starting with `?` is kept as written,
+ * flagged, wherever it would change. Steps are as written, or `[units] words` converted.
+ */
+export function previewOf(
+  recipe: RecipeDetail,
+  extra: Partial<RecipePreview> & { servings?: number } = {},
+): RecipePreview {
+  const { servings, ...rest } = extra;
+  const whole =
+    recipe.yield?.kind === 'amount' &&
+    recipe.yield.low !== null &&
+    recipe.yield.low.denominator === 1
+      ? recipe.yield.low.numerator
+      : null;
+  const sizes: { factor: RecipeFraction; servings: number | null }[] = FACTORS.map((factor) => ({
+    factor,
+    servings: null,
+  }));
+  if (servings !== undefined && whole !== null) {
+    sizes.push({ factor: { numerator: servings, denominator: whole }, servings });
+  }
+  const variants: RecipePreviewVariant[] = sizes.flatMap((size) =>
+    UNITS.map((units) => {
+      const unchanged = size.factor.numerator === size.factor.denominator && units === 'as-written';
+      const tag = `[${size.factor.numerator}/${size.factor.denominator} ${units}]`;
+      return {
+        factor: size.factor,
+        servings: size.servings,
+        units,
+        yield:
+          whole === null
+            ? null
+            : {
+                text: `${(whole * size.factor.numerator) / size.factor.denominator} ${recipe.yieldUnit ?? ''}`.trim(),
+                isRounded: false,
+              },
+        ingredientGroups: recipe.ingredientGroups.map((group) => ({
+          id: group.id,
+          heading: group.heading,
+          lines: group.lines.map((line) => {
+            const kept = line.originalText.startsWith('?');
+            return {
+              id: line.id,
+              text: unchanged || kept ? line.originalText : `${tag} ${line.originalText}`,
+              unscaled: kept && !unchanged ? ('unparsed' as const) : null,
+              isRounded: false,
+              isConverted: !kept && units !== 'as-written',
+            };
+          }),
+        })),
+      };
+    }),
+  );
+  return {
+    recipeId: recipe.id,
+    version: recipe.version,
+    offersServings: whole !== null,
+    variants,
+    steps: UNITS.map((units) => ({
+      units,
+      groups: recipe.stepGroups.map((group) => ({
+        id: group.id,
+        heading: group.heading,
+        steps: group.steps.map((step) => ({
+          id: step.id,
+          text: units === 'as-written' ? step.text : `[${units}] ${step.text}`,
+          isConverted: units !== 'as-written',
+        })),
+      })),
+    })),
+    issues: [
+      { code: 'image-missing', severity: 'required', from: 'the-post' },
+      { code: 'author-missing', severity: 'recommended', from: 'the-post' },
+      { code: 'date-published-missing', severity: 'recommended', from: 'the-post' },
+    ],
+    ...rest,
   };
 }

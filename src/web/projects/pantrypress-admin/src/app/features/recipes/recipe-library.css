@@ -17,11 +17,16 @@
   min-inline-size: 0;
 }
 
+/* One panel of rows split by hairlines, like a table without a table's columns. */
 .rows {
   display: grid;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
   list-style: none;
 }
 
@@ -31,10 +36,16 @@
   gap: var(--space-2) var(--space-4);
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r);
-  background: var(--surface);
+  padding: var(--space-4) var(--space-5);
+  transition: background-color var(--dur-1) var(--ease-standard);
+}
+
+.recipe + .recipe {
+  border-block-start: 1px solid var(--line-subtle);
+}
+
+.recipe:hover {
+  background: var(--surface-2);
 }
 
 .about {
@@ -50,4 +61,5 @@
 
 .meta {
   color: var(--muted);
+  font-size: var(--text-1);
 }

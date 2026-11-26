@@ -61,6 +61,11 @@ export class SignIn {
   protected readonly heading = computed(() =>
     this.step() === 'password' ? 'Sign in' : 'Enter your sign-in code',
   );
+  protected readonly lead = computed(() =>
+    this.step() === 'password'
+      ? 'Welcome back. Pick up where you left off in your kitchen.'
+      : 'One more step to keep your account safe.',
+  );
 
   /** Sign-up is offered only while it is open (BIZ-009): the screen does not invite what the API would refuse. */
   protected readonly signUpOpen = computed(() => this.config().publicSignUp);

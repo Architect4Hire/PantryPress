@@ -613,6 +613,7 @@ public sealed class RecipesApiTwoSiteTests(MigratedDatabase database) : IAsyncLi
     private static IEnumerable<(HttpMethod Method, string Suffix, object? Body)> Routes(RecipeDetail recipe) =>
     [
         (HttpMethod.Get, string.Empty, null),
+        (HttpMethod.Get, "/preview", null),
         (HttpMethod.Put, string.Empty, new UpdateRecipeRequest(recipe.Version, RecipesFacadeTests.Echo(recipe) with { Title = "Taken" })),
         (HttpMethod.Post, "/archive", null),
         (HttpMethod.Post, "/restore", null),
@@ -624,7 +625,10 @@ public sealed class RecipesApiTwoSiteTests(MigratedDatabase database) : IAsyncLi
     [
         (HttpMethod.Post, string.Empty, broken ? new { title = (string?)null } : RecipeEditorTests.Content()),
         (HttpMethod.Get, broken ? "?limit=0" : string.Empty, null),
-        .. Routes(recipe).Select(r => (r.Method, "/" + recipe.Id + r.Suffix, broken && r.Body is not null ? new { version = "x" } : r.Body)),
+        .. Routes(recipe).Select(r => (
+            r.Method,
+            "/" + recipe.Id + r.Suffix + (broken && r.Suffix == "/preview" ? "?servings=0" : string.Empty),
+            broken && r.Body is not null ? new { version = "x" } : r.Body)),
     ];
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object? body, string? key = null)
