@@ -1,5 +1,10 @@
 import { SaveKeys } from '../../core/recipes/recipe-drafts';
-import { RecipeContent, RecipeDetail, RecipeQuantity } from '../../core/recipes/recipes-client';
+import {
+  RecipeContent,
+  RecipeDetail,
+  RecipeNutrition,
+  RecipeQuantity,
+} from '../../core/recipes/recipes-client';
 import { readAmount, writeAmount } from './recipe-amount';
 import { readMinutes, TimeText, writeMinutes } from './recipe-minutes';
 import {
@@ -11,10 +16,35 @@ import {
   stepGroupsFrom,
 } from './recipe-parts';
 
+/** The nutrients a recipe can hold, in US label order, as the API names them (RCP-006). */
+export const NUTRIENTS = [
+  'calories',
+  'fatGrams',
+  'saturatedFatGrams',
+  'transFatGrams',
+  'unsaturatedFatGrams',
+  'cholesterolMilligrams',
+  'sodiumMilligrams',
+  'carbohydrateGrams',
+  'fiberGrams',
+  'sugarGrams',
+  'proteinGrams',
+] as const;
+
+export type Nutrient = (typeof NUTRIENTS)[number];
+
+/** Nutrition per serving as typed: the serving size and each amount, exactly as the boxes hold them. */
+export type NutritionText = Readonly<Record<'servingSize' | Nutrient, string>>;
+
+export const EMPTY_NUTRITION: NutritionText = {
+  servingSize: '',
+  ...(Object.fromEntries(NUTRIENTS.map((n) => [n, ''])) as Record<Nutrient, string>),
+};
+
 /**
- * What the recipe editor edits, exactly as typed: details, times, and yield (PP4.13), and the ingredient and step groups
- * (PP4.14). Everything else in a recipe - its equipment, notes, and nutrition - goes back to the server as the server last
- * gave it, so a save from this screen never drops a part.
+ * What the recipe editor edits, exactly as typed: details, times, and yield (PP4.13), the ingredient and step groups
+ * (PP4.14), and the equipment, notes, and nutrition (PP4.13a). The editor holds every part of a recipe, so a save from
+ * this screen sends the whole recipe as the person sees it.
  */
 export interface RecipeFields {
   readonly title: string;
@@ -34,6 +64,11 @@ export interface RecipeFields {
   readonly yieldUnit: string;
   readonly ingredientGroups: readonly GroupFields[];
   readonly stepGroups: readonly GroupFields[];
+  /** One piece of equipment on each line. */
+  readonly equipment: string;
+  /** Each note in its own box; a box with no words in it is no note. */
+  readonly notes: readonly string[];
+  readonly nutrition: NutritionText;
 }
 
 /**
@@ -54,7 +89,10 @@ export type RecipeFieldGroup =
   | 'additional'
   | 'yield'
   | 'ingredients'
-  | 'steps';
+  | 'steps'
+  | 'equipment'
+  | 'notes'
+  | 'nutrition';
 
 const GROUP_FIELDS: Readonly<Record<RecipeFieldGroup, readonly (keyof RecipeFields)[]>> = {
   title: ['title'],
@@ -72,6 +110,10 @@ const GROUP_FIELDS: Readonly<Record<RecipeFieldGroup, readonly (keyof RecipeFiel
   // A list is kept or given up whole: its order is one thing the person decided.
   ingredients: ['ingredientGroups'],
   steps: ['stepGroups'],
+  equipment: ['equipment'],
+  notes: ['notes'],
+  // The facts are one panel, read together: kept or given up whole, as a list is.
+  nutrition: ['nutrition'],
 };
 
 export const RECIPE_FIELD_GROUPS = Object.keys(GROUP_FIELDS) as readonly RecipeFieldGroup[];
@@ -117,6 +159,9 @@ export const EMPTY_FIELDS: RecipeFields = {
   yieldUnit: '',
   ingredientGroups: [],
   stepGroups: [],
+  equipment: '',
+  notes: [],
+  nutrition: EMPTY_NUTRITION,
 };
 
 /** A recipe as the form shows it. */
@@ -140,6 +185,9 @@ export function fieldsFrom(recipe: RecipeDetail): RecipeFields {
     yieldUnit: recipe.yieldUnit ?? '',
     ingredientGroups: ingredientGroupsFrom(recipe),
     stepGroups: stepGroupsFrom(recipe),
+    equipment: writeLines(recipe.equipment),
+    notes: [...recipe.notes],
+    nutrition: nutritionText(recipe.nutrition),
   };
 }
 
@@ -153,10 +201,13 @@ export type ReadFields =
 /** Messages for what this screen cannot put into the API's form at all. Anything readable is the server's to judge. */
 export const NOT_A_NUMBER = 'Enter a number, like 8, 1.5, or 1 1/2.';
 export const NOT_A_TIME = 'Enter whole hours and minutes, like 1 and 30.';
+export const NOT_AN_AMOUNT = 'Enter a number, like 12 or 4.5.';
+export const NOT_EXACT = 'This number has too many digits to be kept exactly. Shorten it.';
 
 /**
- * The whole recipe to save: `base`, the server's last answer, with this form laid over it. Text with nothing in it is
- * left out (null), since there are no words to keep; any other text is sent exactly as typed.
+ * The whole recipe to save, as this form holds it: every part of the recipe is on the screen (PP4.13a). `base`, the
+ * server's last answer, only keeps a keyword with a comma of its own as one. Text with nothing in it is left out (null),
+ * since there are no words to keep; any other text is sent exactly as typed.
  */
 export function readFields(fields: RecipeFields, base: RecipeDetail | null): ReadFields {
   const errors: Record<string, string[]> = {};
@@ -193,6 +244,8 @@ export function readFields(fields: RecipeFields, base: RecipeDetail | null): Rea
     quantity = { kind: 'range', low: null, high: high.value };
   }
 
+  const nutrition = readNutrition(fields.nutrition, fail);
+
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };
   }
@@ -219,7 +272,7 @@ export function readFields(fields: RecipeFields, base: RecipeDetail | null): Rea
       // The label belongs to the additional time: with no time it is not shown, so it is not sent, but kept in the form.
       additionalTimeLabel: additionalMinutes === null ? null : text(fields.additionalTimeLabel),
       videoUrl: text(fields.videoUrl),
-      nutrition: base?.nutrition ?? null,
+      nutrition,
       ingredientGroups: ingredients.inputs.map((group) => ({
         id: group.id,
         heading: group.heading,
@@ -230,8 +283,8 @@ export function readFields(fields: RecipeFields, base: RecipeDetail | null): Rea
         heading: group.heading,
         steps: group.items.map((item) => ({ id: item.id, text: item.text })),
       })),
-      equipment: base?.equipment ?? [],
-      notes: base?.notes ?? [],
+      equipment: readLines(fields.equipment),
+      notes: fields.notes.filter((note) => !isBlank(note)),
       keywords,
       courses: fields.courses,
       cuisines: fields.cuisines,
@@ -243,7 +296,8 @@ export function readFields(fields: RecipeFields, base: RecipeDetail | null): Rea
 
 /**
  * A form kept on this device, read back: every field the right shape, or nothing. A form kept before PP4.14 has no
- * ingredients or steps; it never edited them, so they are the recipe's as `base` holds them.
+ * ingredients or steps, and one kept before PP4.13a no equipment, notes, or nutrition; it never edited them, so they are
+ * the recipe's as `base` holds them.
  */
 export function restoreFields(
   value: Readonly<Record<string, unknown>>,
@@ -277,6 +331,21 @@ export function restoreFields(
   if (ingredientGroups === null || stepGroups === null) {
     return null;
   }
+  const equipment =
+    value['equipment'] === undefined ? writeLines(base?.equipment ?? []) : value['equipment'];
+  const notes = value['notes'] === undefined ? [...(base?.notes ?? [])] : value['notes'];
+  const nutrition =
+    value['nutrition'] === undefined
+      ? nutritionText(base?.nutrition ?? null)
+      : restoreNutrition(value['nutrition']);
+  if (
+    !isText(equipment) ||
+    !Array.isArray(notes) ||
+    !(notes as unknown[]).every(isText) ||
+    nutrition === null
+  ) {
+    return null;
+  }
   const time = (name: (typeof times)[number]) => {
     const t = value[name] as TimeText;
     return { hours: t.hours, minutes: t.minutes };
@@ -299,6 +368,9 @@ export function restoreFields(
     yieldUnit: value['yieldUnit'] as string,
     ingredientGroups,
     stepGroups,
+    equipment,
+    notes: [...(notes as string[])],
+    nutrition,
   };
 }
 
@@ -379,20 +451,52 @@ const ERROR_SLOTS: Readonly<Record<string, string>> = {
   stepGroups: 'steps',
   ingredients: 'ingredients',
   steps: 'steps',
+  // A count over the limit, or nutrition as a whole.
+  equipment: 'equipment',
+  notes: 'notes',
+  nutrition: 'nutrition',
 };
 
-/** The errors gathered by where the screen shows them, and those that belong to no field here. */
-export function placeErrors(errors: FieldErrors): {
+/**
+ * The errors gathered by where the screen shows them, and those that belong to no field here. A note's or a piece of
+ * equipment's error names its place among those sent, which leave out the empty ones; `fields`, the form as it is now,
+ * finds the box or the line that place is.
+ */
+export function placeErrors(
+  errors: FieldErrors,
+  fields?: RecipeFields,
+): {
   readonly slots: Readonly<Record<string, string>>;
   readonly elsewhere: readonly string[];
 } {
   const slots: Record<string, string> = {};
   const elsewhere: string[] = [];
+  const add = (slot: string, said: readonly string[]) =>
+    (slots[slot] = [slots[slot], ...said].filter((m) => !!m).join(' '));
   for (const [path, messages] of Object.entries(errors)) {
     // An error already placed on a part keeps its place. A range's high end has its own box; every other path is placed
     // by its first name.
     if (/^(ingredients|steps)\.(item|group)\./.test(path)) {
-      slots[path] = [slots[path], ...messages].filter((m) => !!m).join(' ');
+      add(path, messages);
+      continue;
+    }
+    const nutrient = /^nutrition\.([A-Za-z]+)/.exec(path)?.[1];
+    if (nutrient !== undefined && (nutrient === 'servingSize' || isNutrient(nutrient))) {
+      add(`nutrition.${nutrient}`, messages);
+      continue;
+    }
+    const note = /^notes\[(\d+)\]/.exec(path);
+    if (note !== null) {
+      const box = fields === undefined ? -1 : nthFilled(fields.notes, Number(note[1]));
+      add(box < 0 ? 'notes' : `notes.${box}`, messages);
+      continue;
+    }
+    const item = /^equipment\[(\d+)\]/.exec(path);
+    if (item !== null) {
+      // The line is quoted, not numbered: a long line wraps, so a number would not match what the person sees.
+      const lines = fields === undefined ? [] : splitLines(fields.equipment);
+      const line = nthFilled(lines, Number(item[1]));
+      add('equipment', line < 0 ? messages : messages.map((m) => `${quote(lines[line])}: ${m}`));
       continue;
     }
     const name =
@@ -403,7 +507,7 @@ export function placeErrors(errors: FieldErrors): {
     if (slot === undefined) {
       elsewhere.push(...messages);
     } else {
-      slots[slot] = [slots[slot], ...messages].filter((m) => !!m).join(' ');
+      add(slot, messages);
     }
   }
   return { slots, elsewhere: [...new Set(elsewhere)] };
@@ -411,6 +515,134 @@ export function placeErrors(errors: FieldErrors): {
 
 function text(value: string): string | null {
   return value.trim() === '' ? null : value;
+}
+
+/** Nothing a reader could see: white space and invisible format characters, as the server counts them (`RecipeText`). */
+function isBlank(value: string): boolean {
+  return value.replace(/\p{Cf}/gu, '').trim() === '';
+}
+
+/** A line as an error names it: in quotation marks, and cut short when long. */
+function quote(line: string): string {
+  const characters = Array.from(line.trim());
+  const shown =
+    characters.length > 40 ? `${characters.slice(0, 40).join('').trimEnd()}…` : line.trim();
+  return `“${shown}”`;
+}
+
+/** Equipment as one box: a piece on each line. */
+export function writeLines(lines: readonly string[]): string {
+  return lines.join('\n');
+}
+
+function splitLines(text: string): string[] {
+  return text.split(/\r\n|\n|\r/);
+}
+
+/**
+ * The pieces of equipment in a box, one on each line, each exactly as typed (as every other text on this screen is); a
+ * line with no words in it is none.
+ */
+export function readLines(text: string): string[] {
+  return splitLines(text).filter((line) => !isBlank(line));
+}
+
+/** Where the `n`th item with words in it is among all of them, or -1. */
+function nthFilled(items: readonly string[], n: number): number {
+  let seen = -1;
+  for (let i = 0; i < items.length; i += 1) {
+    if (!isBlank(items[i]) && (seen += 1) === n) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function isNutrient(name: string): name is Nutrient {
+  return (NUTRIENTS as readonly string[]).includes(name);
+}
+
+/** Nutrition as the boxes show it: each amount in its shortest form, as the API answers it, and nothing as empty. */
+export function nutritionText(nutrition: RecipeNutrition | null): NutritionText {
+  if (nutrition === null) {
+    return EMPTY_NUTRITION;
+  }
+  const amounts = Object.fromEntries(
+    NUTRIENTS.map((n) => [n, nutrition[n] === null ? '' : String(nutrition[n])]),
+  ) as Record<Nutrient, string>;
+  return { servingSize: nutrition.servingSize ?? '', ...amounts };
+}
+
+/** Whether any of the nutrition boxes holds something. */
+export function hasNutrition(nutrition: NutritionText): boolean {
+  return Object.values(nutrition).some((value) => !isBlank(value));
+}
+
+/**
+ * A plain number: digits, with a decimal point if wanted, and a minus sign let through so the server says its range in
+ * its own words. Whether it is in range, and how many places it has, is the server's to say (RCP-006: nothing is
+ * rounded here).
+ */
+const AMOUNT = /^\s*-?(\d+(\.\d*)?|\.\d+)\s*$/;
+
+/**
+ * Whether a number read from `typed` holds exactly the digits typed. Past about sixteen digits a JavaScript number keeps
+ * fewer, and would be sent rounded, so such an amount is refused here instead (RCP-006: exactly as entered).
+ */
+function keepsDigits(typed: string, value: number): boolean {
+  const written = (text: string) => {
+    const [whole, fraction = ''] = text.replace(/^-/, '').split('.');
+    const digits = `${whole.replace(/^0+(?=\d)/, '') || '0'}.${fraction.replace(/0+$/, '')}`;
+    return digits.endsWith('.') ? digits.slice(0, -1) : digits;
+  };
+  return Number.isFinite(value) && written(typed.trim()) === written(String(Math.abs(value)));
+}
+
+/**
+ * Nutrition to save, exactly as entered, or none when every box is empty (the server answers no nutrition alike). An
+ * amount this screen cannot read as a number is marked at its own box.
+ */
+function readNutrition(
+  typed: NutritionText,
+  fail: (path: string, message: string) => void,
+): RecipeNutrition | null {
+  if (!hasNutrition(typed)) {
+    return null;
+  }
+  const amounts: Partial<Record<Nutrient, number | null>> = {};
+  for (const nutrient of NUTRIENTS) {
+    const value = typed[nutrient];
+    amounts[nutrient] = null;
+    if (isBlank(value)) {
+      continue;
+    }
+    const read = Number(value);
+    if (!AMOUNT.test(value)) {
+      fail(`nutrition.${nutrient}`, NOT_AN_AMOUNT);
+    } else if (!keepsDigits(value, read)) {
+      fail(`nutrition.${nutrient}`, NOT_EXACT);
+    } else {
+      // A minus zero is sent as zero, as JSON writes it anyway.
+      amounts[nutrient] = read === 0 ? 0 : read;
+    }
+  }
+  return { servingSize: text(typed.servingSize), ...(amounts as Record<Nutrient, number | null>) };
+}
+
+/**
+ * Nutrition kept on this device, read back: every box a string, or nothing. A nutrient added later would make a kept draft
+ * unreadable as a whole, so adding one owes a reading that takes the missing box as empty.
+ */
+function restoreNutrition(value: unknown): NutritionText | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const names = ['servingSize', ...NUTRIENTS] as const;
+  if (!names.every((name) => typeof record[name] === 'string')) {
+    return null;
+  }
+  return Object.fromEntries(names.map((name) => [name, record[name]])) as NutritionText;
 }
 
 function same(a: unknown, b: unknown): boolean {

@@ -802,6 +802,54 @@ describe('the recipe autosave with ingredients and steps (PP4.14)', () => {
     });
   });
 
+  // PP4.13a: equipment, notes, and nutrition are kept or given up as the person edited them, like every other part.
+  it('keeps my notes and nutrition over a newer copy, and takes its equipment, which I did not edit', async () => {
+    const autosave = make();
+    autosave.startWith(recipeDetail());
+    world.answers.push(problem(409, 'recipe-changed'));
+    edit(autosave, {
+      notes: ['Keeps three days.'],
+      nutrition: { ...autosave.fields().nutrition, calories: '380' },
+    });
+    await pass(SAVE_DELAY_MS);
+    expect(autosave.stop()).toBe('changed');
+
+    world.gets.push(
+      ok(
+        recipeDetail({
+          version: 'v9',
+          equipment: ['Pie dish', 'Rolling pin'],
+          notes: ['Theirs.'],
+          nutrition: null,
+        }),
+      ),
+    );
+    await autosave.keepMine();
+    await pass(0);
+    const sent = world.sent.at(-1)!;
+    expect(sent.version).toBe('v9');
+    expect(sent.content.equipment).toEqual(['Pie dish', 'Rolling pin']);
+    expect(sent.content.notes).toEqual(['Keeps three days.']);
+    expect(sent.content.nutrition).toEqual({ ...recipeDetail().nutrition, calories: 380 });
+  });
+
+  it('gives up my equipment, notes, and nutrition for a newer copy’s', async () => {
+    const autosave = make();
+    autosave.startWith(recipeDetail());
+    world.answers.push(problem(409, 'recipe-changed'));
+    edit(autosave, {
+      equipment: 'Skillet',
+      notes: [],
+      nutrition: { ...autosave.fields().nutrition, servingSize: '2 slices' },
+    });
+    await pass(SAVE_DELAY_MS);
+    const newer = recipeDetail({ version: 'v9', equipment: ['Pie dish'], notes: ['Theirs.'] });
+    world.gets.push(ok(newer));
+    await autosave.useSaved();
+    expect(autosave.fields()).toEqual(fieldsFrom(newer));
+    expect(world.sent).toHaveLength(1);
+  });
+
   it('keeps my lines over a newer copy that removed one, saving that line again as new', async () => {
     const autosave = make();
     autosave.startWith(recipeDetail());

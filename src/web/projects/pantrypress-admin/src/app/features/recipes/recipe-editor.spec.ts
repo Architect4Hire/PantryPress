@@ -285,7 +285,16 @@ describe('the recipe editor (PP4.13)', () => {
       [...page.main().querySelectorAll('h2')]
         .filter((h) => h.closest('dialog') === null)
         .map((h) => h.textContent?.trim()),
-    ).toEqual(['Details', 'Times', 'Yield', 'Ingredients', 'Steps', 'Preview']);
+    ).toEqual([
+      'Details',
+      'Times',
+      'Yield',
+      'Ingredients',
+      'Steps',
+      'Equipment and notes',
+      'Nutrition',
+      'Preview',
+    ]);
     expect(page.input('Title').value).toBe('Apple pie');
     expect(page.input('Title').required).toBe(true);
     expect(page.input('Summary').value).toBe('A deep-dish pie.');
@@ -1147,6 +1156,235 @@ describe('the recipe editor’s ingredients and steps (PP4.14)', () => {
     steps.querySelector<HTMLElement>('dialog .actions button:last-child')!.click();
     await page.settle();
     expect(steps.querySelector('dialog')?.textContent).toContain('only a step number');
+    const results = await axe.run(page.root(), {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(
+      results.violations.map(
+        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      ),
+    ).toEqual([]);
+  }, 30_000);
+});
+
+describe('the recipe editor’s equipment, notes, and nutrition (PP4.13a)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  const named = (root: HTMLElement, name: string) =>
+    root.querySelector(`[aria-label="${name}"]`) as HTMLInputElement | null;
+  const notes = (root: HTMLElement) => root.querySelector('ppa-recipe-notes') as HTMLElement;
+  const nutrition = (root: HTMLElement) =>
+    root.querySelector(
+      'section[aria-labelledby="nutrition-heading"] details',
+    ) as HTMLDetailsElement;
+  const lastSave = (recipes: FakeRecipes) =>
+    recipes.updateCalls.made.at(-1)?.[3] as RecipeContent | undefined;
+  const spoken = () => TestBed.inject(PpToaster).announcements().at(-1)?.text;
+  const press = (target: Element, key: string, init: KeyboardEventInit = {}) =>
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+    );
+  const answering = (recipe: RecipeDetail) => (recipes: FakeRecipes) =>
+    recipes.getCalls.answer({ ok: true, status: 200, value: recipe });
+
+  it('shows the equipment a piece to a line, each note in its own box, and the nutrition entered', async () => {
+    const page = await open(EDITOR);
+    expect(page.input('Equipment').value).toBe('9-inch pie dish');
+    expect(named(notes(page.main()), 'Note 1')?.value).toBe('Keeps two days.');
+    // Nutrition already entered is shown open.
+    expect(nutrition(page.main()).open).toBe(true);
+    expect(page.input('Serving size').value).toBe('1 slice');
+    expect(page.input('Calories').value).toBe('410.5');
+    expect(page.input('Sodium (mg)').value).toBe('');
+    expect(page.status()).toBe('Saved');
+  });
+
+  it('keeps nutrition closed on a recipe with none, and saves what is entered, exactly', async () => {
+    const page = await open(
+      EDITOR,
+      answering(recipeDetail({ equipment: [], notes: [], nutrition: null })),
+    );
+    expect(nutrition(page.main()).open).toBe(false);
+    expect(notes(page.main()).textContent).toContain('No notes yet.');
+    await page.type(page.input('Calories'), '380');
+    await page.type(page.input('Fat (g)'), '12.5');
+    await page.type(page.input('Equipment'), 'Pie dish\n\nRolling pin');
+    await page.pause();
+    const sent = lastSave(page.recipes)!;
+    expect(sent.equipment).toEqual(['Pie dish', 'Rolling pin']);
+    expect(sent.nutrition).toMatchObject({ servingSize: null, calories: 380, fatGrams: 12.5 });
+    expect(page.status()).toBe('Saved');
+  });
+
+  it('adds a note with focus in its box, and saves it', async () => {
+    const page = await open(EDITOR);
+    page.button('Add a note').click();
+    await page.settle();
+    const second = named(notes(page.main()), 'Note 2')!;
+    expect(document.activeElement).toBe(second);
+    // An empty box is no note: nothing to save yet.
+    await page.pause();
+    expect(page.recipes.updateCalls.made).toHaveLength(0);
+    await page.type(second, 'Use tart apples.\nGranny Smith works.');
+    await page.pause();
+    expect(lastSave(page.recipes)?.notes).toEqual([
+      'Keeps two days.',
+      'Use tart apples.\nGranny Smith works.',
+    ]);
+  });
+
+  it('moves a note with Alt and an arrow, keeping focus on it and saying where it went', async () => {
+    const page = await open(EDITOR, answering(recipeDetail({ notes: ['First.', 'Second.'] })));
+    const second = named(notes(page.main()), 'Note 2')!;
+    second.focus();
+    press(second, 'ArrowUp', { altKey: true });
+    await page.settle();
+    expect(named(notes(page.main()), 'Note 1')?.value).toBe('Second.');
+    expect(document.activeElement).toBe(named(notes(page.main()), 'Note 1'));
+    expect(spoken()).toBe('Moved. Now note 1 of 2.');
+    press(named(notes(page.main()), 'Note 1')!, 'ArrowUp', { altKey: true });
+    await page.settle();
+    expect(spoken()).toBe('Already first.');
+    await page.pause();
+    expect(lastSave(page.recipes)?.notes).toEqual(['Second.', 'First.']);
+  });
+
+  it('moves by buttons too, which stop at the ends and keep focus where it can be', async () => {
+    const page = await open(EDITOR, answering(recipeDetail({ notes: ['First.', 'Second.'] })));
+    const button = (label: string) =>
+      notes(page.main()).querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+    expect(button('Move note 1 up').disabled).toBe(true);
+    expect(button('Move note 2 down').disabled).toBe(true);
+    button('Move note 1 down').click();
+    await page.settle();
+    expect(named(notes(page.main()), 'Note 2')?.value).toBe('First.');
+    // It reached the end its button points to, so focus went to the other way, as a line's does (PP4.14).
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Move note 2 up');
+  });
+
+  it('removes a note with words in it only with an undo, and puts it back where it was', async () => {
+    const page = await open(EDITOR);
+    (notes(page.main()).querySelector('button[aria-label="Remove note 1"]') as HTMLElement).click();
+    await page.settle();
+    expect(named(notes(page.main()), 'Note 1')).toBeNull();
+    expect(document.activeElement?.textContent?.trim()).toBe('Add a note');
+    const toast = TestBed.inject(PpToaster).toasts().at(-1)!;
+    expect(toast.message).toBe('Note 1 removed.');
+    toast.action!.run();
+    await page.settle();
+    expect(named(notes(page.main()), 'Note 1')?.value).toBe('Keeps two days.');
+    expect(document.activeElement).toBe(named(notes(page.main()), 'Note 1'));
+  });
+
+  // From design review: an Undo belongs to the recipe its note came from, and is taken down on leaving it.
+  it('takes down a note’s Undo on going to another recipe, and never puts the note there', async () => {
+    const page = await open(EDITOR, (r) => {
+      r.getCalls.answer(
+        { ok: true, status: 200, value: PIE },
+        {
+          ok: true,
+          status: 200,
+          value: recipeDetail({ id: 'r2', title: 'Plum tart', notes: ['Plum note.'] }),
+        },
+      );
+    });
+    (notes(page.main()).querySelector('button[aria-label="Remove note 1"]') as HTMLElement).click();
+    await page.settle();
+    const toasts = TestBed.inject(PpToaster);
+    const toast = toasts.toasts().at(-1)!;
+    expect(toast.message).toBe('Note 1 removed.');
+
+    await page.go('/dashboard/sites/apple-pie/recipes/r2');
+    expect(page.h1()).toBe('Plum tart');
+    expect(toasts.toasts().some((t) => t.id === toast.id)).toBe(false);
+    toast.action!.run();
+    await page.settle();
+    expect(named(notes(page.main()), 'Note 1')?.value).toBe('Plum note.');
+    expect(named(notes(page.main()), 'Note 2')).toBeNull();
+  });
+
+  it('keeps the Undo offered when there is no room for the note yet', async () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => `Note ${i + 1}.`);
+    const page = await open(EDITOR, answering(recipeDetail({ notes: twenty })));
+    expect(page.button('Add a note').hasAttribute('disabled')).toBe(true);
+    (notes(page.main()).querySelector('button[aria-label="Remove note 1"]') as HTMLElement).click();
+    await page.settle();
+    page.button('Add a note').click();
+    await page.settle();
+    await page.type(named(notes(page.main()), 'Note 20')!, 'A new one.');
+    const toasts = TestBed.inject(PpToaster);
+    toasts.toasts().at(-1)!.action!.run();
+    await page.settle();
+    const again = toasts.toasts().at(-1)!;
+    expect(again.message).toBe('A recipe can have up to 20 notes. Remove one, then press Undo.');
+    expect(again.action?.label).toBe('Undo');
+  });
+
+  it('marks an amount it cannot read at its box, and sends nothing', async () => {
+    const page = await open(EDITOR);
+    await page.type(page.input('Sugar (g)'), '12 g');
+    await page.pause();
+    expect(page.recipes.updateCalls.made).toHaveLength(0);
+    expect(page.input('Sugar (g)').getAttribute('aria-invalid')).toBe('true');
+    expect(page.field('Sugar (g)')?.textContent).toContain('Enter a number, like 12 or 4.5.');
+  });
+
+  it('shows the server’s errors on the note, the line, and the amount they are about, opening nutrition', async () => {
+    const page = await open(EDITOR, (r) => {
+      answering(recipeDetail({ nutrition: null, notes: ['First.', 'Second.'] }))(r);
+      r.updateCalls.answer(
+        refused(400, 'validation-failed', 'Check the recipe.', {
+          'content.notes[1]': ['Keep this to 2,000 characters.'],
+          'content.equipment[1]': ['Keep this to 200 characters.'],
+          'content.nutrition.calories': [
+            'Enter an amount from 0 to 9,999,999.99, with at most two decimal places.',
+          ],
+        }),
+      );
+    });
+    expect(nutrition(page.main()).open).toBe(false);
+    await page.type(page.input('Equipment'), 'Pie dish\nA very long rolling pin');
+    await page.pause();
+    const second = named(notes(page.main()), 'Note 2')!;
+    expect(second.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      page.root().querySelector(`#${second.getAttribute('aria-describedby')}`)?.textContent,
+    ).toContain('Keep this to 2,000 characters.');
+    expect(page.field('Equipment')?.textContent).toContain(
+      '“A very long rolling pin”: Keep this to 200 characters.',
+    );
+    expect(nutrition(page.main()).open).toBe(true);
+    expect(page.field('Calories')?.textContent).toContain('at most two decimal places');
+    expect(page.notices().join(' ')).not.toContain('Something else in this recipe needs fixing');
+  });
+
+  it('shows a recipe the caller may only read with nothing to add, move, or remove', async () => {
+    const page = await open(EDITOR, answering(recipeDetail({ canEdit: false })));
+    expect(named(notes(page.main()), 'Note 1')?.readOnly).toBe(true);
+    expect(notes(page.main()).querySelectorAll('button')).toHaveLength(0);
+    expect(page.input('Equipment').readOnly).toBe(true);
+    expect(page.input('Calories').readOnly).toBe(true);
+  });
+
+  it('passes axe with nutrition open, a note’s error, and an amount it cannot read', async () => {
+    const page = await open(EDITOR, (r) =>
+      r.updateCalls.answer(
+        refused(400, 'validation-failed', 'Check the recipe.', {
+          'content.notes[0]': ['Keep this to 2,000 characters.'],
+        }),
+      ),
+    );
+    await page.type(named(notes(page.main()), 'Note 1')!, 'Keeps two days, covered.');
+    await page.pause();
+    await page.type(page.input('Protein (g)'), 'lots');
     const results = await axe.run(page.root(), {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
       rules: { 'color-contrast': { enabled: false } },

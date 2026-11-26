@@ -88,6 +88,19 @@ false`), and hydration runs without event replay or incremental hydration (on by
   (RCP-003) is read by the paste route, reviewed with what was read shown in the blogger's own words, and only what is
   ticked is added, with Undo; nothing is saved until autosave sends it and the server reads every line again. A line the
   server could not read is flagged under its box (`PpFieldMessage`, warning) for as long as its words are the ones read.
+- Equipment, notes, and nutrition (PP4.13a, RCP-001, RCP-006). The editor holds every part of a recipe, so a save sends
+  the whole recipe as the person sees it; nothing is echoed back unseen. Equipment is one box, a piece on each line;
+  notes are a box each (`RecipeNotes`), since a note may run to several lines, with the same Move up, Move down, Remove,
+  Alt+Up and Alt+Down, and Undo as a list's rows. A note's Undo belongs to its recipe and is taken down on leaving it.
+  Notes have no server id, so a note's error (`notes[2]`) is placed on the box it names among those with words in, and
+  an equipment error on the box, quoting its line. Both are placed by the form as it is now, so for one autosave an
+  edit above a refused note can show its error one box off. Every text is sent as typed; an empty line or note box
+  (white space or format characters only, as `RecipeText` counts them) is none. Nutrition per serving sits behind a
+  disclosure, opened on a recipe that has it or by an error inside, and closed only by the person. The screen reads each
+  amount's form alone (a plain number), refuses one whose digits a JavaScript number cannot keep rather than send it
+  rounded, and leaves range and decimal places to the server, so nothing is rounded, derived, or totalled here. Every box
+  empty is no nutrition. Each of the three is one group for "Keep my changes", and a draft kept before PP4.13a reads back
+  with the recipe's own.
 - The recipe preview (PP4.15, `RecipePreviewCard`): the last card on the editor, the recipe as last saved as its card
   would read. It asks `RecipesClient.preview` once per saved version, after a short pause, and drops an answer to an older
   question; "Updating…" shows only while a save is pending or a question is waiting or asked, never for a version that

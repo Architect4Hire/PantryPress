@@ -5304,6 +5304,115 @@ BEHAVIOR: Plan, wait for approval, implement.
       parallel load, likely its time limit, since the showcase gained two specimens.
   - There was no .NET change, so `dotnet build` and `dotnet test` were not run.
 
+### PP4.13a Recipe editor: equipment, notes, and nutrition - done
+
+```text
+SCOPE: Add the equipment, notes, and nutrition-per-serving sections to the recipe editor, on its autosave.
+CONSTRAINT: RCP-001, RCP-006, PNFR-007; Template H; frontend.md "Autosave". Named by PP4.13; owed by the PP4.16 audit.
+RESTRICTION: No server change: the routes, limits, and refusals are PP4.11's. Nutrition is only what the blogger types:
+nothing estimated, derived, totalled, or rounded on screen (RCP-006). The screen reads a number's form only; ranges,
+decimal places, lengths, and counts are the server's to judge.
+UTILIZATION: add-admin-component; design-review and api-contract-checker.
+BEHAVIOR: Implement with component, form, autosave, and Playwright tests, axe in both modes; review and report.
+```
+
+*PP4.13a delivery note (done 2026-11-26):* written from the PP4.16 audit's high finding 3, on the owner's request to
+write the prompt and implement it in one go. There was no separate plan-and-approval stop, so the choices below are the
+defaults this prompt took, open for the owner to change.
+
+- **Choices taken** (owner to confirm):
+  - Equipment is one box, a piece on each line, as keywords are one box separated by commas.
+  - Notes are a box each, because a note may run to several lines, with the same Move up, Move down, Remove, Alt+Up and
+    Alt+Down, and Undo as an ingredient line (PP4.14).
+  - Nutrition per serving sits behind a disclosure ("Enter it per serving") under its own heading. It opens on a recipe
+    that has nutrition or when an error lands inside, and only the person closes it, as "More details" (PP4.13) works.
+    The copy: "Readers see only what you enter here, for one serving. PantryPress never works out nutrition for you."
+  - Order: Ingredients, Steps, Equipment and notes, Nutrition, then the preview.
+- **What shipped.** There are no server changes; the routes, limits, and refusals are PP4.11's.
+  - **`recipe-form.ts`:**
+    - `RecipeFields` gains `equipment` (text), `notes` (one string per box), and `nutrition` (`NutritionText`: the
+      serving size and 11 amounts, each as typed).
+    - `RecipeFieldGroup` gains `equipment`, `notes`, and `nutrition`, each kept or given up whole for "Keep my changes".
+    - `readFields` sends every part as the form holds it: a save from this screen no longer echoes the server's
+      equipment, notes, and nutrition unseen.
+      - Text is sent as typed. An empty line or note box (white space or format characters only, as `RecipeText`
+        counts them) is none.
+      - An amount is read for its form only: a plain number, with a minus sign let through so the server states its
+        range. Otherwise it is "Enter a number, like 12 or 4.5."
+      - An amount whose digits a JavaScript number cannot keep (past about 16 significant digits) is refused rather than
+        sent rounded.
+      - Every box empty is no nutrition, as the server answers.
+    - `restoreFields` reads a draft kept before PP4.13a with the recipe's own three parts.
+    - `placeErrors(errors, fields)` places each error where it belongs:
+      - `notes[i]` on the box it names among those with words in;
+      - `equipment[i]` on the box, quoting the line;
+      - `nutrition.<name>` on its own box.
+      - None reaches the "Something else needs fixing" notice.
+  - **`RecipeNotes`** (`recipe-notes.ts`), new:
+    - Add a note, up to `NOTE_LIMITS` (20 notes of 2,000 characters), with focus in the new box.
+    - Moves and removals follow PP4.14's focus and announcement rules. The shortcuts are named on screen once there are
+      two notes.
+    - An Undo belongs to its recipe (the editor's autosave, `scope`). It is taken down on leaving the recipe or the
+      page, and at the limit it stays offered rather than lose the note.
+  - **The editor:** the form's `equipment`, `notes` (`setNotes`), and `nutrition` group. The 11 amount boxes are labelled
+    with their units ("Fat (g)") inside one fieldset, "Amounts per serving, in numbers only".
+  - **Docs:** the frontend spec's "Equipment, notes, and nutrition" item, and the recipes spec says nutrition with nothing
+    entered is answered as `null`.
+- **Reviews.** No blockers.
+  - `design-review`. One major: a note's Undo outlived its recipe, so going Back to another recipe and pressing it would
+    have put the note there. Fixed and tested. Minors fixed:
+    - the notes' hint and list error are tied to the group;
+    - the amounts' hint is carried by their fieldset's legend;
+    - a typed amount is never rounded (as contract minor 1);
+    - an equipment error quotes its line, since a number would not match a wrapped line at 320 px.
+    - Nits fixed: focus after a button move at an end matches PP4.14, the Alt check skips Ctrl, Cmd, and composing, the
+      shortcuts are shown, Undo at the limit, "(optional)" on Notes, the whole-nutrition error as a field message, and
+      "how to store it".
+  - `api-contract-checker`. No majors. Fixed:
+    - minor 1: digits kept exactly;
+    - minor 2: format characters are blank, as on the server;
+    - nits 4 to 6: negatives reach the server, a stale comment, a comment on restoring nutrition;
+    - both doc items.
+    - Minor 3 is recorded below.
+- **Tests.**
+  - `recipe-form.spec.ts`:
+    - equipment lines exact, empty lines dropped;
+    - notes exact, with line breaks, and empty boxes dropped;
+    - nutrition exact, none when empty, serving size alone;
+    - range and decimal places left to the server; unreadable amounts; digits a number cannot keep; minus signs;
+    - format characters; the same amount two ways; groups; old drafts and bad shapes;
+    - error placement past empty boxes, and a quoted long line.
+  - `recipe-autosave.spec.ts` (the audit's low finding): "Keep my changes" keeps edited notes and nutrition and takes
+    the newer equipment; "Use the newer copy" takes all three.
+  - `recipe-editor.spec.ts`, PP4.13a block:
+    - shown as saved; nutrition closed when empty, and saved exactly;
+    - add with focus; Alt and button moves, with focus at the ends; remove with Undo;
+    - Undo taken down on going to another recipe, and kept at the limit;
+    - an unreadable amount sends nothing; server errors on the note, the line, and the amount, opening nutrition;
+    - read-only; axe.
+  - `e2e/recipe-editor.e2e.ts`:
+    - the whole flow by keyboard, through a reload;
+    - an unreadable amount, then saved;
+    - axe with contrast in both modes, in Chromium, Firefox, and WebKit.
+  - Mutations confirmed caught: an amount rounded before sending, and nutrition not opened by its error (5 tests failed).
+- **Not done, as reviewed.**
+  - Contract minor 3: a note's or line's error is placed by the form as it is now, not as sent. Until the next answer,
+    about one autosave later, filling an empty box above a refused note can show its error one box off. Notes have no
+    server id to key on; the frontend spec says so.
+  - The same Undo gap exists in PP4.14's `RecipePartsCard` (`recipe-parts-card.ts:494`): its Undo is not taken down on
+    leaving a recipe. It is a defect for its own repair (Template I), not changed here.
+  - No test runs at 320 px; the nutrition grid falls to one column by its own rule.
+- **Verification.**
+  - `npm run lint`: clean. Prettier: the changed files are clean once line endings are ignored. With
+    `core.autocrlf=true`, every file checked out on this machine has CRLF endings, so `format:check` lists untouched
+    files too.
+  - `npm test` (admin): 547 passed (519 before).
+  - `npm run build`, including `check:admin-build` (7 documents, no inline script): succeeded.
+  - `npx playwright test`: the full suite, 252 of 252, in Chromium, Firefox, and WebKit.
+    - One earlier full run of the editor's file had one failure in Chromium, "makes a recipe by keyboard". The same test
+      then passed 15 of 15 alone, and the file passed 60 of 60 twice.
+  - There was no .NET change.
+
 ### PP4.14 Recipe editor: ingredients and steps - done
 
 ```text
@@ -5411,7 +5520,7 @@ BEHAVIOR: Plan, wait for approval, implement.
     and reload flow and axe with contrast in both modes over flags, errors, groups, and the open review.
   - There was no .NET change, so `dotnet build` and `dotnet test` were not run.
 
-### PP4.15 Recipe editor: preview of scaling, units, and JSON-LD readiness
+### PP4.15 Recipe editor: preview of scaling, units, and JSON-LD readiness - done
 
 ```text
 SCOPE: Show scaled and converted previews and the JSON-LD missing-fields list in the editor.
@@ -5517,6 +5626,7 @@ BEHAVIOR: Plan, wait for approval, implement.
       reloaded pages under the runs, and reported compile errors in the showcase. A reload explains each failure (a
       navigation interrupted by one back to the same page, a preview reset to 1×, a destroyed page context).
     - The full suite owes one clean run once that work settles. This prompt is not marked done until it has one.
+    - **It had one on 2026-11-26** (with PP4.13a): 252 of 252 in Chromium, Firefox, and WebKit, so the heading is marked.
   - `aspire run` was not restarted: the user's own run is up, and nothing here changes a resource or the schema.
 
 ### PP4.16 Recipe audit
@@ -5527,6 +5637,92 @@ CONSTRAINT: Template L.
 UTILIZATION: site-isolation-auditor, test-gap-analyzer.
 BEHAVIOR: Return findings and checkpoint evidence.
 ```
+
+*PP4.16 delivery note (2026-11-26):* the audit (Template L; `site-isolation-auditor` and `test-gap-analyzer`) found one
+blocker, two high, four medium, and eight low findings. Server-side recipe logic and site isolation hold; the blocker is a
+red suite. Nothing was fixed by the audit itself; the owner then asked for PP4.13a, which closes the editor half of high
+finding 3 (below). The heading stays unmarked, as PP3.10's did, until the blocker is resolved. Every finding carries a
+file and line, a test, or a run.
+
+- **Blocker.**
+  - **`dotnet test` fails: `RecipeJsonLdCorpusTests.Every_approved_file_has_its_case`** (`RecipeJsonLdCorpusTests.cs:70`).
+    PP4.10 was built twice, in 8571003 and in 2514260, and merge 79f84d1 kept 8571003's generator and tests but not
+    2514260's removal. `Corpus/json-ld/` holds 29 files no test reads: 13 extra `*.approved.txt`, 13 `*.case.json` beside
+    them, 2 `*.approved.jsonld`, and `README.md`. PP4.15's note names the cause only in part.
+- **High.**
+  - **The unread corpus contradicts the generator.** `complete.approved.txt:7` expects `"@id": "…#recipe"`, which the
+    generator does not write (PP7.10 decides it); it uses another layout (`required:`/`recommended:`/`---`) and other
+    issue names (`image`, not `image-missing`). `README.md` describes it, not the live corpus. `nutrition-without-yield`
+    collides: its `.approved.txt` is live and its `.case.json` an orphan. `Contracts/RecipeJsonLdGap.cs` is 2514260's
+    unused copy of `RecipeJsonLdIssue`. The owner chooses: keep the 18 live cases and port any orphan case worth keeping
+    by hand, or wire the second corpus to a test. Never by bulk deletion or re-approval.
+  - **Parts of RCP-001, and with them RCP-006, had no owner.** Step images are not modelled (`RecipeStepInput(Guid? Id,
+    string? Text)`, `IRecipesFacade.cs:196`), and no PP6 prompt names them. Equipment, notes, and nutrition had no editor:
+    "PP4.13a" was a name in two delivery notes with no prompt. **PP4.13a now exists and shipped (above).** Step images
+    still have no owner.
+- **Medium.**
+  - **The checkpoint's "sees valid JSON-LD" is not met.** The preview answers `Variants`, `Steps`, and `Issues`, never the
+    JSON-LD (`IRecipePreviewFacade.cs:60`); the blogger sees the missing-fields list. Validity against Rich Results is
+    PP7.10's (RND-005); the tests prove only that the output parses, is ASCII, and is safe in a script element.
+  - **RCP-007 is proven at the facade alone, partly around it.** `CreateRevisionAsync` has no production caller (PP5.14
+    is the first). `Editing_after_publishing_leaves_the_published_revision_exactly_as_it_was` changes entities directly
+    (`RecipeRevisionsFacadeTests.cs:93`), not through `IRecipesFacade.UpdateAsync`.
+  - **The editor ignores a slug change when the recipe id is the same, untested** (`site-isolation-auditor`). It reopens
+    only on a new `recipeId` (`recipe-editor.ts:262`), and the site switcher keeps the path. It is safe today only because
+    `site-area.ts` drops the outlet while the new site loads; if that ever went, site A's recipe would autosave to A under
+    B's address (the server still checks membership, so nothing crosses accounts).
+  - **Two headings unmarked.** PP4.9's SQL tests did not run when it shipped (Docker was down); they pass now, and the
+    heading is the owner's to mark. PP4.15 owed one clean full Playwright run; it had one with PP4.13a (252 of 252) and is
+    marked.
+- **Low.**
+  - Browser drafts are filed by account, slug, and recipe, not site id (`recipe-drafts.ts:133`); safe while slugs are
+    never reissued.
+  - `RecipePreviewFacade` trusts the site the policy entered and does not re-check it as `RecipesFacade.RoleAsync` does.
+  - Untested two-site cases: another site's step-group id in a save; one `Idempotency-Key` on A's then B's recipe route;
+    an actual lock wait (only the lock table is read).
+  - Wording round-trips over HTTP with two lines, and a lone surrogate over HTTP only in `title`; the wording corpus runs
+    at the facade.
+  - The "k then 1/k" property (`RecipeScalerPropertyTests.cs:170`) multiplies the result by 1/k itself rather than
+    scaling by 1/k, and skips rounded lines.
+  - After a conflict, "Keep my changes" and "Use the newer copy" were not pinned for equipment, notes, and nutrition
+    (closed by PP4.13a's autosave tests).
+  - No test says directly that allergens and diets are never inferred from ingredient words.
+- **Traceability.**
+  - **RCP-001:** Partial. Model, API, and two-site tests for all twelve tables; the editor now covers every part but step
+    images.
+  - **RCP-002:** Pass. Wording corpus through database, facade, and snapshot; client parts ignored over HTTP
+    (`RecipesApiTwoSiteTests.Parts_a_client_parsed_are_ignored…`); re-parse on save; 502-line parser corpus.
+  - **RCP-003:** Pass. Paste facade, corpus, and two-site tests; the review flow at `recipe-editor.e2e.ts:599` with axe.
+  - **RCP-004:** Pass. `scaling.txt` (221 lines), scaler properties, `FriendlyRoundingTests`; over HTTP, "2 cups flour" at
+    2× is "4 cups flour" (`RecipePreviewTwoSiteTests:172`).
+  - **RCP-005:** Pass. `conversion.txt` (109 lines, 34 steps), density only when listed, temperature tests and properties.
+  - **RCP-006:** Partial. Nothing derived (`NutritionFactsTests`, `Nothing_appears_that_was_not_entered`); nutrition can
+    now be entered (PP4.13a); the reader's disclaimer is PP7.7's.
+  - **RCP-007:** Partial. Append-only guard, trigger, and `Restrict` key tested; no route makes a revision until PP5.14.
+  - **RCP-008:** Partial. 18 golden cases, cultures, stored-revision bytes; the red suite, the conflicting corpus, and no
+    Rich Results check.
+  - **RCP-009:** Not in PP4. PP5.10's recipe card owns it, and PP5 owes the archive decision (the PP4.11 hand-off).
+- **Checkpoint (PP4.16), partly shown.** Creating: the real API in `RecipesApiTwoSiteTests`, the screen at
+  `recipe-editor.e2e.ts:438` with the API stood in for. Pasting: the paste routes, and `e2e:599`. Scaling and converting
+  deterministically: the corpora, CsCheck properties, and the preview over HTTP
+  (`The_preview_names_the_latest_save_and_shows_its_words`). Seeing valid JSON-LD: not met (medium, above). No one run
+  takes the real stack from create through paste and save to preview.
+- **Not verified.** A walkthrough under `aspire run` (the owner's run was up). `dotnet format`. Rich Results. Whether migration SQL
+  matches the model. That the site policy runs before an idempotent replay. Search query plans under
+  `Latin1_General_100_CI_AI`. Which orphan JSON-LD cases cover ground the live ones do not.
+- **Verification.** `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  `dotnet test`: 4,003 of 4,004 passed, SQL-container and two-site tests included; the one failure is the blocker.
+  `npm run lint`: clean. `npm test`: ui 189, admin 519, site 1, all passed (before PP4.13a; admin 547 after).
+  `npx playwright test` (with PP4.13a): 252 of 252.
+- **What follows from it.**
+  - **Done:** PP4.13a (high finding 3, the editor half). PP4.15 marked, after its clean run.
+  - **The owner's to decide:**
+    - the JSON-LD corpus (blocker and high finding 2);
+    - an owner for step images;
+    - whether PP4 closes with the JSON-LD clause and RCP-007's route left to PP7.10 and PP5.14, as recorded hand-offs.
+  - **Repairs owed (Template I):**
+    - the editor's slug-change reopen (medium);
+    - PP4.14's parts-card Undo, found by PP4.13a's design review (same class as the note Undo fixed there).
 
 ## PP5 — Posts, editor, and publishing
 

@@ -19,6 +19,7 @@ import {
   PpChipOption,
   PpEmptyState,
   PpField,
+  PpFieldMessage,
   PpFieldset,
   PpNotice,
   PpPageHeader,
@@ -41,10 +42,11 @@ import { SessionClient } from '../../core/session/session-client';
 import { signInFor } from '../../core/session/session-guards';
 import { DashboardSites } from '../dashboard/dashboard-sites';
 import { RecipeAutosave } from './recipe-autosave';
-import { placeErrors, RecipeFields } from './recipe-form';
+import { hasNutrition, NUTRIENTS, Nutrient, placeErrors, RecipeFields } from './recipe-form';
 import { readMinutes, totalMinutes, writeDuration } from './recipe-minutes';
 import { GroupFields, PartKind } from './recipe-parts';
 import { RecipePartsCard } from './recipe-parts-card';
+import { RecipeNotes, setNotes } from './recipe-notes';
 import { RecipePreviewCard } from './recipe-preview-card';
 import { GroupForm, setGroups } from './recipe-parts-form';
 
@@ -61,7 +63,31 @@ export const LIMITS = {
   yieldUnit: 40,
   additionalTimeLabel: 30,
   videoUrl: 2048,
+  servingSize: 60,
 } as const;
+
+/** The nutrition boxes, in label order, each named with its unit (PP4.13a, RCP-006). */
+export const NUTRIENT_LABELS: Readonly<Record<Nutrient, string>> = {
+  calories: 'Calories',
+  fatGrams: 'Fat (g)',
+  saturatedFatGrams: 'Saturated fat (g)',
+  transFatGrams: 'Trans fat (g)',
+  unsaturatedFatGrams: 'Unsaturated fat (g)',
+  cholesterolMilligrams: 'Cholesterol (mg)',
+  sodiumMilligrams: 'Sodium (mg)',
+  carbohydrateGrams: 'Carbohydrates (g)',
+  fiberGrams: 'Fiber (g)',
+  sugarGrams: 'Sugar (g)',
+  proteinGrams: 'Protein (g)',
+};
+
+const nutrition = () =>
+  new FormGroup({
+    servingSize: new FormControl('', { nonNullable: true }),
+    ...(Object.fromEntries(
+      NUTRIENTS.map((n) => [n, new FormControl('', { nonNullable: true })]),
+    ) as Record<Nutrient, FormControl<string>>),
+  });
 
 type Loading =
   | { readonly kind: 'loading' }
@@ -82,8 +108,9 @@ const time = () =>
 
 /**
  * The recipe editor (PP4.13, RCP-001): one page for one recipe, under `/dashboard/sites/{siteSlug}/recipes/{id}`, or
- * `…/recipes/new` for one not made yet. It draws the details, times, and yield (PP4.13), and the ingredients and steps
- * (PP4.14, `RecipePartsCard`), and the preview of what readers will see (PP4.15, `RecipePreviewCard`).
+ * `…/recipes/new` for one not made yet. It draws the details, times, and yield (PP4.13), the ingredients and steps
+ * (PP4.14, `RecipePartsCard`), the equipment, notes, and nutrition (PP4.13a, `RecipeNotes`), and the preview of what
+ * readers will see (PP4.15, `RecipePreviewCard`).
  *
  * - There is no Save button: every pause is saved (`RecipeAutosave`, PNFR-007), and the header says where saving stands.
  * - A new recipe is made once it has a title, and its address then becomes its own without moving focus.
@@ -99,6 +126,7 @@ const time = () =>
     PpChipGroup,
     PpEmptyState,
     PpField,
+    PpFieldMessage,
     PpFieldset,
     PpNotice,
     PpPageHeader,
@@ -107,6 +135,7 @@ const time = () =>
     PpTextarea,
     PpTextField,
     ReactiveFormsModule,
+    RecipeNotes,
     RecipePartsCard,
     RecipePreviewCard,
     RouterLink,
@@ -124,6 +153,7 @@ export class RecipeEditor {
   private readonly toaster = inject(PpToaster);
 
   protected readonly limits = LIMITS;
+  protected readonly nutrients = NUTRIENTS.map((name) => ({ name, label: NUTRIENT_LABELS[name] }));
 
   /** The three times a recipe can have, in the order the recipe card shows them. */
   protected readonly times = [
@@ -151,6 +181,11 @@ export class RecipeEditor {
    * person, so it can never shut on someone typing in it.
    */
   protected readonly moreOpen = signal(false);
+  /**
+   * Whether the nutrition boxes are open: on loading a recipe that has nutrition, by the person, or by an error inside;
+   * closed by nothing but the person, as "More details" is.
+   */
+  protected readonly nutritionOpen = signal(false);
 
   protected readonly form = new FormGroup({
     title: new FormControl('', { nonNullable: true }),
@@ -170,6 +205,9 @@ export class RecipeEditor {
     yieldUnit: new FormControl('', { nonNullable: true }),
     ingredientGroups: new FormArray<GroupForm>([]),
     stepGroups: new FormArray<GroupForm>([]),
+    equipment: new FormControl('', { nonNullable: true }),
+    notes: new FormArray<FormControl<string>>([]),
+    nutrition: nutrition(),
   });
 
   /** The form as typed, kept as a signal so the page can read it. */
@@ -194,7 +232,9 @@ export class RecipeEditor {
   });
   protected readonly busy = computed(() => this.autosave()?.busy() ?? false);
   protected readonly hasEdits = computed(() => this.autosave()?.hasEdits() ?? false);
-  protected readonly placed = computed(() => placeErrors(this.autosave()?.errors() ?? {}));
+  protected readonly placed = computed(() =>
+    placeErrors(this.autosave()?.errors() ?? {}, this.fields()),
+  );
 
   /**
    * The ingredients and steps as the autosave holds them: the form's words with the ids the server gave, which arrive
@@ -292,6 +332,11 @@ export class RecipeEditor {
       if (slots['allergens'] || slots['keywords'] || slots['videoUrl']) {
         untracked(() => this.moreOpen.set(true));
       }
+      if (
+        Object.keys(slots).some((slot) => slot === 'nutrition' || slot.startsWith('nutrition.'))
+      ) {
+        untracked(() => this.nutritionOpen.set(true));
+      }
     });
 
     void this.loadVocabulary();
@@ -333,6 +378,11 @@ export class RecipeEditor {
   /** The disclosure was opened or closed by the person. */
   protected toggled(event: Event): void {
     this.moreOpen.set((event.target as HTMLDetailsElement).open);
+  }
+
+  /** The nutrition disclosure was opened or closed by the person. */
+  protected nutritionToggled(event: Event): void {
+    this.nutritionOpen.set((event.target as HTMLDetailsElement).open);
   }
 
   protected startOver(): void {
@@ -420,6 +470,7 @@ export class RecipeEditor {
 
   private async open(id: string): Promise<void> {
     untracked(this.autosave)?.leave();
+    this.nutritionOpen.set(false);
     const site = this.site();
     if (site === null) {
       return;
@@ -501,6 +552,7 @@ export class RecipeEditor {
     // The lists first, so the form has a box for every part before the words go in.
     setGroups(this.form.controls.ingredientGroups, fields.ingredientGroups);
     setGroups(this.form.controls.stepGroups, fields.stepGroups);
+    setNotes(this.form.controls.notes, fields.notes);
     this.form.setValue(
       {
         ...fields,
@@ -509,10 +561,16 @@ export class RecipeEditor {
         additional: { ...fields.additional },
         ingredientGroups: this.form.controls.ingredientGroups.getRawValue(),
         stepGroups: this.form.controls.stepGroups.getRawValue(),
+        notes: [...fields.notes],
+        nutrition: { ...fields.nutrition },
       },
       { emitEvent: false },
     );
     this.fields.set(fields);
+    // Nutrition already entered is shown; the boxes are never closed here, only opened.
+    if (hasNutrition(fields.nutrition)) {
+      this.nutritionOpen.set(true);
+    }
     this.lock(this.locked());
   }
 

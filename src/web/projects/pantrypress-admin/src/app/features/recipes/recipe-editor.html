@@ -354,6 +354,87 @@
       </pp-card>
 
       <pp-card>
+        <section class="section" aria-labelledby="extras-heading">
+          <h2 class="section-heading" id="extras-heading">Equipment and notes</h2>
+
+          <pp-field
+            label="Equipment"
+            hint="Put each piece on its own line, like 9-inch pie dish."
+            optional
+            [error]="error('equipment')"
+          >
+            <textarea
+              pp-textarea
+              formControlName="equipment"
+              [readonly]="locked()"
+              rows="4"
+            ></textarea>
+          </pp-field>
+
+          <ppa-recipe-notes
+            [array]="form.controls.notes"
+            [notes]="fields().notes"
+            [locked]="locked()"
+            [slots]="placed().slots"
+            [scope]="autosave()"
+          />
+        </section>
+      </pp-card>
+
+      <pp-card>
+        <section class="section" aria-labelledby="nutrition-heading">
+          <h2 class="section-heading" id="nutrition-heading">Nutrition</h2>
+          <p class="section-hint">
+            Readers see only what you enter here, for one serving. PantryPress never works out
+            nutrition for you.
+          </p>
+
+          <details class="more" [open]="nutritionOpen()" (toggle)="nutritionToggled($event)">
+            <summary class="more-summary">Enter it per serving</summary>
+            <div class="more-body" formGroupName="nutrition">
+              @if (error('nutrition'); as message) {
+                <pp-field-message messageId="nutrition-error" [message]="message" />
+              }
+              <pp-field
+                label="Serving size"
+                hint="Like 1 slice or 1 cup."
+                optional
+                [error]="error('nutrition.servingSize')"
+              >
+                <input
+                  pp-text-field
+                  formControlName="servingSize"
+                  [readonly]="locked()"
+                  autocomplete="off"
+                  [attr.maxlength]="limits.servingSize"
+                />
+              </pp-field>
+              <pp-fieldset legend="Amounts per serving, in numbers only">
+                <p class="nutrients-hint">Like 12 or 4.5. Leave out any you don't know.</p>
+                <div class="nutrients">
+                  @for (nutrient of nutrients; track nutrient.name) {
+                    <pp-field
+                      [label]="nutrient.label"
+                      optional
+                      [error]="error('nutrition.' + nutrient.name)"
+                    >
+                      <input
+                        pp-text-field
+                        [formControlName]="nutrient.name"
+                        [readonly]="locked()"
+                        inputmode="decimal"
+                        autocomplete="off"
+                      />
+                    </pp-field>
+                  }
+                </div>
+              </pp-fieldset>
+            </div>
+          </details>
+        </section>
+      </pp-card>
+
+      <pp-card>
         <ppa-recipe-preview
           [slug]="site()?.slug ?? ''"
           [recipe]="base()"

@@ -100,6 +100,26 @@
   min-inline-size: 0;
 }
 
+.nutrients-hint {
+  margin: 0;
+  color: var(--muted);
+}
+
+.nutrients-hint,
+.nutrients {
+  flex: 1 1 100%;
+}
+
+.nutrients {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.nutrients pp-field {
+  min-inline-size: 0;
+}
+
 .total {
   margin: 0;
   color: var(--ink);

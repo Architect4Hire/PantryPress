@@ -344,7 +344,7 @@ an invariant itself changes.
   notes, and steps only. Text that is only white space or format characters is refused, tabs and line breaks
   included, since the tables trim spaces only. Every word is stored exactly as sent.
 - Nutrition: 0 to 9,999,999.99, at most two decimal places (a third would be rounded by the column). Answers write each
-  amount in its shortest form (`410.5`).
+  amount in its shortest form (`410.5`), and nutrition with nothing entered is answered as `null`.
 - Video (`RecipeVideoHosts`, versioned, code-only like the conversion lists): `https://` on YouTube or Vimeo hosts exactly,
   printable ASCII, no user info, no port.
 - Rate limits per account: `RecipeReadsPerAccountPerMinute` (120), `RecipeSavesPerAccountPerMinute` (120: saves,

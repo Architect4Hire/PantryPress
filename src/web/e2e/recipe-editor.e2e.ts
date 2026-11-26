@@ -847,3 +847,86 @@ for (const mode of ['light', 'dark'] as const) {
     expect(await violations(page)).toEqual([]);
   });
 }
+
+// PP4.13a: equipment, notes, and nutrition, typed and saved like the rest of the recipe, by keyboard alone.
+test('saves equipment, a note, and nutrition per serving, by keyboard, and keeps them through a reload', async ({
+  page,
+}) => {
+  const api = await standIn(page);
+  await page.goto(`${LIBRARY}/${PIE_ID}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Apple pie' })).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Equipment' }).fill('9-inch pie dish\nRolling pin');
+
+  const notes = page.getByRole('group', { name: 'Notes' });
+  await expect(notes.getByText('No notes yet.')).toBeVisible();
+  await notes.getByRole('button', { name: 'Add a note' }).press('Enter');
+  const first = notes.getByRole('textbox', { name: 'Note 1' });
+  await expect(first).toBeFocused();
+  await page.keyboard.type('Keeps two days.');
+  await notes.getByRole('button', { name: 'Add a note' }).press('Enter');
+  await expect(notes.getByRole('textbox', { name: 'Note 2' })).toBeFocused();
+  await page.keyboard.type('Use tart apples.');
+  // Alt+Up moves the note it is in, and focus goes with it.
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(notes.getByRole('textbox', { name: 'Note 1' })).toHaveValue('Use tart apples.');
+  await expect(notes.getByRole('textbox', { name: 'Note 1' })).toBeFocused();
+
+  // Nutrition is closed on a recipe that has none; opening it is one press.
+  const summary = page.getByText('Enter it per serving');
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Serving size' }).fill('1 slice');
+  await page.getByRole('textbox', { name: 'Calories' }).fill('410.5');
+  await page.getByRole('textbox', { name: 'Sodium (mg)' }).fill('230');
+  await expect(status(page)).toHaveText('Saved');
+
+  const saved = api.recipes.get(PIE_ID)!;
+  expect(saved['equipment']).toEqual(['9-inch pie dish', 'Rolling pin']);
+  expect(saved['notes']).toEqual(['Use tart apples.', 'Keeps two days.']);
+  expect(saved['nutrition']).toMatchObject({
+    servingSize: '1 slice',
+    calories: 410.5,
+    sodiumMilligrams: 230,
+    fatGrams: null,
+  });
+
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Calories' })).toHaveValue('410.5');
+  await expect(
+    page.getByRole('group', { name: 'Notes' }).getByRole('textbox', { name: 'Note 2' }),
+  ).toHaveValue('Keeps two days.');
+});
+
+test('marks an amount it cannot read, and saves nothing until it can', async ({ page }) => {
+  const api = await standIn(page);
+  await page.goto(`${LIBRARY}/${PIE_ID}`);
+  await page.getByText('Enter it per serving').click();
+  const sugar = page.getByRole('textbox', { name: 'Sugar (g)' });
+  await sugar.fill('about 4');
+  await expect(sugar).toHaveAccessibleDescription(/Enter a number, like 12 or 4\.5\./);
+  await expect(sugar).toHaveAttribute('aria-invalid', 'true');
+  expect(api.saves).toHaveLength(0);
+  await sugar.fill('4');
+  await expect(status(page)).toHaveText('Saved');
+  expect(api.recipes.get(PIE_ID)?.['nutrition']).toMatchObject({ sugarGrams: 4 });
+});
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`equipment, notes, and nutrition have no accessibility violations in ${mode} mode`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    const api = await standIn(page);
+    api.changeElsewhere(PIE_ID, {
+      equipment: ['9-inch pie dish'],
+      notes: ['Keeps two days.', 'Use tart apples.'],
+      nutrition: { servingSize: '1 slice', calories: 410.5 },
+    });
+    await page.goto(`${LIBRARY}/${PIE_ID}`);
+    await expect(page.getByRole('textbox', { name: 'Calories' })).toHaveValue('410.5');
+    await page.getByRole('textbox', { name: 'Protein (g)' }).fill('lots');
+    await expect(page.getByText('Enter a number, like 12 or 4.5.')).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+  });
+}

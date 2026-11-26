@@ -2,13 +2,17 @@ import {
   changedGroups,
   differsFrom,
   EMPTY_FIELDS,
+  EMPTY_NUTRITION,
   fieldErrorsFrom,
   fieldsFrom,
   NOT_A_NUMBER,
   NOT_A_TIME,
+  NOT_AN_AMOUNT,
+  NOT_EXACT,
   placeErrors,
   readFields,
   readKeywords,
+  readLines,
   restoreFields,
   withGroups,
 } from './recipe-form';
@@ -51,6 +55,10 @@ describe('the recipe form (PP4.13)', () => {
           items: [{ key: 'st1', id: 'st1', text: 'Make the crust.' }],
         },
       ],
+      // PP4.13a: equipment a piece to a line, each note its own box, and nutrition in its shortest form.
+      equipment: '9-inch pie dish',
+      notes: ['Keeps two days.'],
+      nutrition: { ...EMPTY_NUTRITION, servingSize: '1 slice', calories: '410.5' },
     });
   });
 
@@ -68,7 +76,7 @@ describe('the recipe form (PP4.13)', () => {
     expect(read.content.stepGroups).toEqual([
       { id: 's1', heading: null, steps: [{ id: 'st1', text: 'Make the crust.' }] },
     ]);
-    expect(read.content.nutrition).toBe(base.nutrition);
+    expect(read.content.nutrition).toEqual(base.nutrition);
     expect(read.content.equipment).toEqual(['9-inch pie dish']);
     expect(read.content.notes).toEqual(['Keeps two days.']);
     // No parsed part of a line is ever sent (recipes.md, PP4.6).
@@ -251,8 +259,10 @@ describe('the recipe form (PP4.13)', () => {
         ingredients: 'A recipe holds up to 20 groups.',
         'steps.item.st1': 'Write the step.',
         steps: 'Write the step.',
+        // With no form to find the box in, a note's error is the notes' (PP4.13a).
+        notes: 'Keep this to 2,000 characters.',
       },
-      elsewhere: ['Keep this to 2,000 characters.'],
+      elsewhere: [],
     });
   });
 
@@ -264,6 +274,7 @@ describe('the recipe form (PP4.13)', () => {
       'content.prepMinutes': ['Enter a time from 0 to 43,200 minutes.'],
       'content.keywords[3]': ['Keep this to 60 characters.'],
       'content.equipment[0]': ['Keep this to 200 characters.'],
+      'content.badges': ['Choose up to three badges.'],
     });
     expect(placeErrors(errors)).toEqual({
       slots: {
@@ -272,8 +283,220 @@ describe('the recipe form (PP4.13)', () => {
         yieldLow: 'Enter an amount above zero.',
         prep: 'Enter a time from 0 to 43,200 minutes.',
         keywords: 'Keep this to 60 characters.',
+        equipment: 'Keep this to 200 characters.',
       },
-      elsewhere: ['Keep this to 200 characters.'],
+      // A part this screen has no box for.
+      elsewhere: ['Choose up to three badges.'],
+    });
+  });
+});
+
+describe('the recipe form’s equipment, notes, and nutrition (PP4.13a)', () => {
+  const base = recipeDetail();
+  const nutrition = (change: Partial<typeof EMPTY_NUTRITION>) => ({
+    ...fieldsFrom(base),
+    nutrition: { ...EMPTY_NUTRITION, ...change },
+  });
+
+  it('reads equipment a piece to a line, exactly as typed, and an empty line as none', () => {
+    expect(readLines('9-inch pie dish\n\n  \r\nRolling pin \rPastry blender')).toEqual([
+      '9-inch pie dish',
+      'Rolling pin ',
+      'Pastry blender',
+    ]);
+    const read = readFields({ ...fieldsFrom(base), equipment: 'Pie dish\n\nBench scraper' }, base);
+    expect(read.ok && read.content.equipment).toEqual(['Pie dish', 'Bench scraper']);
+    expect(readFields({ ...fieldsFrom(base), equipment: '' }, base)).toMatchObject({
+      ok: true,
+      content: { equipment: [] },
+    });
+  });
+
+  it('sends each note exactly as typed, line breaks and all, and an empty box as none', () => {
+    const read = readFields(
+      {
+        ...fieldsFrom(base),
+        notes: ['', 'Keeps two days.\nFreezes well. ', '   ', 'Use tart apples.'],
+      },
+      base,
+    );
+    expect(read.ok && read.content.notes).toEqual([
+      'Keeps two days.\nFreezes well. ',
+      'Use tart apples.',
+    ]);
+  });
+
+  it('sends nutrition exactly as entered, and none when every box is empty (RCP-006)', () => {
+    const read = readFields(
+      nutrition({
+        servingSize: '1 slice',
+        calories: '380',
+        fatGrams: ' 12.5 ',
+        sodiumMilligrams: '0',
+      }),
+      base,
+    );
+    expect(read.ok && read.content.nutrition).toEqual({
+      ...base.nutrition,
+      servingSize: '1 slice',
+      calories: 380,
+      fatGrams: 12.5,
+      sodiumMilligrams: 0,
+    });
+    expect(readFields(nutrition({}), base)).toMatchObject({
+      ok: true,
+      content: { nutrition: null },
+    });
+    // Serving size alone is kept as typed; the card decides what to show (PP4.9).
+    const alone = readFields(nutrition({ servingSize: '1 cup' }), base);
+    expect(alone.ok && alone.content.nutrition).toEqual({
+      servingSize: '1 cup',
+      calories: null,
+      fatGrams: null,
+      saturatedFatGrams: null,
+      transFatGrams: null,
+      unsaturatedFatGrams: null,
+      cholesterolMilligrams: null,
+      sodiumMilligrams: null,
+      carbohydrateGrams: null,
+      fiberGrams: null,
+      sugarGrams: null,
+      proteinGrams: null,
+    });
+  });
+
+  it('leaves range and decimal places to the server, never rounding here', () => {
+    const read = readFields(nutrition({ calories: '1.005', proteinGrams: '99999999' }), base);
+    expect(read.ok && read.content.nutrition?.calories).toBe(1.005);
+    expect(read.ok && read.content.nutrition?.proteinGrams).toBe(99999999);
+    expect(readFields(nutrition({ fiberGrams: '.5' }), base)).toMatchObject({
+      ok: true,
+      content: { nutrition: { fiberGrams: 0.5 } },
+    });
+  });
+
+  it('marks an amount it cannot read as a number at its own box, and sends nothing', () => {
+    for (const typed of ['1,200', '12 g', '1e3', 'about 4', '½', '1\u200b2']) {
+      expect(readFields(nutrition({ sugarGrams: typed }), base)).toEqual({
+        ok: false,
+        errors: { 'nutrition.sugarGrams': [NOT_AN_AMOUNT] },
+      });
+    }
+  });
+
+  it('refuses an amount whose digits a number cannot keep, rather than send it rounded', () => {
+    for (const typed of ['0.1000000000000000001', '12345678901234567890', '9'.repeat(400)]) {
+      expect(readFields(nutrition({ calories: typed }), base)).toEqual({
+        ok: false,
+        errors: { 'nutrition.calories': [NOT_EXACT] },
+      });
+    }
+    // Leading and trailing zeros are the same digits.
+    const same = readFields(nutrition({ calories: '0012.50', fatGrams: '3.' }), base);
+    expect(same.ok && [same.content.nutrition?.calories, same.content.nutrition?.fatGrams]).toEqual(
+      [12.5, 3],
+    );
+  });
+
+  it('lets a minus sign through, so the server says its range in its own words', () => {
+    const read = readFields(nutrition({ calories: '-5', fatGrams: '-0' }), base);
+    expect(read.ok && [read.content.nutrition?.calories, read.content.nutrition?.fatGrams]).toEqual(
+      [-5, 0],
+    );
+    expect(read.ok && Object.is(read.content.nutrition?.fatGrams, -0)).toBe(false);
+  });
+
+  it('counts invisible format characters as nothing, as the server does', () => {
+    const read = readFields(
+      { ...fieldsFrom(base), notes: ['\u200b', 'Kept.'], equipment: '\u200b\nPie dish' },
+      base,
+    );
+    expect(read.ok && read.content.notes).toEqual(['Kept.']);
+    expect(read.ok && read.content.equipment).toEqual(['Pie dish']);
+  });
+
+  it('quotes a long line in its error, cut short', () => {
+    const long = 'A rolling pin, the long French kind without handles, tapered at both ends';
+    const errors = fieldErrorsFrom({ 'content.equipment[0]': ['Keep this to 200 characters.'] });
+    expect(placeErrors(errors, { ...fieldsFrom(base), equipment: long }).slots['equipment']).toBe(
+      '“A rolling pin, the long French kind with…”: Keep this to 200 characters.',
+    );
+  });
+
+  it('sees no change in the same amount written two ways', () => {
+    expect(differsFrom(nutrition({ servingSize: '1 slice', calories: '410.50' }), base)).toBe(
+      false,
+    );
+    expect(differsFrom(nutrition({ servingSize: '1 slice', calories: '410' }), base)).toBe(true);
+    expect(differsFrom({ ...fieldsFrom(base), equipment: '9-inch pie dish\n' }, base)).toBe(false);
+    expect(differsFrom({ ...fieldsFrom(base), notes: ['Keeps two days.', ''] }, base)).toBe(false);
+  });
+
+  it('tracks each as a group of its own, kept or given up whole', () => {
+    const mine = {
+      ...fieldsFrom(base),
+      equipment: 'Pie dish',
+      notes: ['Mine.'],
+      nutrition: { ...fieldsFrom(base).nutrition, calories: '380' },
+    };
+    expect(changedGroups(fieldsFrom(base), mine)).toEqual(['equipment', 'notes', 'nutrition']);
+    const theirs = { ...fieldsFrom(base), equipment: 'Skillet', notes: ['Theirs.'] };
+    const merged = withGroups(theirs, mine, ['nutrition']);
+    expect([merged.equipment, merged.notes, merged.nutrition.calories]).toEqual([
+      'Skillet',
+      ['Theirs.'],
+      '380',
+    ]);
+  });
+
+  it('reads a form kept before PP4.13a with the recipe’s own equipment, notes, and nutrition', () => {
+    const kept = JSON.parse(JSON.stringify(fieldsFrom(base))) as Record<string, unknown>;
+    delete kept['equipment'];
+    delete kept['notes'];
+    delete kept['nutrition'];
+    kept['title'] = 'Typed before';
+    expect(restoreFields(kept, base)).toEqual({ ...fieldsFrom(base), title: 'Typed before' });
+    const fresh = restoreFields(kept, null);
+    expect([fresh?.equipment, fresh?.notes, fresh?.nutrition]).toEqual(['', [], EMPTY_NUTRITION]);
+  });
+
+  it('reads a kept form back only when its equipment, notes, and nutrition are the right shape', () => {
+    const kept = JSON.parse(JSON.stringify(fieldsFrom(base))) as Record<string, unknown>;
+    expect(restoreFields(kept, base)).toEqual(fieldsFrom(base));
+    expect(restoreFields({ ...kept, equipment: ['Pie dish'] }, base)).toBeNull();
+    expect(restoreFields({ ...kept, notes: 'A note' }, base)).toBeNull();
+    expect(restoreFields({ ...kept, notes: [1] }, base)).toBeNull();
+    expect(restoreFields({ ...kept, nutrition: { calories: '380' } }, base)).toBeNull();
+    expect(
+      restoreFields({ ...kept, nutrition: { ...EMPTY_NUTRITION, calories: 380 } }, base),
+    ).toBeNull();
+  });
+
+  it('places a note’s or a line’s error on the box or line it is about, past the empty ones', () => {
+    const fields = {
+      ...fieldsFrom(base),
+      notes: ['First.', '', 'Second.'],
+      equipment: 'Pie dish\n\nRolling pin',
+    };
+    const errors = fieldErrorsFrom({
+      'content.notes[1]': ['Keep this to 2,000 characters.'],
+      'content.equipment[1]': ['Keep this to 200 characters.'],
+      'content.notes': ['A recipe can have up to 20 notes.'],
+      'content.nutrition.calories': [
+        'Enter an amount from 0 to 9,999,999.99, with at most two decimal places.',
+      ],
+      'content.nutrition.servingSize': ['Keep this to 60 characters.'],
+    });
+    expect(placeErrors(errors, fields)).toEqual({
+      slots: {
+        'notes.2': 'Keep this to 2,000 characters.',
+        equipment: '“Rolling pin”: Keep this to 200 characters.',
+        notes: 'A recipe can have up to 20 notes.',
+        'nutrition.calories':
+          'Enter an amount from 0 to 9,999,999.99, with at most two decimal places.',
+        'nutrition.servingSize': 'Keep this to 60 characters.',
+      },
+      elsewhere: [],
     });
   });
 });
