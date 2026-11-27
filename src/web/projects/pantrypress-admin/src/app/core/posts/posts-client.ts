@@ -2,7 +2,12 @@ import { inject, Injectable } from '@angular/core';
 import { ApiClient } from '../api/api-client';
 import { apiPath } from '../api/api-path';
 import { ApiResult, isRecord, UNEXPECTED_CODE, UNEXPECTED_TITLE } from '../api/api-problem';
-import { BLOCK_DOCUMENT_VERSION, type BlockDocument } from './block-document';
+import {
+  BLOCK_DOCUMENT_VERSION,
+  BLOCK_TYPES,
+  type BlockDocument,
+  type TopLevelBlock,
+} from './block-document';
 
 /** Where a post stands with its readers (`PostStatus`), as the API spells it. Wire names, never renamed. */
 export type PostStatus = 'draft' | 'scheduled' | 'published' | 'unpublished';
@@ -50,6 +55,7 @@ export interface PostContent {
 
 /** What the last save kept in the post's history (`PostRevisionSaved`). */
 export interface PostRevisionSaved {
+  readonly id: string;
   readonly number: number;
   readonly at: string;
   readonly outcome: PostRevisionOutcome;
@@ -138,6 +144,96 @@ export const POST_CHANGED_CODE = 'post-changed';
 export const POST_DELETED_CODE = 'post-deleted';
 /** Another post of the blog is at that address (409). */
 export const POST_SLUG_TAKEN_CODE = 'post-slug-taken';
+/** That post has no version with that id - unknown, or another post's (404). */
+export const POST_REVISION_NOT_FOUND_CODE = 'post-revision-not-found';
+
+/** Whether a kept version was a save point or what readers were shown (`PostRevisionKind`). Wire names. */
+export type PostRevisionKind = 'draft' | 'published';
+
+const REVISION_KINDS: readonly string[] = ['draft', 'published'] satisfies PostRevisionKind[];
+
+/** One version in a post's history (`PostRevisionSummary`). */
+export interface PostRevisionSummary {
+  readonly id: string;
+  readonly number: number;
+  readonly kind: PostRevisionKind;
+  readonly at: string;
+}
+
+/** A page of a post's history, newest first; `nextCursor` is null on the last. */
+export interface PostRevisionPage {
+  readonly items: readonly PostRevisionSummary[];
+  readonly nextCursor: string | null;
+}
+
+/** The fields a comparison reports, in its fixed order (`PostField`). Wire names, never renamed. */
+export type PostComparedField =
+  'title' | 'slug' | 'excerpt' | 'seo-title' | 'meta-description' | 'canonical-url';
+
+const COMPARED_FIELDS: readonly string[] = [
+  'title',
+  'slug',
+  'excerpt',
+  'seo-title',
+  'meta-description',
+  'canonical-url',
+] satisfies PostComparedField[];
+
+/** One field on both sides of a comparison, exactly as written (`PostFieldComparison`). */
+export interface PostFieldComparison {
+  readonly field: PostComparedField;
+  readonly from: string | null;
+  readonly to: string | null;
+  readonly changed: boolean;
+}
+
+/** What became of one block (`PostBlockChangeKind`). Wire names. */
+export type PostBlockChangeKind = 'unchanged' | 'added' | 'removed';
+
+const BLOCK_CHANGE_KINDS: readonly string[] = [
+  'unchanged',
+  'added',
+  'removed',
+] satisfies PostBlockChangeKind[];
+
+/**
+ * One block of the body in a comparison (`PostBlockChange`): the stored node itself, in the canonical form the server
+ * keeps, and where it was and is. A block edited in place is a `removed` then an `added`.
+ */
+export interface PostBlockChange {
+  readonly kind: PostBlockChangeKind;
+  readonly block: TopLevelBlock;
+  readonly fromIndex: number | null;
+  readonly toIndex: number | null;
+}
+
+/** One side of a comparison: a kept version, or the post as it stands (`revision` and `number` null). */
+export interface PostRevisionSide {
+  readonly revision: string | null;
+  readonly number: number | null;
+  readonly at: string;
+}
+
+/** What changed between two versions of a post (`PostRevisionComparison`). */
+export interface PostRevisionComparison {
+  readonly from: PostRevisionSide;
+  readonly to: PostRevisionSide;
+  readonly fields: readonly PostFieldComparison[];
+  readonly blocks: readonly PostBlockChange[];
+}
+
+/**
+ * What putting a version back did (`PostRevisionRestored`): the post as it now stands - carry on from its `version` -
+ * and `kept`, the version holding the words it replaced, which puts them back.
+ */
+export interface PostRevisionRestored {
+  readonly current: PostDetail;
+  readonly changed: boolean;
+  readonly revision: string;
+  readonly number: number;
+  readonly at: string;
+  readonly kept: string | null;
+}
 
 /**
  * A site's posts and the words they are filed under (PP5.5, PP5.6) on ApiService's admin surface, through the gateway.
@@ -209,6 +305,58 @@ export class PostsClient {
   async restore(slug: string, id: string, idempotencyKey: string): Promise<ApiResult<void>> {
     return empty(
       await this.api.post<unknown>(apiPath`sites/${slug}/posts/${id}/restore`, { idempotencyKey }),
+    );
+  }
+
+  /** A page of the post's kept versions, newest first (PP5.12). */
+  async history(slug: string, id: string, cursor?: string): Promise<ApiResult<PostRevisionPage>> {
+    const query: Record<string, string> = {};
+    if (cursor) {
+      query['cursor'] = cursor;
+    }
+    return read(
+      await this.api.get<unknown>(apiPath`sites/${slug}/posts/${id}/revisions`, { query }),
+      readPostRevisionPage,
+    );
+  }
+
+  /** What changed between two versions; a null side is the post as it stands now. */
+  async compare(
+    slug: string,
+    id: string,
+    from: string | null,
+    to: string | null,
+  ): Promise<ApiResult<PostRevisionComparison>> {
+    const query: Record<string, string> = {};
+    if (from !== null) {
+      query['from'] = from;
+    }
+    if (to !== null) {
+      query['to'] = to;
+    }
+    return read(
+      await this.api.get<unknown>(apiPath`sites/${slug}/posts/${id}/revisions/compare`, { query }),
+      readPostRevisionComparison,
+    );
+  }
+
+  /**
+   * Puts a version's words back into the post, if it is still `version`, and answers with the post as it now stands.
+   * Not safe to repeat without its key: send the same key with a retry.
+   */
+  async restoreRevision(
+    slug: string,
+    id: string,
+    revision: string,
+    version: string,
+    idempotencyKey: string,
+  ): Promise<ApiResult<PostRevisionRestored>> {
+    return read(
+      await this.api.post<unknown>(
+        apiPath`sites/${slug}/posts/${id}/revisions/${revision}/restore`,
+        { body: { version }, idempotencyKey },
+      ),
+      readPostRevisionRestored,
     );
   }
 
@@ -332,12 +480,14 @@ const readBody: Reader<BlockDocument> = (body) =>
 
 const readRevision: Reader<PostRevisionSaved> = (body) =>
   isRecord(body) &&
+  isString(body['id']) &&
   typeof body['number'] === 'number' &&
   Number.isInteger(body['number']) &&
   isTimestamp(body['at']) &&
   typeof body['outcome'] === 'string' &&
   OUTCOMES.includes(body['outcome'])
     ? {
+        id: body['id'],
         number: body['number'],
         at: body['at'],
         outcome: body['outcome'] as PostRevisionOutcome,
@@ -469,4 +619,126 @@ export const readPostTermPage: Reader<PostTermPage> = (body) => {
   const items = listOf(body['items'], readPostTerm);
   const nextCursor = optional(body['nextCursor'], isString);
   return items === null || nextCursor === undefined ? null : { items, nextCursor };
+};
+
+const isWholeNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value);
+
+/** Block types a top-level block can be: everything but the document, a run of text, and a list item. */
+const TOP_LEVEL_TYPES: readonly string[] = BLOCK_TYPES.filter(
+  (type) => type !== 'doc' && type !== 'text' && type !== 'listItem',
+);
+
+/**
+ * A compared block: one top-level node as the server stores it. Only its type is read here; the preview reads the rest
+ * defensively, since the tree is the server's canonical form of what it accepted (PP5.2).
+ */
+const readTopLevelBlock: Reader<TopLevelBlock> = (body) =>
+  isRecord(body) && typeof body['type'] === 'string' && TOP_LEVEL_TYPES.includes(body['type'])
+    ? (body as unknown as TopLevelBlock)
+    : null;
+
+const readRevisionSummary: Reader<PostRevisionSummary> = (body) =>
+  isRecord(body) &&
+  isString(body['id']) &&
+  isWholeNumber(body['number']) &&
+  typeof body['kind'] === 'string' &&
+  REVISION_KINDS.includes(body['kind']) &&
+  isTimestamp(body['at'])
+    ? {
+        id: body['id'],
+        number: body['number'],
+        kind: body['kind'] as PostRevisionKind,
+        at: body['at'],
+      }
+    : null;
+
+export const readPostRevisionPage: Reader<PostRevisionPage> = (body) => {
+  if (!isRecord(body)) {
+    return null;
+  }
+  const items = listOf(body['items'], readRevisionSummary);
+  const nextCursor = optional(body['nextCursor'], isString);
+  return items === null || nextCursor === undefined ? null : { items, nextCursor };
+};
+
+const readSide: Reader<PostRevisionSide> = (body) => {
+  if (!isRecord(body) || !isTimestamp(body['at'])) {
+    return null;
+  }
+  const revision = optional(body['revision'], isString);
+  const number = optional(body['number'], isWholeNumber);
+  // A side is a kept version (both set) or the post as it stands (both null), never half of each.
+  return revision === undefined || number === undefined || (revision === null) !== (number === null)
+    ? null
+    : { revision, number, at: body['at'] };
+};
+
+const readFieldComparison: Reader<PostFieldComparison> = (body) => {
+  if (
+    !isRecord(body) ||
+    typeof body['field'] !== 'string' ||
+    !COMPARED_FIELDS.includes(body['field']) ||
+    typeof body['changed'] !== 'boolean'
+  ) {
+    return null;
+  }
+  const from = optional(body['from'], isString);
+  const to = optional(body['to'], isString);
+  return from === undefined || to === undefined
+    ? null
+    : { field: body['field'] as PostComparedField, from, to, changed: body['changed'] };
+};
+
+const readBlockChange: Reader<PostBlockChange> = (body) => {
+  if (
+    !isRecord(body) ||
+    typeof body['kind'] !== 'string' ||
+    !BLOCK_CHANGE_KINDS.includes(body['kind'])
+  ) {
+    return null;
+  }
+  const block = readTopLevelBlock(body['block']);
+  const fromIndex = optional(body['fromIndex'], isWholeNumber);
+  const toIndex = optional(body['toIndex'], isWholeNumber);
+  return block === null || fromIndex === undefined || toIndex === undefined
+    ? null
+    : { kind: body['kind'] as PostBlockChangeKind, block, fromIndex, toIndex };
+};
+
+export const readPostRevisionComparison: Reader<PostRevisionComparison> = (body) => {
+  if (!isRecord(body)) {
+    return null;
+  }
+  const from = readSide(body['from']);
+  const to = readSide(body['to']);
+  const fields = listOf(body['fields'], readFieldComparison);
+  const blocks = listOf(body['blocks'], readBlockChange);
+  return from === null || to === null || fields === null || blocks === null
+    ? null
+    : { from, to, fields, blocks };
+};
+
+export const readPostRevisionRestored: Reader<PostRevisionRestored> = (body) => {
+  if (
+    !isRecord(body) ||
+    typeof body['changed'] !== 'boolean' ||
+    !isString(body['revision']) ||
+    !isWholeNumber(body['number']) ||
+    !isTimestamp(body['at'])
+  ) {
+    return null;
+  }
+  const current = readPostDetail(body['current']);
+  const kept = optional(body['kept'], isString);
+  return current === null || kept === undefined
+    ? null
+    : {
+        current,
+        changed: body['changed'],
+        revision: body['revision'],
+        number: body['number'],
+        at: body['at'],
+        kept,
+      };
 };

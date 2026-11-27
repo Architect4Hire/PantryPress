@@ -1,0 +1,74 @@
+:host {
+  display: block;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.paragraph,
+.heading,
+.item,
+.callout-label {
+  margin: 0;
+}
+
+.paragraph + .paragraph {
+  margin-block-start: var(--space-2);
+}
+
+.heading {
+  font-family: var(--f-display);
+  font-weight: var(--display-weight);
+  font-size: var(--text-3);
+  line-height: var(--leading-1);
+}
+
+.heading[data-level='3'] {
+  font-size: var(--text-2);
+}
+
+.list {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.quote {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  border-inline-start: 3px solid var(--line);
+}
+
+.callout {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+
+.callout-label {
+  font-size: var(--text-0);
+  font-weight: 700;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+
+.item,
+.quiet {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.bold {
+  font-weight: 700;
+}
+
+.italic {
+  font-style: italic;
+}
+
+/* A link is drawn as words with its underline, never as something to follow. */
+.link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

@@ -2,12 +2,15 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { PpToaster } from '@pantrypress/ui';
 import axe from 'axe-core';
 import type { ApiResult } from '../../core/api/api-problem';
 import { DocumentLoad } from '../../core/navigation/document-load';
 import {
   type PostContent,
   type PostDetail,
+  type PostRevisionComparison,
+  type PostRevisionRestored,
   PostsClient,
   type PostSummaryPage,
   type PostTerm,
@@ -73,6 +76,57 @@ class FakePosts {
   categories: PostTerm[] = [term('c1', 'category', 'Dessert'), term('c2', 'category', 'Fall')];
   tags: PostTerm[] = [];
   restored = 0;
+  readonly versionRestores: { revision: string; version: string; key: string }[] = [];
+  restoreAnswers: ApiResult<PostRevisionRestored>[] = [];
+  history = () =>
+    Promise.resolve({
+      ok: true as const,
+      status: 200,
+      value: {
+        items: [
+          { id: 'r4', number: 4, kind: 'draft' as const, at: '2026-11-26T12:30:00Z' },
+          { id: 'r3', number: 3, kind: 'draft' as const, at: '2026-11-26T12:00:00Z' },
+        ],
+        nextCursor: null,
+      },
+    });
+  compare = (): Promise<ApiResult<PostRevisionComparison>> =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      value: {
+        from: { revision: 'r3', number: 3, at: '2026-11-26T12:00:00Z' },
+        to: { revision: null, number: null, at: '2026-11-26T12:30:00Z' },
+        fields: [{ field: 'title', from: 'Apple tart', to: 'Apple pie', changed: true }],
+        blocks: [],
+      },
+    });
+  restoreRevision = (
+    _slug: string,
+    _id: string,
+    revision: string,
+    version: string,
+    key: string,
+  ): Promise<ApiResult<PostRevisionRestored>> => {
+    this.versionRestores.push({ revision, version, key });
+    return Promise.resolve(
+      this.restoreAnswers.shift() ?? {
+        ok: true,
+        status: 200,
+        value: {
+          current: postDetail({
+            version: `${version}r`,
+            title: revision === 'r3' ? 'Apple tart' : 'Apple pie',
+          }),
+          changed: true,
+          revision: `after-${revision}`,
+          number: 6,
+          at: '2026-11-26T12:40:00Z',
+          kept: revision === 'r3' ? 'r5' : 'r7',
+        },
+      },
+    );
+  };
 
   list = () => Promise.resolve(this.listAnswer);
   get = () => Promise.resolve(this.getAnswer);
@@ -485,6 +539,193 @@ describe('the post editor (PP5.11)', () => {
         (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('history in the post editor (PP5.12, POST-003)', () => {
+  const dialogNamed = (page: Awaited<ReturnType<typeof open>>, heading: string) =>
+    [...page.root().querySelectorAll<HTMLElement>('pp-dialog, pp-drawer')].find((modal) =>
+      modal.textContent?.includes(heading),
+    ) as HTMLElement;
+
+  it('offers History once the post has been saved, never for a new one', async () => {
+    const made = await open('/dashboard/sites/apple-pie/posts/new');
+    expect(() => made.button('History')).toThrow();
+    TestBed.resetTestingModule();
+
+    const saved = await open(EDITOR_URL);
+    expect(saved.button('History')).toBeDefined();
+  });
+
+  it('puts a chosen version back after asking, and the boxes carry on from it, with an undo', async () => {
+    const page = await open(EDITOR_URL);
+    page.button('History').click();
+    await page.settle();
+    const drawer = page.root().querySelector('pp-drawer') as HTMLElement;
+    expect(drawer.textContent).toContain('Version 4');
+
+    (drawer.querySelector('[data-version="r3"]') as HTMLElement).click();
+    await page.settle();
+    expect(drawer.textContent).toContain('Apple tart');
+    page.button('Use this version', drawer).click();
+    await page.settle();
+
+    const question = dialogNamed(page, 'Use this version?');
+    expect(question.textContent).toContain('Your post goes back to the words of version 3');
+    expect(question.textContent).toContain('What it says now is kept as a version');
+    expect(page.posts.versionRestores).toEqual([]);
+
+    page.button('Use this version', question).click();
+    await page.settle();
+
+    expect(page.posts.versionRestores).toEqual([
+      { revision: 'r3', version: 'AAAAAAAAB9A=', key: expect.stringMatching(/^post-restore-/) },
+    ]);
+    expect(page.input('Title').value).toBe('Apple tart');
+    expect(page.root().querySelector('pp-drawer dialog')?.hasAttribute('open')).toBe(false);
+    const toaster = TestBed.inject(PpToaster);
+    const toast = toaster.toasts().at(-1)!;
+    expect(toast.message).toBe('Version 3 is back.');
+
+    // The next edit is saved at the version the restore answered with.
+    await page.type(page.input('Excerpt'), 'Tart now.');
+    await page.pause();
+    expect(page.posts.saves.at(-1)).toEqual(
+      expect.objectContaining({ kind: 'update', version: 'AAAAAAAAB9A=r' }),
+    );
+
+    // Undo puts back the version the restore kept.
+    toast.action!.run();
+    await page.settle();
+    expect(page.posts.versionRestores.at(-1)?.revision).toBe('r5');
+    expect(toaster.toasts().at(-1)?.message).toBe('Your post is back as it was.');
+  });
+
+  it('says why nothing was put back, and tries again with the same key', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.restoreAnswers.push({
+        ok: false,
+        problem: { status: 0, code: 'unreachable', title: 'No connection.' },
+      });
+    });
+    page.button('History').click();
+    await page.settle();
+    const drawer = page.root().querySelector('pp-drawer') as HTMLElement;
+    (drawer.querySelector('[data-version="r3"]') as HTMLElement).click();
+    await page.settle();
+    page.button('Use this version', drawer).click();
+    await page.settle();
+    const question = dialogNamed(page, 'Use this version?');
+
+    page.button('Use this version', question).click();
+    await page.settle();
+    expect(question.textContent).toContain("We couldn't reach PantryPress");
+
+    page.button('Try again', question).click();
+    await page.settle();
+
+    const [first, second] = page.posts.versionRestores;
+    expect(second.key).toBe(first.key);
+    expect(page.input('Title').value).toBe('Apple tart');
+  });
+
+  it('keeps a post in the trash as it is, and says why', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ deletedAt: '2026-11-26T13:00:00Z' }),
+      };
+    });
+    page.button('History').click();
+    await page.settle();
+    const drawer = page.root().querySelector('pp-drawer') as HTMLElement;
+    (drawer.querySelector('[data-version="r3"]') as HTMLElement).click();
+    await page.settle();
+
+    expect(drawer.textContent).toContain('Put the post back from the trash first');
+    expect((page.button('Use this version', drawer) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('history in the post editor, when things go wrong (PP5.12)', () => {
+  const question = (page: Awaited<ReturnType<typeof open>>) =>
+    [...page.root().querySelectorAll<HTMLElement>('pp-dialog')].find((modal) =>
+      modal.textContent?.includes('Use this version?'),
+    ) as HTMLElement;
+
+  async function openVersion(page: Awaited<ReturnType<typeof open>>) {
+    page.button('History').click();
+    await page.settle();
+    const drawer = page.root().querySelector('pp-drawer') as HTMLElement;
+    (drawer.querySelector('[data-version="r3"]') as HTMLElement).click();
+    await page.settle();
+    return drawer;
+  }
+
+  it('says plainly when a version names a recipe the blog no longer has, and offers Close', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.restoreAnswers.push({
+        ok: false,
+        problem: {
+          status: 400,
+          code: 'validation-failed',
+          title: 'Some of the details need another look.',
+          errors: {
+            'body.doc.content[1].attrs.recipeId': [
+              "This recipe card points at a recipe that isn't on this blog.",
+            ],
+          },
+        },
+      });
+    });
+    const drawer = await openVersion(page);
+    page.button('Use this version', drawer).click();
+    await page.settle();
+
+    page.button('Use this version', question(page)).click();
+    await page.settle();
+
+    expect(question(page).textContent).toContain("a recipe that isn't on this blog any more");
+    page.button('Close', question(page)).click();
+    await page.settle();
+    expect(page.posts.versionRestores).toHaveLength(1);
+    expect(page.input('Title').value).toBe('Apple pie');
+  });
+
+  it('takes the Undo away once the post is written on again', async () => {
+    const page = await open(EDITOR_URL);
+    const drawer = await openVersion(page);
+    page.button('Use this version', drawer).click();
+    await page.settle();
+    page.button('Use this version', question(page)).click();
+    await page.settle();
+    const toaster = TestBed.inject(PpToaster);
+    expect(toaster.toasts().some((toast) => toast.action?.label === 'Undo')).toBe(true);
+
+    await page.type(page.input('Excerpt'), 'Written after.');
+
+    expect(toaster.toasts().some((toast) => toast.action?.label === 'Undo')).toBe(false);
+  });
+
+  it('says what to fix before a version can be used while an edit cannot be saved', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.answers.push({
+        ok: false,
+        problem: {
+          status: 400,
+          code: 'validation-failed',
+          title: 'No.',
+          errors: { 'content.excerpt': ['Keep it shorter.'] },
+        },
+      });
+    });
+    await page.type(page.input('Excerpt'), 'Far too long.');
+    await page.pause();
+    const drawer = await openVersion(page);
+
+    expect(drawer.textContent).toContain("Fix what's marked on the page first");
+    expect((page.button('Use this version', drawer) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

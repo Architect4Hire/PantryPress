@@ -114,3 +114,18 @@
     padding-block: calc((var(--target-h) - 1.5rem) / 2);
   }
 }
+
+/* History's footer: why a version can or cannot be used, and the action. */
+.use {
+  display: grid;
+  gap: var(--space-3);
+  inline-size: 100%;
+}
+
+.use:empty {
+  display: none;
+}
+
+.use > button {
+  justify-self: start;
+}

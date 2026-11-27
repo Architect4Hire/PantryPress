@@ -6617,13 +6617,129 @@ BEHAVIOR: Plan, wait for approval, implement.
   - PP14 owes the `ReadOnly` and `Offline` site states on these writes.
 
 
-### PP5.12 Revision history UI
+### PP5.12 Revision history UI - done
 
 ```text
 SCOPE: Add revision history with compare and restore.
 CONSTRAINT: POST-003; Template H.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*PP5.12 delivery note (2026-11-27):* the plan was approved as written, with its defaults (each version compared with the
+post as it is now, no inline word diff, a removed block met at once by an added one shown as one change, and a restore
+that moves no address, byline, or filing). Delivered as planned, plus the review fixes below.
+
+- **Shipped (server).** The history routes over PP5.4's facade, in `Modules/Posts/`.
+  - `PostRevisionsController` on `/api/v1/sites/{siteSlug}/posts/{postId:guid}/revisions`: `GET` (a page, newest first),
+    `GET …/compare?from&to` (a missing side is the post as it stands), and `POST …/{revisionId:guid}/restore` with
+    `{ "version" }`, `[Idempotent]`. Every route `SiteAuthor`.
+  - `IPostRevisionsFacade`'s list, compare, and restore take the account and the site slug and decide SITE-010 in the
+    facade through `PostCaller`, the role lookup `PostsFacade` now shares. An Author's answer for anyone else's post is
+    `post-not-found`, as for an id that never existed.
+  - **A restore is a save:** never into the trash (`post-deleted`); its recipe cards re-checked as the site's own at the
+    card's place, through `PostRecipeCards`, the check `PostsFacade` now shares; the version asked for is found before the
+    caller's version is checked; and it answers `current` (the post as it now stands, whose version the next save sends)
+    and `kept`, the revision holding the words it replaced.
+  - **What a restore keeps is one rule**, `PostRevisionRules.KeepsFirst`, followed by the first attempt and by the retry
+    of an attempt whose commit landed. The retry names the latest *draft* below the restored revision
+    (`FindLatestAsync(…, below:)`), so a published revision numbered between them (PP5.14) is never what Undo puts back.
+  - The history list reads only the byline to decide reach (`PostRepository.FindBylineAsync`), never the body.
+  - **Wire ids are plain GUID strings** on every revision record - `PostRevisionSaved.id` (also on the post create and save
+    answers), `PostRevisionSummary.id`, `PostRevisionSide.revision`, and the restore's `revision` and `kept` - closing
+    PP5.7's recorded hand-off. Breaking under the pre-release rule: the OpenAPI document, contract tests, and decision log
+    change together.
+  - A new per-account allowance, `posts-compare` (30 a minute); the list spends `posts-read` and a restore `posts-save`.
+    The site-lookup ceiling (1,100) still clears the new sum (about 1,010).
+  - No migration, outbox, audit, or entitlement: history is content, and nothing a reader sees changes.
+- **Shipped (admin).** `features/posts/history/`: `ppa-post-history` (the list, a page at a time, and the comparison),
+  `ppa-block-preview` (a block drawn as words, no HTML), and `revision-changes.ts` (pairing, folding, labels, dates; pure).
+  - The editor gains **History** in its header and the History drawer, with **Use this version** in the drawer's footer.
+  - It asks first in an alert dialog defaulting to Cancel. Then every edit is saved first (`PostAutosave.settle`), the form
+    is read-only while the version goes back, and `PostAutosave.restoreVersion` puts it back under one key per request.
+    The editor carries on from the answer (`adopt`); words typed meanwhile are kept over it and saved next.
+  - A toast offers Undo, which restores `kept` and is taken away once the post is written on again.
+  - `PostsClient` gains `history`, `compare`, and `restoreRevision`, with readers that accept only the values they know.
+  - `frontend-spec.md`, `content.md`, and the decision log record it.
+- **From review** (`api-contract-checker`, `site-isolation-auditor`, `architecture-reviewer`, `design-review`,
+  `test-gap-analyzer`; no blockers from any).
+  - **Server:**
+    - **the landed retry named `kept` by a different rule than the first attempt** (the revision numbered just below,
+      of either kind) - both reviewers' major, fixed as above, with a test per path;
+    - the recipe-card check and the role lookup were copies - now one helper each;
+    - the list read the whole body - now the byline;
+    - an all-zero revision id was refused under `revision` - now `revisionId`, as the route names it;
+    - a stale version beat an unknown revision - the revision is found first;
+    - the route text overstated the cursor and hard-coded the allowance's number - reworded.
+  - **Admin:**
+    - **words typed while a version went back were dropped**, including the copy on this device - the form now locks,
+      and the autosave keeps anything typed;
+    - **a question closed mid-restore hid its answer** - said in a toast now;
+    - a post whose edit cannot be saved got "try again in a moment" for ever - the action is now disabled with what to
+      fix;
+    - the action sat below the whole comparison - moved to the drawer's footer;
+    - a final refusal offered "Try again" with a generic title - now plain words (a recipe card the blog no longer has)
+      and Close;
+    - the restore key was reused for a request whose version had moved - keyed by version now;
+    - Undo stayed after more writing - dismissed on the next edit;
+    - focus was lost after a restore, after the last page, and when a comparison found the post gone - each now lands;
+    - a change of kind, or of formatting alone, is now said in words;
+    - "blocks" is "parts", the pills say what using the version does ("Comes back", "Goes", "Changes"), the drawer has one
+      name ("History"), a 429 on the list says to wait, an empty "Post" section is hidden, and a drawer never shows
+      another post's history after the address moves;
+    - the comparison's result is announced.
+  - **Tests added from review:** the restore retry's `kept` with a published revision between (both paths); the new
+    reads in the two-site floor; the slug-against-entered-site guard on every call; a role on one site never reaching
+    another's history; compare's `to` side; a cursor across sites; each 400 over HTTP by field; a restore into the trash
+    over HTTP; `PostDetail.revision` pinned to its schema; and client cases for each outcome above.
+  - **Mutations confirmed caught:**
+    - the restore's reach check lifted fails three tests across the facade and the routes;
+    - the retry naming the published revision fails exactly its landed case;
+    - the autosave dropping typed words fails its one test.
+- **Recorded, not changed.**
+  - A restored version is not re-run through today's content limits (title, excerpt, SEO, `BlockDocumentLimits`): every
+    revision was valid when written and the snapshot is format 1. A tightened limit or PP5.14's new `SnapshotVersion` is
+    the moment to run it.
+  - The newest version usually says what the post says now; it is not labelled so, because knowing would need the body
+    read again or an additive `current` flag on the list. A version saying what the post says is told on choosing it.
+  - "Use this version anyway" (setting unsavable edits aside, with an undo) was not built; the action says what to fix.
+  - `IPostRevisionsFacade.SaveDraftRevisionAsync` is still public and decides no reach; only tests call it.
+  - The history list does not have a two-site test of its rate-limit bucket beside compare's, and a restore racing a
+    `PUT` of the same post has no test of its own (restores racing each other do). Both take the same row lock.
+  - `.visually-hidden` is copied into the panel's stylesheet, as `recipe-paste.css` does; a library utility is the tidy fix.
+  - Pre-existing, untouched: `block-editor.css` is 179 bytes over its 4 kB budget warning.
+- **Hand-offs.**
+  - PP5.14: a published revision joins the numbering; `KeepsFirst` and the retry's `below:` read already name drafts only.
+    Run a restored snapshot through today's content rules when the `SnapshotVersion` moves.
+  - PP5.13: readiness may want "the version you restore will be checked" wording if a restore ever refuses on content.
+- **Not verified.** An NVDA and VoiceOver pass over the drawer and the question; reflow at 200% (320 px is covered by the
+  phone test); a walk-through under `aspire run` (the owner's run was up and was not restarted).
+- **Tests.** `Posts/PostRevisionsAccessTests` (new, 11 cases: Owner and Editor reach any post's history, an Author their
+  own, someone else's and a post with no byline answered as one that never existed on all three calls with the row
+  untouched, a stranger and a suspended member, the trash, and a recipe card nobody's, another site's, and the blog's
+  own); `Posts/PostRevisionsFacadeTests` (updated for the account and the wire ids, plus `kept` and `current` on every
+  restore path and the retry naming the draft with a published revision between); `Posts/PostRevisionContractTests`
+  (ids as plain strings under these names, the body's one field, the version's spellings refused);
+  `Api/PostRevisionsApiContractTests` (new: every declared answer of the three routes, the 404s, the optional sides,
+  the retry wording, every field name, uuid ids, and the default page); `TwoSite/PostRevisionsTwoSiteTests` (the new
+  reads in the floor, the slug-against-entered-site guard, and compare's newer side); `TwoSite/PostRevisionsApiTwoSiteTests`
+  (new, 17 cases over ApiService: the other site's post and version, someone else's post, outsiders, a role on the other
+  site, a cursor across sites, each 400 by field, the trash, a restore whose answer the next save is read by and Undo,
+  one key never replaying the other site's answer, and the compare bucket). Admin: `posts-client.spec` (the three calls
+  and their readers), `post-autosave.spec` (settle, restore, every outcome, keys per version, typed words kept),
+  `history/revision-changes.spec`, `history/post-history.spec` (every state, focus, stale answers, axe on list and
+  comparison), `post-editor.spec` (the flow, a retry with the same key, the trash, a final refusal with Close, Undo
+  taken away, the blocked note); `e2e/post-history.e2e.ts` (by keyboard with focus home, Undo, Escape, Undo taken away,
+  axe with contrast in both modes over the list, a comparison, and the question, and a phone).
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - The affected suites - Posts, Api, TwoSite, Modules, Persistence, Recipes - 3,894 of 3,895. The one failure is PP4.16's
+    recorded `RecipeJsonLdCorpusTests` blocker, untouched here.
+  - `dotnet format PantryPress.slnx --verify-no-changes` on every changed and new C# file: clean.
+  - `npm run lint`: clean. Unit tests: pantrypress-ui 193 of 193, pantrypress-admin 806 of 806, pantrypress-site 1 of 1.
+  - `ng build pantrypress-admin`: initial 114.96 KB transferred (was 114.44); the post editor chunk 26.4 KB estimated.
+  - `npm run e2e`, all three browsers: 334 passed, 14 skipped (phone tests, Chromium only). An earlier full run had six
+    WebKit axe timeouts in `recipe-editor` and `showcase`, none of this prompt's code, which passed 6 of 6 alone.
+  - Three mutations, each caught by the tests written for it (above).
 
 ### PP5.13 Publish readiness check
 

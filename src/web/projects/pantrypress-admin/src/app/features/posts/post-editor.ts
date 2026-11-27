@@ -18,6 +18,7 @@ import {
   PpChipGroup,
   type PpChipOption,
   PpDialog,
+  PpDrawer,
   PpEmptyState,
   PpField,
   PpNotice,
@@ -44,7 +45,8 @@ import { SessionClient } from '../../core/session/session-client';
 import { signInFor } from '../../core/session/session-guards';
 import { DashboardSites } from '../dashboard/dashboard-sites';
 import { BlockEditor } from './editor/block-editor';
-import { PostAutosave } from './post-autosave';
+import { PostHistory, type VersionChoice } from './history/post-history';
+import { PostAutosave, type VersionRestore } from './post-autosave';
 import { EMPTY_FIELDS, type PostField, type PostFields, POST_LIMITS } from './post-form';
 
 /** A category's or tag's name, as long as the server takes (`PostTermLimits`). */
@@ -65,6 +67,15 @@ export const LEAVE_WORDS = {
   deleted: "They're kept on this device, and are saved once you put the post back.",
   gone: "This post is no longer on this site, so what you typed can't be saved. If you leave, it's lost.",
 } as const;
+
+/** A final refusal of a version, in plain words: a field error the server named, or its own title. */
+function refusalWords(problem: ApiProblem): string {
+  const fields = Object.keys(problem.errors ?? {});
+  if (fields.some((field) => field.endsWith('.recipeId'))) {
+    return "This version has a recipe card for a recipe that isn't on this blog any more, so it can't be put back.";
+  }
+  return problem.title;
+}
 
 function leaveWordsFor(autosave: PostAutosave): string {
   switch (autosave.stop()) {
@@ -110,6 +121,7 @@ type Terms =
     PpCard,
     PpChipGroup,
     PpDialog,
+    PpDrawer,
     PpEmptyState,
     PpField,
     PpNotice,
@@ -118,6 +130,7 @@ type Terms =
     PpSaveStatus,
     PpTextarea,
     PpTextField,
+    PostHistory,
     ReactiveFormsModule,
     RouterLink,
   ],
@@ -160,6 +173,30 @@ export class PostEditor {
   protected readonly leaveWords = signal<string>(LEAVE_WORDS.waiting);
   /** "First published somewhere else?": opened by the person, by an address there, or by an error; closed only by them. */
   protected readonly moreOpen = signal(false);
+  /**
+   * History (POST-003, PP5.12): the drawer of kept versions, the version open in it (its "Use this version" is in the
+   * drawer's footer, so it stays in sight), and the version the person asked to put back.
+   */
+  protected readonly historyOpen = signal(false);
+  protected readonly historySelection = signal<VersionChoice | null>(null);
+  protected readonly confirming = signal<VersionChoice | null>(null);
+  protected readonly restoringVersion = signal(false);
+  protected readonly versionError = signal<string | null>(null);
+  /** The question's refusal is final: trying again would only be refused the same way, so its action is Close. */
+  protected readonly versionFinal = signal(false);
+  /**
+   * One key per request - the version asked for, at the post's version - kept until a final answer, so a retry after a
+   * lost answer is the same request, and a request that changed is never sent under an old key.
+   */
+  private versionKey: {
+    readonly id: string;
+    readonly version: string;
+    readonly key: string;
+  } | null = null;
+  /** The question was closed while its request was on its way: the answer is said in a toast instead. */
+  private closedEarly = false;
+  /** The toast offering Undo: dismissed once the post moves on, so Undo never overwrites later writing. */
+  private undoToast: number | null = null;
   private answerLeave: ((leave: boolean) => void) | null = null;
   private readonly termKeys: Partial<Record<PostTermKind, { name: string; key: string }>> = {};
 
@@ -191,8 +228,27 @@ export class PostEditor {
   protected readonly errors = computed(
     () => this.autosave()?.errors() ?? { slots: {}, elsewhere: [] },
   );
-  protected readonly locked = computed(() => this.stop() === 'deleted' || this.stop() === 'gone');
+  /** Nothing is typed while a version is going back: the boxes would be replaced by its answer (PP5.12). */
+  protected readonly locked = computed(
+    () => this.stop() === 'deleted' || this.stop() === 'gone' || this.restoringVersion(),
+  );
   protected readonly hasEdits = computed(() => this.autosave()?.hasEdits() ?? false);
+
+  /** Why a version cannot be put back now, in plain words; null when it can. */
+  protected readonly restoreBlocked = computed(() => {
+    switch (this.stop()) {
+      case 'deleted':
+        return 'Put the post back from the trash first, then you can use an earlier version.';
+      case 'gone':
+        return 'This post is no longer on this site.';
+      case 'changed':
+        return 'Choose which copy of the post to keep first: yours, or the newer one.';
+    }
+    // Every edit here is saved before a version goes back; one that cannot be saved has to be fixed first.
+    return this.saveView().state === 'failed'
+      ? "Fix what's marked on the page first, so your latest changes are saved before you go back."
+      : null;
+  });
 
   /** The saved title, so the heading never changes under someone typing. */
   protected readonly heading = computed(() => {
@@ -357,6 +413,199 @@ export class PostEditor {
     this.sync();
   }
 
+  protected openHistory(): void {
+    this.historySelection.set(null);
+    this.historyOpen.set(true);
+  }
+
+  /** The person chose "Use this version" for the version open in History: ask before putting it back. */
+  protected askToUse(): void {
+    const choice = this.historySelection();
+    if (choice === null || choice.same || this.restoreBlocked() !== null) {
+      return;
+    }
+    this.versionError.set(null);
+    this.versionFinal.set(false);
+    this.closedEarly = false;
+    this.confirming.set(choice);
+  }
+
+  /**
+   * The question closed - by Cancel, Escape, or its close button. Nothing is put back unless its request is already on
+   * its way; then the answer is said in a toast, since the question is gone.
+   */
+  protected confirmClosed(open: boolean): void {
+    if (open) {
+      return;
+    }
+    if (this.restoringVersion()) {
+      this.closedEarly = true;
+    } else {
+      this.versionKey = null;
+    }
+    this.confirming.set(null);
+    this.versionError.set(null);
+    this.versionFinal.set(false);
+  }
+
+  /** The question's primary action: put the version back, or - after a final refusal - close. */
+  protected confirmPrimary(): void {
+    if (this.versionFinal()) {
+      this.confirmClosed(false);
+    } else {
+      void this.useVersion();
+    }
+  }
+
+  protected lowerFirst(words: string): string {
+    return words === '' ? words : words[0].toLocaleLowerCase() + words.slice(1);
+  }
+
+  /** Puts the chosen version back, once every edit here is saved, and offers to undo it. */
+  protected async useVersion(): Promise<void> {
+    const choice = this.confirming();
+    if (choice === null || this.restoringVersion()) {
+      return;
+    }
+    const outcome = await this.putBack(choice.id);
+    if (outcome === null) {
+      return;
+    }
+    switch (outcome.kind) {
+      case 'restored': {
+        this.finishVersion();
+        const { kept } = outcome.restored;
+        this.undoToast = this.toaster.show({
+          message: outcome.restored.changed
+            ? `Version ${choice.number} is back.`
+            : `Your post already says what version ${choice.number} says.`,
+          tone: 'success',
+          action:
+            outcome.restored.changed && kept !== null
+              ? { label: 'Undo', run: () => void this.undoVersion(kept) }
+              : undefined,
+        });
+        if (!outcome.restored.changed || kept === null) {
+          this.undoToast = null;
+        }
+        return;
+      }
+      case 'changed':
+        this.finishVersion();
+        this.toaster.show({
+          message:
+            'This post changed since you opened it, so nothing was put back. The newest copy is shown.',
+          tone: 'warning',
+        });
+        return;
+      case 'stopped':
+        // The screen's own notice says why: the trash, or a post no longer here.
+        this.finishVersion();
+        return;
+      case 'unsaved':
+        this.versionKey = null;
+        this.refuseVersion(
+          outcome.needsFixing
+            ? "Your post has something to fix before it can be saved, so nothing was put back. It's marked on the page."
+            : "Your latest changes aren't saved yet, so nothing was put back. Try again in a moment.",
+          outcome.needsFixing,
+        );
+        return;
+      case 'failed':
+        if (outcome.problem.status === 401) {
+          return;
+        }
+        if (!outcome.again) {
+          this.versionKey = null;
+        }
+        this.refuseVersion(
+          outcome.again
+            ? "We couldn't reach PantryPress, so we don't know yet whether the version is back. Try again."
+            : refusalWords(outcome.problem),
+          !outcome.again,
+        );
+        return;
+    }
+  }
+
+  /** Says why nothing was put back: in the question while it is open, else in a toast that stays. */
+  private refuseVersion(message: string, final: boolean): void {
+    if (this.closedEarly || this.confirming() === null) {
+      this.closedEarly = false;
+      this.toaster.show({ message, tone: 'danger' });
+      return;
+    }
+    this.versionError.set(message);
+    this.versionFinal.set(final);
+  }
+
+  /** The toast's Undo: puts back the version that holds the words the restore replaced. */
+  private async undoVersion(kept: string): Promise<void> {
+    if (this.restoringVersion()) {
+      return;
+    }
+    this.versionKey = null;
+    const outcome = await this.putBack(kept);
+    this.versionKey = null;
+    this.sync();
+    if (outcome === null || outcome.kind === 'stopped') {
+      return;
+    }
+    if (outcome.kind === 'restored') {
+      this.toaster.show({ message: 'Your post is back as it was.', tone: 'success' });
+    } else if (outcome.kind === 'failed' && outcome.problem.status === 401) {
+      // Signing in again is under way; there is nothing to add.
+    } else {
+      this.toaster.show({
+        message:
+          outcome.kind === 'unsaved'
+            ? "That couldn't be undone yet: your latest changes aren't saved. Open History to choose the version you want."
+            : "That couldn't be undone. Open History to choose the version you want.",
+        tone: 'danger',
+      });
+    }
+  }
+
+  /** One attempt to put a version back, under the key kept for that request. Null when nothing could be asked. */
+  private async putBack(revision: string): Promise<VersionRestore | null> {
+    const autosave = this.autosave();
+    if (autosave === null) {
+      return null;
+    }
+    this.dismissUndo();
+    this.restoringVersion.set(true);
+    try {
+      return await autosave.restoreVersion(revision, (version) => {
+        if (this.versionKey?.id !== revision || this.versionKey.version !== version) {
+          this.versionKey = { id: revision, version, key: `post-restore-${crypto.randomUUID()}` };
+        }
+        return this.versionKey.key;
+      });
+    } finally {
+      this.restoringVersion.set(false);
+    }
+  }
+
+  /** A final answer: the question and the drawer close, and the boxes show the post as it now stands. */
+  private finishVersion(): void {
+    this.versionKey = null;
+    this.closedEarly = false;
+    this.confirming.set(null);
+    this.versionError.set(null);
+    this.versionFinal.set(false);
+    this.sync();
+    // The question closes first and gives focus back to the drawer; the drawer closes after that close has run, and
+    // gives it back to History. Closed together, each would hand focus to a page the other still holds inert.
+    setTimeout(() => this.historyOpen.set(false));
+  }
+
+  private dismissUndo(): void {
+    if (this.undoToast !== null) {
+      this.toaster.dismiss(this.undoToast);
+      this.undoToast = null;
+    }
+  }
+
   /** Adds a category or tag by name, and files the post under it. */
   protected async addWord(kind: PostTermKind): Promise<void> {
     const site = this.site();
@@ -482,6 +731,7 @@ export class PostEditor {
 
   /** The form, as typed now, to the page and the autosave. */
   private edited(body?: BlockDocument): void {
+    this.dismissUndo();
     // A summary and a search description are one line (the server refuses a line break): a pasted one becomes a space,
     // in the box, so what is saved is what is shown.
     for (const name of ['excerpt', 'metaDescription'] as const) {
@@ -517,6 +767,8 @@ export class PostEditor {
 
   private async open(id: string): Promise<void> {
     untracked(this.autosave)?.leave();
+    this.historyOpen.set(false);
+    this.historySelection.set(null);
     const site = this.site();
     if (site === null) {
       return;

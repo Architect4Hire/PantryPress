@@ -5,6 +5,9 @@
         <pp-save-status [state]="view.state" [detail]="view.detail" />
       }
     }
+    @if (loading().kind === 'ready' && !isNew()) {
+      <button pp-button size="sm" (click)="openHistory()">History</button>
+    }
     <a class="back" [routerLink]="list()">All posts</a>
   </div>
 </pp-page-header>
@@ -300,6 +303,70 @@
     </div>
   }
 }
+
+<pp-drawer [(open)]="historyOpen" heading="History">
+  @if (historyOpen() && site(); as site) {
+    @if (base(); as post) {
+      <ppa-post-history
+        [siteSlug]="site.slug"
+        [postId]="post.id"
+        (selection)="historySelection.set($event)"
+        (signedOut)="signedOut($event)"
+      />
+    }
+  }
+  <!-- The step's one action, in the footer, so it stays in sight however long the comparison is. -->
+  <div ppDialogActions class="use">
+    @if (historySelection(); as chosen) {
+      <p class="note" id="history-use-note">
+        {{
+          restoreBlocked() ??
+            (chosen.same
+              ? 'This version says what your post says now.'
+              : 'What your post says now is kept as a version too, so you can switch back.')
+        }}
+      </p>
+      <button
+        pp-button
+        variant="primary"
+        [busy]="restoringVersion()"
+        [disabled]="restoreBlocked() !== null || chosen.same"
+        aria-describedby="history-use-note"
+        (click)="askToUse()"
+      >
+        Use this version
+      </button>
+    }
+  </div>
+</pp-drawer>
+
+<pp-dialog
+  [open]="confirming() !== null"
+  (openChange)="confirmClosed($event)"
+  heading="Use this version?"
+  kind="alert"
+>
+  @if (confirming(); as version) {
+    <p class="text">
+      Your post goes back to the words of version {{ version.number }}, from
+      {{ lowerFirst(version.when) }}. What it says now is kept as a version, so you can switch back.
+      Its web address, categories, and tags stay as they are.
+    </p>
+    @if (versionError(); as message) {
+      <pp-notice tone="danger" announce>
+        <p class="text">{{ message }}</p>
+      </pp-notice>
+    }
+  }
+  <div ppDialogActions class="buttons">
+    <button pp-button variant="primary" [busy]="restoringVersion()" (click)="confirmPrimary()">
+      {{ versionFinal() ? 'Close' : versionError() === null ? 'Use this version' : 'Try again' }}
+    </button>
+    <button pp-button ppInitialFocus [disabled]="restoringVersion()" (click)="confirmClosed(false)">
+      Cancel
+    </button>
+  </div>
+</pp-dialog>
 
 <pp-dialog
   [open]="leaving()"

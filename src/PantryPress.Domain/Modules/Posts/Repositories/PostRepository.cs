@@ -159,6 +159,16 @@ internal sealed class PostRepository(PantryPressDbContext db, ISiteContext siteC
     public void StageChanged(Post post) => db.Update(post);
 
     /// <summary>
+    /// Whether the post is here, and who it is by: all a history list needs to decide who reaches it (SITE-010), without
+    /// reading the body, which can be hundreds of kilobytes.
+    /// </summary>
+    public async Task<PostByline?> FindBylineAsync(PostId id, CancellationToken cancellationToken) =>
+        await db.Set<Post>()
+            .Where(p => p.Id == id)
+            .Select(p => new PostByline(p.AuthorAccountId))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>
     /// A LIKE pattern that finds <paramref name="text"/> anywhere in a title, as typed: every LIKE wildcard in it
     /// (<c>%</c>, <c>_</c>, <c>[</c>) and the escape itself are escaped, so a search for <c>50%</c> or <c>[new]</c> finds
     /// exactly those characters. The same rule recipes' list uses (PP4.12a), held here because a module may not reach

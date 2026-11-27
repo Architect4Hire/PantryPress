@@ -1,0 +1,206 @@
+@if (chosen(); as version) {
+  <section
+    class="compare"
+    aria-labelledby="history-compare-heading"
+    [attr.aria-busy]="comparing().kind === 'loading'"
+  >
+    <button pp-button size="sm" variant="quiet" class="back" (click)="back()">All versions</button>
+    <h3 class="heading" id="history-compare-heading" tabindex="-1" #comparisonHeading>
+      Version {{ version.number }}, {{ when(version.at) }}
+    </h3>
+    <p class="note">
+      What differs from your post as it is now, marked by what using this version would do.
+    </p>
+
+    @switch (comparing().kind) {
+      @case ('loading') {
+        <pp-progress label="Comparing this version with your post" />
+      }
+      @case ('gone') {
+        <pp-notice tone="info" announce>
+          <p class="text">
+            This version couldn't be found. Go back to the list and choose another.
+          </p>
+        </pp-notice>
+      }
+      @case ('failed') {
+        <pp-notice tone="danger" heading="This version couldn't be compared" announce>
+          <p class="text">
+            @if (busy()) {
+              Too many comparisons at once. Wait a minute, then try again.
+            } @else {
+              Check your connection and try again.
+            }
+          </p>
+          <button pp-button size="sm" (click)="retryCompare()">Try again</button>
+        </pp-notice>
+      }
+      @case ('ready') {
+        @if (same()) {
+          <pp-notice tone="info">
+            <p class="text">
+              This version says what your post says now, so there is nothing to put back.
+            </p>
+          </pp-notice>
+        }
+
+        @if (fields().length > 0) {
+          <section class="part" aria-labelledby="history-fields-heading">
+            <h4 class="part-heading" id="history-fields-heading">Details</h4>
+            <dl class="fields">
+              @for (field of fields(); track field.field) {
+                <div class="field">
+                  <dt class="field-name">
+                    {{ labels[field.field] }}<span class="visually-hidden">: </span>
+                  </dt>
+                  <dd class="field-values">
+                    <span class="side">
+                      <span class="side-label"
+                        >This version<span class="visually-hidden">: </span></span
+                      >
+                      <span class="side-text">{{ field.from ?? 'Empty' }}</span>
+                    </span>
+                    <span class="side">
+                      <span class="side-label">Now<span class="visually-hidden">: </span></span>
+                      <span class="side-text">{{ field.to ?? 'Empty' }}</span>
+                    </span>
+                    @if (field.field === 'slug') {
+                      <span class="hint"
+                        >Using this version keeps the web address the post has now.</span
+                      >
+                    }
+                  </dd>
+                </div>
+              }
+            </dl>
+          </section>
+        }
+
+        @if (rows().length > 0 && (!same() || rows().length > 1)) {
+          <section class="part" aria-labelledby="history-body-heading">
+            <h4 class="part-heading" id="history-body-heading">Post</h4>
+            <ol class="rows">
+              @for (row of rows(); track $index) {
+                @switch (row.kind) {
+                  @case ('unchanged') {
+                    <li class="row" data-kind="unchanged">
+                      <details class="unchanged">
+                        <summary>{{ unchangedSummary(row.blocks.length) }}</summary>
+                        <div class="blocks">
+                          @for (block of row.blocks; track $index) {
+                            <ppa-block-preview [block]="previewOf(block)" />
+                          }
+                        </div>
+                      </details>
+                    </li>
+                  }
+                  @case ('added') {
+                    <li class="row" data-kind="added">
+                      <pp-status-pill tone="neutral">Goes</pp-status-pill>
+                      <span class="kind">{{ blockKind(row.block) }}</span>
+                      <ppa-block-preview [block]="previewOf(row.block)" />
+                    </li>
+                  }
+                  @case ('removed') {
+                    <li class="row" data-kind="removed">
+                      <pp-status-pill tone="info">Comes back</pp-status-pill>
+                      <span class="kind">{{ blockKind(row.block) }}</span>
+                      <ppa-block-preview [block]="previewOf(row.block)" />
+                    </li>
+                  }
+                  @case ('changed') {
+                    <li class="row" data-kind="changed">
+                      <pp-status-pill tone="info">Changes</pp-status-pill>
+                      <span class="kind">{{ kindChange(row.before, row.after) }}</span>
+                      @if (formattingOnly(row.before, row.after)) {
+                        <p class="hint">Only the bold, italic, or links differ.</p>
+                      }
+                      <div class="pair">
+                        <div class="side">
+                          <span class="side-label"
+                            >This version<span class="visually-hidden">: </span></span
+                          >
+                          <ppa-block-preview [block]="previewOf(row.before)" />
+                        </div>
+                        <div class="side">
+                          <span class="side-label">Now<span class="visually-hidden">: </span></span>
+                          <ppa-block-preview [block]="previewOf(row.after)" />
+                        </div>
+                      </div>
+                    </li>
+                  }
+                }
+              }
+            </ol>
+          </section>
+        }
+      }
+    }
+  </section>
+} @else {
+  <section class="list" aria-labelledby="history-list-heading">
+    <h3 class="visually-hidden" id="history-list-heading" tabindex="-1" #listHeading>Versions</h3>
+    @switch (listing().kind) {
+      @case ('loading') {
+        <pp-progress label="Loading the versions of this post" />
+      }
+      @case ('gone') {
+        <pp-notice tone="danger" announce>
+          <p class="text">This post is no longer on this site.</p>
+        </pp-notice>
+      }
+      @case ('failed') {
+        <pp-notice tone="danger" heading="The versions couldn't be loaded" announce>
+          <p class="text">
+            @if (listBusy()) {
+              Too many requests at once. Wait a minute, then try again.
+            } @else {
+              Check your connection and try again.
+            }
+          </p>
+          <button pp-button size="sm" (click)="load()">Try again</button>
+        </pp-notice>
+      }
+      @case ('ready') {
+        @if (listing(); as state) {
+          @if (state.kind === 'ready') {
+            <p class="note">
+              A version is kept as you write, every few minutes. Choose one to see what differs from
+              your post now.
+            </p>
+            @if (state.items.length === 0) {
+              <p class="empty">No versions yet.</p>
+            } @else {
+              <ul class="versions">
+                @for (item of state.items; track item.id) {
+                  <li>
+                    <button
+                      type="button"
+                      class="version"
+                      [attr.data-version]="item.id"
+                      (click)="choose(item)"
+                    >
+                      <span class="version-name">Version {{ item.number }}</span>
+                      <span class="version-when">{{ when(item.at) }}</span>
+                      @if (item.kind === 'published') {
+                        <pp-status-pill tone="success">Published</pp-status-pill>
+                      }
+                    </button>
+                  </li>
+                }
+              </ul>
+              @if (state.more === 'failed') {
+                <p class="note" role="status">Older versions couldn't be loaded.</p>
+              }
+              @if (state.nextCursor !== null) {
+                <button pp-button size="sm" [busy]="state.more === 'loading'" (click)="loadMore()">
+                  {{ state.more === 'failed' ? 'Try again' : 'Show older versions' }}
+                </button>
+              }
+            }
+          }
+        }
+      }
+    }
+  </section>
+}

@@ -150,6 +150,25 @@ false`), and hydration runs without event replay or incremental hydration (on by
   read-only until Put it back. Leaving with a change the server does not have yet waits up to three seconds for the save
   on its way, then asks in an alert dialog whose default is to stay (`unsavedPostGuard`); closing the tab asks the browser
   to. Either way the change stays on this device.
+- A post's history (PP5.12, POST-003): **History** in the editor's header, once the post has been saved, opens the History
+  drawer: the versions kept as it was written, newest first, a page at a time ("Show older versions", which takes focus
+  to the first version it brought and says how many). Choosing one shows what differs from the post as it is now,
+  marked by what using it would do: the details that differ, each with "This version" and "Now" (the web address with
+  the note that using a version keeps the address the post has), and the post part by part - a removed block met at
+  once by an added one is one "Changes" row (named "Paragraph, now a heading" when its kind changed, and "Only the bold,
+  italic, or links differ" when only that did), a block only in the version "Comes back", one only in the post "Goes",
+  and each run of unchanged parts folds behind "N parts unchanged". Blocks are drawn by `ppa-block-preview` from
+  `previewOf` (words only, a link never live, a heading never a page heading). The one action, **Use this version**,
+  sits in the drawer's footer so it stays in sight; it is disabled with its reason while saving has stopped (the trash,
+  a newer copy to decide on, a post no longer here), while an edit here cannot be saved until it is fixed, or when the
+  version says what the post says. It asks first in an alert dialog whose default is Cancel; then every edit here is
+  saved, the form is read-only, and the version is put back under one key per request (the version asked for at the
+  post's version), kept until a final answer. The editor carries on from the post the answer holds - anything typed
+  meanwhile is kept over it and saved next - the question closes before the drawer so focus comes home to History, and
+  a toast offers Undo, which puts back the version the restore kept and is taken away once the post is written on
+  again. A final refusal (a recipe card the blog no longer has) is said in plain words with Close; a question closed
+  while its request was on its way says the answer in a toast. A post changed since it was opened shows its newest
+  copy and puts nothing back.
 - The admin client's readers accept only the enum values they know (`UnscaledReason`, `RecipeJsonLdIssue`, severity,
   source, as `IngredientParseProblem` already does), so a new server value makes the whole answer unreadable until the
   client learns it. Admin and API ship together, so for this client a new enum value is shipped with its reader.

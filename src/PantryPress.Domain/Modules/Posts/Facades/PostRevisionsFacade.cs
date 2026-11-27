@@ -2,6 +2,7 @@ using FluentValidation;
 using PantryPress.Domain.Managers.Results;
 using PantryPress.Domain.Managers.Time;
 using PantryPress.Domain.Managers.Validation;
+using PantryPress.Domain.Modules.Accounts.Contracts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Posts.DataLayer;
@@ -9,12 +10,19 @@ using PantryPress.Domain.Modules.Posts.DataLayer;
 namespace PantryPress.Domain.Modules.Posts.Facades;
 
 /// <inheritdoc cref="IPostRevisionsFacade"/>
+/// <remarks>
+/// History, comparison, and restore ask Sites for the caller's role on the site the route's policy entered, through the
+/// same <see cref="PostCaller"/> a post's own routes use, so who reaches a post's history is exactly who reaches the post
+/// (SITE-010, PP5.12).
+/// </remarks>
 internal sealed class PostRevisionsFacade(
     IValidator<SaveDraftRevisionRequest> saveValidator,
     IValidator<ListPostRevisionsRequest> listValidator,
     IValidator<ComparePostRevisionsRequest> compareValidator,
     IValidator<RestorePostRevisionRequest> restoreValidator,
     PostRevisionsDataLayer data,
+    PostCaller caller,
+    PostRecipeCards cards,
     IClock clock) : IPostRevisionsFacade
 {
     public async Task<Result<PostRevisionSaved>> SaveDraftRevisionAsync(
@@ -44,7 +52,7 @@ internal sealed class PostRevisionsFacade(
 
                 if (await data.FindLandedAsync(id, post, token) is { } landed)
                 {
-                    return new PostRevisionSaved(id, landed.Number, landed.CreatedAt, PostRevisionSaveOutcome.Created);
+                    return new PostRevisionSaved(id.Value, landed.Number, landed.CreatedAt, PostRevisionSaveOutcome.Created);
                 }
 
                 if (!PostRevisionRules.IsCurrent(request.ExpectedVersion, row.Version))
@@ -59,23 +67,33 @@ internal sealed class PostRevisionsFacade(
                     // was. Then the clock: a save close behind the last one belongs with it (POST-003).
                     if (PostRevisionRules.IsRepeat(latest.ContentHash, document.Hash))
                     {
-                        return new PostRevisionSaved(latest.Id, latest.Number, latest.CreatedAt, PostRevisionSaveOutcome.Unchanged);
+                        return new PostRevisionSaved(
+                            latest.Id.Value,
+                            latest.Number,
+                            latest.CreatedAt,
+                            PostRevisionSaveOutcome.Unchanged);
                     }
 
                     if (PostRevisionRules.BelongsWith(latest.CreatedAt, now))
                     {
-                        return new PostRevisionSaved(latest.Id, latest.Number, latest.CreatedAt, PostRevisionSaveOutcome.Coalesced);
+                        return new PostRevisionSaved(
+                            latest.Id.Value,
+                            latest.Number,
+                            latest.CreatedAt,
+                            PostRevisionSaveOutcome.Coalesced);
                     }
                 }
 
                 var number = PostRevisionRules.NextNumber(await data.FindLatestNumberAsync(post, token));
                 data.StageRevision(PostRevisionRules.NewRevision(id, post, number, PostRevisionKind.Draft, document, now));
-                return new PostRevisionSaved(id, number, now, PostRevisionSaveOutcome.Created);
+                return new PostRevisionSaved(id.Value, number, now, PostRevisionSaveOutcome.Created);
             },
             cancellationToken);
     }
 
     public async Task<Result<PostRevisionPage>> ListAsync(
+        AccountId account,
+        string siteSlug,
         ListPostRevisionsRequest request,
         CancellationToken cancellationToken)
     {
@@ -84,9 +102,18 @@ internal sealed class PostRevisionsFacade(
             return invalid;
         }
 
-        var post = request.PostId;
-        if (await data.FindAsync(post, cancellationToken) is null)
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
+        if (!role.IsSuccess)
         {
+            return role.Error;
+        }
+
+        var post = request.PostId;
+        if (await data.FindBylineAsync(post, cancellationToken) is not { } byline
+            || !PostEditor.Reaches(role.Value, account, byline.Author))
+        {
+            // One answer for a post that is not here and a post this Author may not see, so a refusal never says a post is
+            // there (SITE-010, tenancy.md).
             return PostErrors.PostNotFound;
         }
 
@@ -105,11 +132,13 @@ internal sealed class PostRevisionsFacade(
         var more = page.Count > limit;
         var items = more ? page.Take(limit).ToList() : page;
         return new PostRevisionPage(
-            [.. items.Select(r => new PostRevisionSummary(r.Id, r.Number, r.Kind, r.CreatedAt))],
+            [.. items.Select(r => new PostRevisionSummary(r.Id.Value, r.Number, r.Kind, r.CreatedAt))],
             more ? PostRevisionCursor.After(items[^1].Number) : null);
     }
 
     public async Task<Result<PostRevisionComparison>> CompareAsync(
+        AccountId account,
+        string siteSlug,
         ComparePostRevisionsRequest request,
         CancellationToken cancellationToken)
     {
@@ -118,8 +147,15 @@ internal sealed class PostRevisionsFacade(
             return invalid;
         }
 
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
+        if (!role.IsSuccess)
+        {
+            return role.Error;
+        }
+
         var post = request.PostId;
-        if (await data.FindAsync(post, cancellationToken) is not { } row)
+        if (await data.FindAsync(post, cancellationToken) is not { } row
+            || !PostEditor.Reaches(role.Value, account, row.AuthorAccountId))
         {
             return PostErrors.PostNotFound;
         }
@@ -144,6 +180,8 @@ internal sealed class PostRevisionsFacade(
     }
 
     public async Task<Result<PostRevisionRestored>> RestoreAsync(
+        AccountId account,
+        string siteSlug,
         RestorePostRevisionRequest request,
         CancellationToken cancellationToken)
     {
@@ -152,6 +190,15 @@ internal sealed class PostRevisionsFacade(
             return invalid;
         }
 
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
+        if (!role.IsSuccess)
+        {
+            return role.Error;
+        }
+
+        // The validator read it, so it reads here.
+        PostVersion.TryRead(request.Version, out var expected);
+
         // Two ids, minted once like the save's: the words as they stand, kept so a restore can be undone, and the restored
         // words themselves. A retry of a commit that landed meets its own rows.
         var kept = new PostRevisionId(Guid.NewGuid());
@@ -159,27 +206,43 @@ internal sealed class PostRevisionsFacade(
         var now = clock.UtcNow;
         var post = request.PostId;
 
-        return await data.RunLockedAsync<Result<PostRevisionRestored>>(
+        var outcome = await data.RunLockedAsync<Result<Restore>>(
             async token =>
             {
-                if (await data.FindLockedAsync(post, token) is not { } row)
+                if (await data.FindLockedAsync(post, token) is not { } row
+                    || !PostEditor.Reaches(role.Value, account, row.AuthorAccountId))
                 {
                     return PostErrors.PostNotFound;
                 }
 
                 if (await data.FindLandedAsync(id, post, token) is { } landed)
                 {
-                    return new PostRevisionRestored(Changed: true, id, landed.Number, landed.CreatedAt);
+                    // Its own earlier attempt landed. What it kept is named by the rule the attempt followed
+                    // (PostRevisionRules.KeepsFirst): its own row if it wrote one, and otherwise the latest draft numbered
+                    // below the restored one, which is the draft that already held the words it replaced.
+                    var keptId = await data.FindLandedAsync(kept, post, token) is not null
+                        ? kept
+                        : (await data.FindLatestAsync(post, PostRevisionKind.Draft, token, below: landed.Number))?.Id
+                            ?? throw new InvalidOperationException("A restore that landed kept no revision.");
+                    return new Restore(row, Changed: true, id, landed.Number, landed.CreatedAt, keptId);
                 }
 
-                if (!PostRevisionRules.IsCurrent(request.ExpectedVersion, row.Version))
+                if (row.DeletedAt is not null)
                 {
-                    return PostErrors.PostChanged;
+                    // A restore is a save, and nothing in the trash is edited (PP5.6).
+                    return PostErrors.PostDeleted;
                 }
 
+                // The version asked for first, so a caller with a stale copy is not sent to reload only to be told then that
+                // the version was never there.
                 if (await data.FindContentAsync(request.Revision, post, token) is not { } content)
                 {
                     return PostErrors.RevisionNotFound;
+                }
+
+                if (!PostRevisionRules.IsCurrent(expected, row.Version))
+                {
+                    return PostErrors.PostChanged;
                 }
 
                 var current = PostSnapshot.Of(row);
@@ -188,30 +251,63 @@ internal sealed class PostRevisionsFacade(
                 if (PostRevisionRules.IsRepeat(currentDocument.Hash, restoredDocument.Hash))
                 {
                     // The post already says exactly this. Nothing is written, and the answer names the revision asked for.
-                    return new PostRevisionRestored(Changed: false, content.Id, content.Number, content.CreatedAt);
+                    return new Restore(row, Changed: false, content.Id, content.Number, content.CreatedAt, Kept: null);
+                }
+
+                // A restore is a save, not a read (PP5.4's hand-off): a recipe card the version shows must still be one of
+                // the site's own, checked where the save is made, as every save of the post checks it (RCP-009). Recipes are
+                // archived, never deleted, so this is a backstop; it answers as a save would, at the card's own place.
+                if (await cards.UnknownAsync(restored.Body, PostMessages.BodyField + ".", token) is { Count: > 0 } unknown)
+                {
+                    return Error.Validation(unknown);
                 }
 
                 var number = PostRevisionRules.NextNumber(await data.FindLatestNumberAsync(post, token));
                 var latest = await data.FindLatestAsync(post, PostRevisionKind.Draft, token);
 
                 // A restore overwrites words that coalescing may have spared a row, so they are kept first: history alone
-                // is then enough to undo a restore. Unless history already holds them, in which case there is nothing to
-                // keep.
-                if (latest is null || !PostRevisionRules.IsRepeat(latest.ContentHash, currentDocument.Hash))
+                // is then enough to undo a restore. Unless history already holds them, in which case that revision is the
+                // one to go back to.
+                PostRevisionId keeps;
+                if (PostRevisionRules.KeepsFirst(latest, currentDocument.Hash))
                 {
                     data.StageRevision(
                         PostRevisionRules.NewRevision(kept, post, number, PostRevisionKind.Draft, currentDocument, now));
+                    keeps = kept;
                     number = PostRevisionRules.NextNumber(number);
+                }
+                else
+                {
+                    keeps = latest!.Id;
                 }
 
                 // Both rows are dated at the restore, so numbers and times stay in step: a save in the next few minutes
                 // belongs with the restored revision (PostRevisionRules.BelongsWith).
                 PostRevisionRules.Apply(restored, row, now);
+                data.StageChangedPost(row);
                 data.StageRevision(
                     PostRevisionRules.NewRevision(id, post, number, PostRevisionKind.Draft, restoredDocument, now));
-                return new PostRevisionRestored(Changed: true, id, number, now);
+                return new Restore(row, Changed: true, id, number, now, keeps);
             },
             cancellationToken);
+
+        if (!outcome.IsSuccess)
+        {
+            return outcome.Error;
+        }
+
+        // Built once the save has committed, so the version is the one the database gave the row: the version the editor's
+        // next save sends (PP5.6's hand-off). The filing is read after the lock is gone; a restore never moves it.
+        var done = outcome.Value;
+        var revision = done.Changed
+            ? new PostRevisionSaved(done.Revision.Value, done.Number, done.At, PostRevisionSaveOutcome.Created)
+            : null;
+        var detail = PostDetails.From(
+            done.Post,
+            await data.FiledUnderAsync(post, PostTermKind.Category, cancellationToken),
+            await data.FiledUnderAsync(post, PostTermKind.Tag, cancellationToken),
+            revision);
+        return new PostRevisionRestored(detail, done.Changed, done.Revision.Value, done.Number, done.At, done.Kept?.Value);
     }
 
     /// <summary>
@@ -236,9 +332,18 @@ internal sealed class PostRevisionsFacade(
         }
 
         return new ComparisonSide(
-            new PostRevisionSide(content.Id, content.Number, content.CreatedAt),
+            new PostRevisionSide(content.Id.Value, content.Number, content.CreatedAt),
             PostSnapshotJson.Read(content.SnapshotVersion, content.Snapshot));
     }
 
     private sealed record ComparisonSide(PostRevisionSide Side, PostSnapshot Snapshot);
+
+    /// <summary>What a restore's attempt settled: the row it left, and what it did to history.</summary>
+    private sealed record Restore(
+        Post Post,
+        bool Changed,
+        PostRevisionId Revision,
+        int Number,
+        DateTimeOffset At,
+        PostRevisionId? Kept);
 }

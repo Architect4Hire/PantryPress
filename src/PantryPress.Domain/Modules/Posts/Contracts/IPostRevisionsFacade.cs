@@ -1,5 +1,6 @@
 using System.Text.Json;
 using PantryPress.Domain.Managers.Results;
+using PantryPress.Domain.Modules.Accounts.Contracts;
 
 namespace PantryPress.Domain.Modules.Posts.Contracts;
 
@@ -11,27 +12,32 @@ namespace PantryPress.Domain.Modules.Posts.Contracts;
 /// site is no post here.
 /// </summary>
 /// <remarks>
-/// ApiService registers it, but no route calls it yet: the save path wires autosave to
-/// <see cref="SaveDraftRevisionAsync"/> and the history, compare, and restore routes land with PP5.6 and PP5.12. Who may
-/// read or restore a post's history - an Author only their own (SITE-010) - is those routes' to decide.
+/// The save path writes history itself (PP5.6), so <see cref="SaveDraftRevisionAsync"/> has no route. The history, compare,
+/// and restore routes (PP5.12) call the other three, which decide who may reach the post as a save does (SITE-010): an
+/// Owner or Editor any of the site's posts, an Author only a post they are the author of - and for an Author anyone else's
+/// post is <see cref="PostErrors.PostNotFound"/>, the answer a post that never existed gets.
 /// </remarks>
 public interface IPostRevisionsFacade
 {
     /// <summary>
-    /// Saves the post's working copy as a draft revision, if it is still the version the caller read. Autosave calls this
-    /// after every save (PNFR-007), so most calls add nothing: saves close together coalesce into the revision already
-    /// there (<see cref="PostRevisionSaveOutcome.Coalesced"/>), and content a revision already holds is never written twice
-    /// (<see cref="PostRevisionSaveOutcome.Unchanged"/>). Otherwise <see cref="PostErrors.PostNotFound"/>,
-    /// <see cref="PostErrors.PostChanged"/> (nothing saved), or a validation error.
+    /// Saves the post's working copy as a draft revision, if it is still the version the caller read. Saves close together
+    /// coalesce into the revision already there (<see cref="PostRevisionSaveOutcome.Coalesced"/>), and content a revision
+    /// already holds is never written twice (<see cref="PostRevisionSaveOutcome.Unchanged"/>). Otherwise
+    /// <see cref="PostErrors.PostNotFound"/>, <see cref="PostErrors.PostChanged"/> (nothing saved), or a validation error.
+    /// No route calls it: the post's own save keeps its history (PP5.6), and who may reach the post is that caller's.
     /// </summary>
     Task<Result<PostRevisionSaved>> SaveDraftRevisionAsync(SaveDraftRevisionRequest request, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The post's revisions, newest first. An empty page for a post that has none;
-    /// <see cref="PostErrors.PostNotFound"/> for a post this site does not have, so the list says nothing a reader of the
-    /// post could not already know.
+    /// The post's revisions, newest first. An empty page for a post that has none; <see cref="PostErrors.PostNotFound"/>
+    /// for a post this site does not have or the caller may not reach, so the list says nothing a reader of the post could
+    /// not already know.
     /// </summary>
-    Task<Result<PostRevisionPage>> ListAsync(ListPostRevisionsRequest request, CancellationToken cancellationToken);
+    Task<Result<PostRevisionPage>> ListAsync(
+        AccountId account,
+        string siteSlug,
+        ListPostRevisionsRequest request,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// What changed between two versions of the post, field by field and block by block. Either side may be the working
@@ -39,24 +45,34 @@ public interface IPostRevisionsFacade
     /// a version with itself is an empty comparison, not an error. Otherwise
     /// <see cref="PostErrors.PostNotFound"/>, <see cref="PostErrors.RevisionNotFound"/>, or a validation error.
     /// </summary>
-    Task<Result<PostRevisionComparison>> CompareAsync(ComparePostRevisionsRequest request, CancellationToken cancellationToken);
+    Task<Result<PostRevisionComparison>> CompareAsync(
+        AccountId account,
+        string siteSlug,
+        ComparePostRevisionsRequest request,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Puts a revision's words back into the working copy and saves the result as a new draft revision, if the post is
-    /// still the version the caller read. The post's address and status never move with it (PP5.15 owns a published post's
-    /// slug). The words as they stand are saved first, so a restore can be undone from history alone. A revision whose
-    /// words the post already holds changes nothing (<see cref="PostRevisionRestored.Changed"/> false). Otherwise
-    /// <see cref="PostErrors.PostNotFound"/>, <see cref="PostErrors.RevisionNotFound"/>,
-    /// <see cref="PostErrors.PostChanged"/> (nothing saved), or a validation error.
+    /// still the version the caller read. The post's address, status, byline, and filing never move with it (PP5.15 owns a
+    /// published post's slug). The words as they stand are saved first, so a restore can be undone from history alone, and
+    /// the answer names that revision (<see cref="PostRevisionRestored.Kept"/>). A revision whose words the post already
+    /// holds changes nothing (<see cref="PostRevisionRestored.Changed"/> false). A restore is a save: a post in the trash
+    /// is <see cref="PostErrors.PostDeleted"/>, and a recipe card the revision shows is checked as the site's own, at that
+    /// card's place in the body (RCP-009). Otherwise <see cref="PostErrors.PostNotFound"/>,
+    /// <see cref="PostErrors.RevisionNotFound"/>, <see cref="PostErrors.PostChanged"/> (nothing saved), or a validation
+    /// error.
     /// <para>
     /// This is the one call here that moves the post, so it is not safe to repeat by itself: a retry whose first attempt
     /// landed meets a version that has moved and is answered <see cref="PostErrors.PostChanged"/>, with the restore already
-    /// done. A route over it takes <c>Idempotency-Key</c> so a lost answer can be asked for again (api-contract.md), and
-    /// says so (PP5.6). A retry inside one call - a commit that landed and lost its answer - finds its own revisions and
-    /// adds nothing.
+    /// done. Its route takes <c>Idempotency-Key</c> so a lost answer can be asked for again (api-contract.md), and says so.
+    /// A retry inside one call - a commit that landed and lost its answer - finds its own revisions and adds nothing.
     /// </para>
     /// </summary>
-    Task<Result<PostRevisionRestored>> RestoreAsync(RestorePostRevisionRequest request, CancellationToken cancellationToken);
+    Task<Result<PostRevisionRestored>> RestoreAsync(
+        AccountId account,
+        string siteSlug,
+        RestorePostRevisionRequest request,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>Save the post's working copy as a draft revision.</summary>
@@ -85,8 +101,14 @@ public sealed record ComparePostRevisionsRequest(PostId PostId, PostRevisionId? 
 /// <summary>Put a revision's words back into the working copy.</summary>
 /// <param name="PostId">The post, on the request's site.</param>
 /// <param name="Revision">The revision to put back, one of this post's.</param>
-/// <param name="ExpectedVersion">The post's version as the caller read it (8 bytes); a post changed since is refused.</param>
-public sealed record RestorePostRevisionRequest(PostId PostId, PostRevisionId Revision, byte[]? ExpectedVersion);
+/// <param name="Version">
+/// The post's version exactly as it was read (<see cref="PostDetail.Version"/>); a post changed since is refused.
+/// </param>
+public sealed record RestorePostRevisionRequest(PostId PostId, PostRevisionId Revision, string? Version);
+
+/// <summary>What a restore's route reads from its body: the post and the version come from its address (PP5.12).</summary>
+/// <param name="Version">Required: the post's version exactly as it was read.</param>
+public sealed record RestorePostRevisionBody(string? Version);
 
 /// <summary>
 /// What a save of the working copy ended with. Kebab-case wire names, a wire contract, never renamed: the editor reads them
@@ -115,7 +137,7 @@ public enum PostRevisionSaveOutcome
 /// <param name="Number">Its number among the post's revisions of either kind, from 1.</param>
 /// <param name="At">When that revision was made (UTC).</param>
 /// <param name="Outcome">Whether a revision was written, and if not, why not.</param>
-public sealed record PostRevisionSaved(PostRevisionId Id, int Number, DateTimeOffset At, PostRevisionSaveOutcome Outcome);
+public sealed record PostRevisionSaved(Guid Id, int Number, DateTimeOffset At, PostRevisionSaveOutcome Outcome);
 
 /// <summary>A page of a post's history, newest first.</summary>
 /// <param name="Items">The revisions.</param>
@@ -127,9 +149,14 @@ public sealed record PostRevisionPage(IReadOnlyList<PostRevisionSummary> Items, 
 /// <param name="Number">Its number among the post's revisions, from 1.</param>
 /// <param name="Kind">A draft save point, or what readers were shown.</param>
 /// <param name="At">When it was made (UTC).</param>
-public sealed record PostRevisionSummary(PostRevisionId Id, int Number, PostRevisionKind Kind, DateTimeOffset At);
+public sealed record PostRevisionSummary(Guid Id, int Number, PostRevisionKind Kind, DateTimeOffset At);
 
-/// <summary>What a restore ended with.</summary>
+/// <summary>What a restore ended with: the post as it now stands, and what the restore did to its history.</summary>
+/// <param name="Current">
+/// The post's working copy after the restore, whole, with the version its next save has to send (PP5.6's hand-off): the
+/// editor carries on from this, never from what it held before. Its <see cref="PostDetail.Revision"/> is the new revision,
+/// or none when nothing changed.
+/// </param>
 /// <param name="Changed">
 /// Whether the working copy moved. False when the post already held exactly the revision's words, and nothing was saved.
 /// </param>
@@ -141,12 +168,17 @@ public sealed record PostRevisionSummary(PostRevisionId Id, int Number, PostRevi
 /// </param>
 /// <param name="Number">That revision's number.</param>
 /// <param name="At">When that revision was made (UTC).</param>
-/// <remarks>
-/// It carries neither the post's new version nor the restored words, so a route over it answers with the post itself - the
-/// words and the version its next save has to send - rather than this alone; otherwise the editor's next autosave is
-/// refused as changed (PP5.6, PP5.12).
-/// </remarks>
-public sealed record PostRevisionRestored(bool Changed, PostRevisionId Revision, int Number, DateTimeOffset At);
+/// <param name="Kept">
+/// The revision that holds the words the restore replaced - the one it kept first, or the latest draft revision when that
+/// already held them - so restoring it undoes this restore. None when nothing changed.
+/// </param>
+public sealed record PostRevisionRestored(
+    PostDetail Current,
+    bool Changed,
+    Guid Revision,
+    int Number,
+    DateTimeOffset At,
+    Guid? Kept);
 
 /// <summary>
 /// One side of a comparison: a revision, or the working copy as it stands. Kebab-case names are a wire contract.
@@ -154,7 +186,7 @@ public sealed record PostRevisionRestored(bool Changed, PostRevisionId Revision,
 /// <param name="Revision">The revision's id, or null for the working copy.</param>
 /// <param name="Number">The revision's number, or null for the working copy.</param>
 /// <param name="At">When the revision was made, or when the working copy was last saved (UTC).</param>
-public sealed record PostRevisionSide(PostRevisionId? Revision, int? Number, DateTimeOffset At);
+public sealed record PostRevisionSide(Guid? Revision, int? Number, DateTimeOffset At);
 
 /// <summary>
 /// What changed between two versions of a post (POST-003): the fields, each with both values, and the body as a list of

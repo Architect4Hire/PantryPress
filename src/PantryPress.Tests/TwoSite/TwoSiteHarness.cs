@@ -133,6 +133,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
                 ["RateLimits:PostReadsPerAccountPerMinute"] = "100000",
                 ["RateLimits:PostSavesPerAccountPerMinute"] = "100000",
                 ["RateLimits:PostCreatesPerAccountPerMinute"] = "100000",
+                ["RateLimits:PostComparesPerAccountPerMinute"] = "100000",
                 ["Sites:UnconfirmedAccountSiteLimit"] = "100000",
             };
             foreach (var (key, value) in apiSettings ?? new Dictionary<string, string?>())

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Results;
 using PantryPress.Domain.Managers.Tenancy;
+using PantryPress.Domain.Modules.Accounts.Contracts;
 using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
@@ -30,7 +31,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task A_revision_is_isolated_and_append_only()
     {
-        var world = await _harness.SeedAsync("prs-iso");
+        var world = await SeedAsync("prs-iso");
 
         await TwoSiteChecks.AssertAppendOnlySiteOwnedIsolatedAsync<PostRevision>(
             _harness.Services,
@@ -54,7 +55,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task The_locked_read_sees_only_the_entered_sites_post()
     {
-        var world = await _harness.SeedAsync("prs-lock");
+        var world = await SeedAsync("prs-lock");
         var ids = new List<PostId>();
 
         await TwoSiteChecks.AssertReadPathIsolatedAsync<Post>(
@@ -95,7 +96,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task The_locked_read_never_crosses_to_a_twin_with_the_same_id()
     {
-        var world = await _harness.SeedAsync("prs-twin-lock");
+        var world = await SeedAsync("prs-twin-lock");
         var id = new PostId(Guid.NewGuid());
         await _harness.ChangeAsync(world.A.Id, db => db.Add(Titled(id, "A's tart")));
         await _harness.ChangeAsync(world.B.Id, db => db.Add(Titled(id, "B's tart")));
@@ -116,7 +117,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task The_locked_read_locks_one_row_on_a_hit_and_none_on_a_miss()
     {
-        var world = await _harness.SeedAsync("prs-gap");
+        var world = await SeedAsync("prs-gap");
         var mine = new PostId(Guid.NewGuid());
         var theirs = new PostId(Guid.NewGuid());
         await _harness.ChangeAsync(world.A.Id, db => db.Add(Titled(mine, "A's tart")));
@@ -149,7 +150,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task The_revision_reads_see_only_the_entered_sites_revisions()
     {
-        var world = await _harness.SeedAsync("prs-reads");
+        var world = await SeedAsync("prs-reads");
         var made = new List<PostRevision>();
 
         await TwoSiteChecks.AssertReadPathIsolatedAsync<PostRevision>(
@@ -182,6 +183,16 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
                         keys.Add([site, head.Id]);
                     }
 
+                    // The restore retry's read: the latest draft below a number (PP5.12).
+                    if (await revisions.FindLatestAsync(
+                        revision.PostId,
+                        PostRevisionKind.Draft,
+                        CancellationToken.None,
+                        below: revision.Number + 1) is { } below)
+                    {
+                        keys.Add([site, below.Id]);
+                    }
+
                     if (await revisions.FindContentAsync(revision.Id, revision.PostId, CancellationToken.None) is { } content)
                     {
                         keys.Add([site, content.Id]);
@@ -202,7 +213,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task The_retry_check_never_meets_another_sites_revision_with_the_same_id()
     {
-        var world = await _harness.SeedAsync("prs-landed");
+        var world = await SeedAsync("prs-landed");
         var post = PostRows.NewPost();
         await _harness.ChangeAsync(world.B.Id, db => db.Add(post));
         var theirs = PostRevisionSchemaTests.NewRevision(post.Id, 5, "{}");
@@ -214,7 +225,9 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
         Assert.Null(await revisions.FindLandedAsync(theirs.Id, post.Id, CancellationToken.None));
         Assert.Null(await revisions.FindLatestNumberAsync(post.Id, CancellationToken.None));
         Assert.Null(await revisions.FindLatestAsync(post.Id, PostRevisionKind.Draft, CancellationToken.None));
+        Assert.Null(await revisions.FindLatestAsync(post.Id, PostRevisionKind.Draft, CancellationToken.None, below: 6));
         Assert.Null(await revisions.FindContentAsync(theirs.Id, post.Id, CancellationToken.None));
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<PostRepository>().FindBylineAsync(post.Id, CancellationToken.None));
         Assert.Empty(await revisions.ListAsync(post.Id, 10, null, CancellationToken.None));
     }
 
@@ -223,7 +236,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task As_post_is_answered_to_B_like_a_post_that_never_existed()
     {
-        var world = await _harness.SeedAsync("prs-facade");
+        var world = await SeedAsync("prs-facade");
         var post = PostRows.NewPost();
         await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
         var mine = Succeeded(await SaveAsync(world.A.Id, post.Id));
@@ -259,7 +272,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task As_revision_is_no_revision_of_Bs_post()
     {
-        var world = await _harness.SeedAsync("prs-revision");
+        var world = await SeedAsync("prs-revision");
         var theirs = PostRows.NewPost();
         var mine = PostRows.NewPost();
         await _harness.ChangeAsync(world.A.Id, db => db.Add(theirs));
@@ -268,8 +281,9 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
         var before = await TitleAsync(world.B.Id, mine.Id);
 
         Assert.Equal(PostErrors.RevisionNotFound, await RestoreAsync(world.B.Id, mine.Id, hers.Id));
-        Assert.Equal(PostErrors.RevisionNotFound, await RestoreAsync(world.B.Id, mine.Id, new PostRevisionId(Guid.NewGuid())));
+        Assert.Equal(PostErrors.RevisionNotFound, await RestoreAsync(world.B.Id, mine.Id, Guid.NewGuid()));
         Assert.Equal(PostErrors.RevisionNotFound, await CompareAsync(world.B.Id, mine.Id, hers.Id));
+        Assert.Equal(PostErrors.RevisionNotFound, await CompareToAsync(world.B.Id, mine.Id, hers.Id));
 
         Assert.Equal(before, await TitleAsync(world.B.Id, mine.Id));
         Assert.Equal(0, await CountAsync(world.B.Id, mine.Id));
@@ -280,7 +294,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task Twin_posts_are_numbered_and_frozen_per_site()
     {
-        var world = await _harness.SeedAsync("prs-twin");
+        var world = await SeedAsync("prs-twin");
         var id = new PostId(Guid.NewGuid());
         await _harness.ChangeAsync(world.A.Id, db => db.Add(Titled(id, "A's tart")));
         await _harness.ChangeAsync(world.B.Id, db => db.Add(Titled(id, "B's tart")));
@@ -301,7 +315,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task A_save_is_never_a_repeat_of_another_sites_revision()
     {
-        var world = await _harness.SeedAsync("prs-repeat");
+        var world = await SeedAsync("prs-repeat");
         var id = new PostId(Guid.NewGuid());
         await _harness.ChangeAsync(world.A.Id, db => db.Add(Titled(id, "The same words")));
         await _harness.ChangeAsync(world.B.Id, db => db.Add(Titled(id, "The same words")));
@@ -315,7 +329,7 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
         // The same words, so the same hash: the hash alone never crosses a site, because every read is filtered first.
         await using var scope = _harness.In(world.B.Id);
         var theirs = await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<PostRevision>()
-            .AsNoTracking().SingleAsync(r => r.Id == b.Id);
+            .AsNoTracking().SingleAsync(r => r.Id == new PostRevisionId(b.Id));
         Assert.Equal(world.B.Id, theirs.SiteId);
         Assert.Equal(1, theirs.Number);
     }
@@ -324,18 +338,34 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     [Fact]
     public async Task A_comparison_never_crosses_sites()
     {
-        var world = await _harness.SeedAsync("prs-compare");
+        var world = await SeedAsync("prs-compare");
         var post = PostRows.NewPost();
         await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
         var first = Succeeded(await SaveAsync(world.A.Id, post.Id));
 
         await using var scope = _harness.In(world.B.Id);
+        var (account, slug) = Caller(world.B.Id);
         var result = await scope.ServiceProvider.GetRequiredService<IPostRevisionsFacade>().CompareAsync(
-            new ComparePostRevisionsRequest(post.Id, first.Id, null),
+            account,
+            slug,
+            new ComparePostRevisionsRequest(post.Id, new PostRevisionId(first.Id), null),
             CancellationToken.None);
 
         Assert.Equal(PostErrors.PostNotFound, result.Error);
     }
+
+    // Each site's owner is who asks for that site: the owner reaches every post, so a refusal is the site's alone.
+    private readonly Dictionary<SiteId, SeededSite> _sites = [];
+
+    private async Task<TwoSiteWorld> SeedAsync(string prefix)
+    {
+        var world = await _harness.SeedAsync(prefix);
+        _sites[world.A.Id] = world.A;
+        _sites[world.B.Id] = world.B;
+        return world;
+    }
+
+    private (AccountId Account, string Slug) Caller(SiteId site) => (_sites[site].Owner, _sites[site].Slug);
 
     private static Post Titled(PostId id, string title, string slug = "lemon-tart")
     {
@@ -370,23 +400,89 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
     private async Task<Error?> ListAsync(SiteId site, PostId post)
     {
         await using var scope = _harness.In(site);
+        var (account, slug) = Caller(site);
         return (await scope.ServiceProvider.GetRequiredService<IPostRevisionsFacade>()
-            .ListAsync(new ListPostRevisionsRequest(post), CancellationToken.None)).Error;
+            .ListAsync(account, slug, new ListPostRevisionsRequest(post), CancellationToken.None)).Error;
     }
 
-    private async Task<Error?> CompareAsync(SiteId site, PostId post, PostRevisionId revision)
+    private async Task<Error?> CompareAsync(SiteId site, PostId post, Guid revision)
     {
         await using var scope = _harness.In(site);
+        var (account, slug) = Caller(site);
         return (await scope.ServiceProvider.GetRequiredService<IPostRevisionsFacade>()
-            .CompareAsync(new ComparePostRevisionsRequest(post, revision, null), CancellationToken.None)).Error;
+            .CompareAsync(
+                account,
+                slug,
+                new ComparePostRevisionsRequest(post, new PostRevisionId(revision), null),
+                CancellationToken.None)).Error;
     }
 
-    private async Task<Error?> RestoreAsync(SiteId site, PostId post, PostRevisionId revision, SiteId? versionFrom = null)
+    // The newer side of a comparison is looked up as the older side is.
+    private async Task<Error?> CompareToAsync(SiteId site, PostId post, Guid revision)
+    {
+        await using var scope = _harness.In(site);
+        var (account, slug) = Caller(site);
+        return (await scope.ServiceProvider.GetRequiredService<IPostRevisionsFacade>()
+            .CompareAsync(
+                account,
+                slug,
+                new ComparePostRevisionsRequest(post, null, new PostRevisionId(revision)),
+                CancellationToken.None)).Error;
+    }
+
+    // tenancy.md rule 4: a caller's role is the entered site's. A slug naming another site - one the caller is a member of -
+    // is a bug in the request's plumbing, never an answer about that site, so every call throws and neither site moves.
+    [Fact]
+    public async Task A_slug_naming_another_site_than_the_one_entered_throws_on_every_call()
+    {
+        var world = await SeedAsync("prs-slug");
+        var post = PostRows.NewPost();
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
+        var mine = Succeeded(await SaveAsync(world.A.Id, post.Id));
+        var before = await RowAsync(world.A.Id, post.Id);
+        var version = PostVersion.Write(await VersionAsync(world.A.Id, post.Id));
+
+        await using (var scope = _harness.In(world.A.Id))
+        {
+            var facade = scope.ServiceProvider.GetRequiredService<IPostRevisionsFacade>();
+            var posts = scope.ServiceProvider.GetRequiredService<IPostsFacade>();
+            var revision = new PostRevisionId(mine.Id);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => facade.ListAsync(world.Shared, world.B.Slug, new ListPostRevisionsRequest(post.Id), CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => facade.CompareAsync(
+                    world.Shared,
+                    world.B.Slug,
+                    new ComparePostRevisionsRequest(post.Id, revision, null),
+                    CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => facade.RestoreAsync(
+                    world.Shared,
+                    world.B.Slug,
+                    new RestorePostRevisionRequest(post.Id, revision, version),
+                    CancellationToken.None));
+
+            // The post's own routes ask the same question through the same PostCaller.
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => posts.GetAsync(world.Shared, world.B.Slug, post.Id, CancellationToken.None));
+        }
+
+        Assert.Equal(before, await RowAsync(world.A.Id, post.Id));
+        Assert.Equal(1, await CountAsync(world.A.Id, post.Id));
+    }
+
+    private async Task<Error?> RestoreAsync(SiteId site, PostId post, Guid revision, SiteId? versionFrom = null)
     {
         var version = await VersionAsync(versionFrom ?? site, post);
         await using var scope = _harness.In(site);
+        var (account, slug) = Caller(site);
         return (await scope.ServiceProvider.GetRequiredService<IPostRevisionsFacade>()
-            .RestoreAsync(new RestorePostRevisionRequest(post, revision, version), CancellationToken.None)).Error;
+            .RestoreAsync(
+                account,
+                slug,
+                new RestorePostRevisionRequest(post, new PostRevisionId(revision), PostVersion.Write(version)),
+                CancellationToken.None)).Error;
     }
 
     private async Task<int> CountAsync(SiteId site, PostId post)
@@ -422,11 +518,11 @@ public sealed class PostRevisionsTwoSiteTests(MigratedDatabase database) : IAsyn
             .Where(p => p.Id == post).Select(p => p.Title).SingleAsync();
     }
 
-    private async Task<string> FrozenTitleAsync(SiteId site, PostRevisionId revision)
+    private async Task<string> FrozenTitleAsync(SiteId site, Guid revision)
     {
         await using var scope = _harness.In(site);
         var row = await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<PostRevision>()
-            .AsNoTracking().SingleAsync(r => r.Id == revision);
+            .AsNoTracking().SingleAsync(r => r.Id == new PostRevisionId(revision));
         return PostSnapshotJson.Read(row.SnapshotVersion, row.Snapshot).Title;
     }
 

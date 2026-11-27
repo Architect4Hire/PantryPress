@@ -30,6 +30,8 @@ public static class PostsServiceCollectionExtensions
         services.AddScoped<PostRepository>();
         services.AddScoped<PostRevisionRepository>();
         services.AddScoped<PostsUnitOfWork>();
+        services.AddScoped<PostCaller>();
+        services.AddScoped<PostRecipeCards>();
         services.AddScoped<PostRevisionsDataLayer>();
         services.AddScoped<IValidator<SaveDraftRevisionRequest>, SaveDraftRevisionRequestValidator>();
         services.AddScoped<IValidator<ListPostRevisionsRequest>, ListPostRevisionsRequestValidator>();

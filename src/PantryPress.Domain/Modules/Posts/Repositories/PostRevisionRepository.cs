@@ -34,10 +34,17 @@ internal sealed class PostRevisionRepository(PantryPressDbContext db)
     public Task<int?> FindLatestNumberAsync(PostId post, CancellationToken cancellationToken) =>
         db.Set<PostRevision>().Where(r => r.PostId == post).MaxAsync(r => (int?)r.Number, cancellationToken);
 
-    /// <summary>The post's latest revision of <paramref name="kind"/>, or null.</summary>
-    public Task<PostRevisionHead?> FindLatestAsync(PostId post, PostRevisionKind kind, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// The post's latest revision of <paramref name="kind"/>, or null - numbered below <paramref name="below"/> when one is
+    /// given, which is how a restore's retry finds the draft its first attempt went back to.
+    /// </summary>
+    public Task<PostRevisionHead?> FindLatestAsync(
+        PostId post,
+        PostRevisionKind kind,
+        CancellationToken cancellationToken,
+        int? below = null) =>
         db.Set<PostRevision>()
-            .Where(r => r.PostId == post && r.Kind == kind)
+            .Where(r => r.PostId == post && r.Kind == kind && (below == null || r.Number < below))
             .OrderByDescending(r => r.Number)
             .Select(r => new PostRevisionHead(r.Id, r.Number, r.ContentHash, r.CreatedAt))
             .FirstOrDefaultAsync(cancellationToken);

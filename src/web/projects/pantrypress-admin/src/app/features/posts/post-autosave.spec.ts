@@ -1,6 +1,6 @@
 import type { ApiProblem, ApiResult } from '../../core/api/api-problem';
 import type { PostDraft } from '../../core/posts/post-drafts';
-import type { PostContent, PostDetail } from '../../core/posts/posts-client';
+import type { PostContent, PostDetail, PostRevisionRestored } from '../../core/posts/posts-client';
 import {
   NEEDS_TITLE,
   PostAutosave,
@@ -21,7 +21,13 @@ type Call =
       readonly content: PostContent;
       readonly key: string;
     }
-  | { readonly kind: 'get' | 'restore' };
+  | { readonly kind: 'get' | 'restore' }
+  | {
+      readonly kind: 'restoreRevision';
+      readonly revision: string;
+      readonly version: string;
+      readonly key: string;
+    };
 
 class FakePosts {
   readonly calls: Call[] = [];
@@ -42,6 +48,30 @@ class FakePosts {
   get = () => {
     this.calls.push({ kind: 'get' });
     return Promise.resolve({ ok: true as const, status: 200, value: this.latest });
+  };
+  readonly restoreAnswers: ApiResult<PostRevisionRestored>[] = [];
+  restoreRevision = (
+    _slug: string,
+    _id: string,
+    revision: string,
+    version: string,
+    key: string,
+  ): Promise<ApiResult<PostRevisionRestored>> => {
+    this.calls.push({ kind: 'restoreRevision', revision, version, key });
+    return Promise.resolve(
+      this.restoreAnswers.shift() ?? {
+        ok: true,
+        status: 200,
+        value: {
+          current: postDetail({ version: `${version}r`, title: 'Old words' }),
+          changed: true,
+          revision: 'r-new',
+          number: 4,
+          at: '2026-11-27T10:00:00Z',
+          kept: 'r-kept',
+        },
+      },
+    );
   };
   restore = (): Promise<ApiResult<void>> => {
     this.calls.push({ kind: 'restore' });
@@ -377,5 +407,152 @@ describe('the post autosave (PP5.11, PNFR-007)', () => {
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 3);
     expect(posts.calls).toHaveLength(1);
     expect((posts.calls[0] as { content: PostContent }).content.slug).toBe('pie-two');
+  });
+});
+
+describe('putting a version back (PP5.12, POST-003)', () => {
+  it('saves what is waiting first, then puts the version back at the version that save answered', async () => {
+    const { autosave, posts, drafts } = setUp();
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'Typed just now' }, autosave.fields()));
+
+    const pending = autosave.restoreVersion('r-3', () => 'restore-key');
+    await vi.advanceTimersByTimeAsync(100);
+    const outcome = await pending;
+
+    expect(posts.calls).toEqual([
+      expect.objectContaining({ kind: 'update', version: 'AAAAAAAAB9A=' }),
+      { kind: 'restoreRevision', revision: 'r-3', version: 'AAAAAAAAB9A=+', key: 'restore-key' },
+    ]);
+    expect(outcome.kind).toBe('restored');
+    // The answer is where saving carries on from: its version, its words, and nothing left waiting here.
+    expect(autosave.base()?.version).toBe('AAAAAAAAB9A=+r');
+    expect(autosave.fields().title).toBe('Old words');
+    expect(autosave.hasEdits()).toBe(false);
+    expect(autosave.view()).toEqual({ state: 'saved' });
+    expect(drafts.kept.size).toBe(0);
+
+    // The next edit is saved at the restored version.
+    autosave.edit(typed({ excerpt: 'After' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(posts.calls[2]).toEqual(
+      expect.objectContaining({ kind: 'update', version: 'AAAAAAAAB9A=+r' }),
+    );
+  });
+
+  it('puts nothing back while an edit here cannot be saved', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    posts.answers.push({
+      ok: false,
+      problem: problem(400, 'validation-failed', { errors: { 'content.excerpt': ['Too long.'] } }),
+    });
+    autosave.edit(typed({ excerpt: 'x'.repeat(5) }, autosave.fields()));
+
+    const pending = autosave.restoreVersion('r-3', () => 'k');
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(await pending).toEqual({ kind: 'unsaved', needsFixing: true });
+    expect(posts.calls.map((call) => call.kind)).toEqual(['update']);
+  });
+
+  it('asks nothing while saving has stopped', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail({ deletedAt: '2026-11-27T09:00:00Z' }));
+
+    expect(await autosave.restoreVersion('r-3', () => 'k')).toEqual({ kind: 'stopped' });
+    expect(posts.calls).toEqual([]);
+  });
+
+  it('shows the newest copy when the post changed somewhere else, and puts nothing back', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    posts.restoreAnswers.push({ ok: false, problem: problem(409, 'post-changed') });
+    posts.latest = postDetail({ version: 'v9', title: 'Changed elsewhere' });
+
+    expect(await autosave.restoreVersion('r-3', () => 'k')).toEqual({ kind: 'changed' });
+    expect(autosave.base()?.version).toBe('v9');
+    expect(autosave.fields().title).toBe('Changed elsewhere');
+    expect(autosave.stop()).toBeNull();
+  });
+
+  it('stops saving for a post in the trash', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    posts.restoreAnswers.push({ ok: false, problem: problem(409, 'post-deleted') });
+
+    expect(await autosave.restoreVersion('r-3', () => 'k')).toEqual({ kind: 'stopped' });
+    expect(autosave.stop()).toBe('deleted');
+  });
+
+  it('says an unanswered request may be sent again, and changes nothing here', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    posts.restoreAnswers.push({ ok: false, problem: problem(0, 'unreachable') });
+    posts.restoreAnswers.push({ ok: false, problem: problem(400, 'validation-failed') });
+
+    expect(await autosave.restoreVersion('r-3', () => 'k')).toEqual(
+      expect.objectContaining({ kind: 'failed', again: true }),
+    );
+    expect(await autosave.restoreVersion('r-3', () => 'k')).toEqual(
+      expect.objectContaining({ kind: 'failed', again: false }),
+    );
+    expect(autosave.base()?.version).toBe('AAAAAAAAB9A=');
+  });
+
+  it('sends a session that ended to sign in', async () => {
+    const { autosave, posts, signedOut } = setUp();
+    autosave.startWith(postDetail());
+    posts.restoreAnswers.push({ ok: false, problem: problem(401, 'session-ended') });
+
+    await autosave.restoreVersion('r-3', () => 'k');
+
+    expect(signedOut.map((p) => p.code)).toEqual(['session-ended']);
+  });
+
+  it('asks for the key of the version it sends, so a request that moved never reuses one', async () => {
+    const { autosave } = setUp();
+    autosave.startWith(postDetail());
+    const asked: string[] = [];
+
+    await autosave.restoreVersion('r-3', (version) => {
+      asked.push(version);
+      return `key-for-${version}`;
+    });
+
+    expect(asked).toEqual(['AAAAAAAAB9A=']);
+  });
+
+  it('keeps what was typed while a version was being put back, and saves it next', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    let land: (value: ApiResult<PostRevisionRestored>) => void = () => undefined;
+    posts.restoreRevision = (_s, _i, revision, version, key) => {
+      posts.calls.push({ kind: 'restoreRevision', revision, version, key });
+      return new Promise((resolve) => (land = resolve));
+    };
+
+    const pending = autosave.restoreVersion('r-3', () => 'k');
+    await vi.advanceTimersByTimeAsync(0);
+    autosave.edit(typed({ excerpt: 'Typed meanwhile' }, autosave.fields()));
+    land({
+      ok: true,
+      status: 200,
+      value: {
+        current: postDetail({ version: 'vr', title: 'Old words' }),
+        changed: true,
+        revision: 'r-new',
+        number: 4,
+        at: '2026-11-27T10:00:00Z',
+        kept: 'r-kept',
+      },
+    });
+    await pending;
+
+    expect(autosave.fields()).toEqual(
+      expect.objectContaining({ title: 'Old words', excerpt: 'Typed meanwhile' }),
+    );
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(posts.calls.at(-1)).toEqual(expect.objectContaining({ kind: 'update', version: 'vr' }));
   });
 });

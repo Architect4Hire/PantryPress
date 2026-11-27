@@ -6,6 +6,7 @@ using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Results;
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Managers.Time;
+using PantryPress.Domain.Modules.Accounts.Contracts;
 using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
@@ -27,6 +28,7 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
     private static readonly DateTimeOffset Start = new(2026, 11, 26, 9, 0, 0, TimeSpan.Zero);
 
     private readonly MovableClock _clock = new(Start);
+    private readonly Dictionary<SiteId, SeededSite> _sites = [];
     private TwoSiteHarness _harness = null!;
 
     public async Task InitializeAsync() =>
@@ -321,6 +323,7 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
     public async Task History_of_a_post_this_site_does_not_have_is_not_found()
     {
         var world = await _harness.SeedAsync("prf-list-missing");
+        _sites[world.A.Id] = world.A;
 
         Assert.Equal(PostErrors.PostNotFound, (await ListAsync(world.A.Id, new PostId(Guid.NewGuid()))).Error);
     }
@@ -401,7 +404,7 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         var elsewhere = Succeeded(await SaveAsync(site, other.Id, await VersionAsync(site, other.Id)));
 
         Assert.Equal(PostErrors.RevisionNotFound, (await CompareAsync(site, post.Id, elsewhere.Id, null)).Error);
-        Assert.Equal(PostErrors.RevisionNotFound, (await CompareAsync(site, post.Id, null, new PostRevisionId(Guid.NewGuid()))).Error);
+        Assert.Equal(PostErrors.RevisionNotFound, (await CompareAsync(site, post.Id, null, Guid.NewGuid())).Error);
     }
 
     // A restore brings the words back, writes a new draft revision of them, and keeps the words it overwrote first, so
@@ -434,8 +437,18 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         Assert.Equal("Lime tart", Title(history[1]));
         Assert.Equal("Lemon tart", Title(history[2]));
 
+        // The answer names the kept revision and carries the post as it now stands, with the version its next save sends.
+        Assert.Equal(history[1].Id.Value, restored.Kept);
+        Assert.Equal(history[2].Id.Value, restored.Revision);
+        Assert.Equal(
+            ("Lemon tart", "lime-tart", PostVersion.Write(read.Version)),
+            (restored.Current.Title, restored.Current.Slug, restored.Current.Version));
+        Assert.Equal(
+            (history[2].Id.Value, 3, PostRevisionSaveOutcome.Created),
+            (restored.Current.Revision!.Id, restored.Current.Revision.Number, restored.Current.Revision.Outcome));
+
         // And the kept revision puts the overwriting words back, so the restore can be undone from history alone.
-        var undone = Succeeded(await RestoreAsync(site, post.Id, history[1].Id, await VersionAsync(site, post.Id)));
+        var undone = Succeeded(await RestoreAsync(site, post.Id, restored.Kept!.Value, await VersionAsync(site, post.Id)));
         Assert.True(undone.Changed);
         Assert.Equal("Lime tart", (await PostAsync(site, post.Id)).Title);
     }
@@ -453,7 +466,11 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         var restored = Succeeded(await RestoreAsync(site, post.Id, first.Id, await VersionAsync(site, post.Id)));
 
         Assert.Equal((true, 3), (restored.Changed, restored.Number));
-        Assert.Equal([1, 2, 3], (await RevisionsAsync(site, post.Id)).Select(r => r.Number));
+        var history = await RevisionsAsync(site, post.Id);
+        Assert.Equal([1, 2, 3], history.Select(r => r.Number));
+
+        // What it would have kept is already revision 2, so that is the one to go back to.
+        Assert.Equal(history[1].Id.Value, restored.Kept);
     }
 
     // Restoring words the post already holds changes nothing, and adds nothing: the answer names the version asked for.
@@ -467,6 +484,9 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         var restored = Succeeded(await RestoreAsync(site, post.Id, first.Id, version));
 
         Assert.Equal((false, first.Id, 1, Start), (restored.Changed, restored.Revision, restored.Number, restored.At));
+        Assert.Null(restored.Kept);
+        Assert.Null(restored.Current.Revision);
+        Assert.Equal(PostVersion.Write(version), restored.Current.Version);
         Assert.Equal(1, await CountAsync(site, post.Id));
         Assert.Equal(version, await VersionAsync(site, post.Id));
     }
@@ -537,7 +557,7 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
     {
         var (site, post) = await SeedPostAsync("prf-restore-missing");
 
-        var result = await RestoreAsync(site, post.Id, new PostRevisionId(Guid.NewGuid()), await VersionAsync(site, post.Id));
+        var result = await RestoreAsync(site, post.Id, Guid.NewGuid(), await VersionAsync(site, post.Id));
 
         Assert.Equal(PostErrors.RevisionNotFound, result.Error);
         Assert.Equal(0, await CountAsync(site, post.Id));
@@ -730,7 +750,7 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         await _harness.ChangeAsync(site, db => db.Add(planted));
         _clock.Now = Start.AddDays(1);
 
-        var restored = Succeeded(await RestoreAsync(site, post.Id, planted.Id, await VersionAsync(site, post.Id)));
+        var restored = Succeeded(await RestoreAsync(site, post.Id, planted.Id.Value, await VersionAsync(site, post.Id)));
 
         Assert.True(restored.Changed);
         Assert.Equal("As readers saw it", (await PostAsync(site, post.Id)).Title);
@@ -757,6 +777,41 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         Assert.Equal((restored.Number, PostRevisionSaveOutcome.Coalesced), (saved.Number, saved.Outcome));
     }
 
+    // When history already holds the words a restore replaces, the restore keeps nothing and names the latest draft as
+    // the one to go back to - and a retry of an attempt whose commit landed names the very same draft, even with a
+    // published revision numbered after it (PP5.14 writes those), so Undo never puts back what readers were shown.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_restore_names_the_draft_that_already_held_the_words_on_a_retry_too(bool landed)
+    {
+        var fault = new LandedCommitFault();
+        await using var retrying = await TwoSiteHarness.CreateAsync(
+            database,
+            configure: landed ? fault.Configure : _ => { },
+            domainServices: s => s.AddSingleton<IClock>(_clock));
+        var (site, post) = await SeedPostAsync(landed ? "prf-kept-landed" : "prf-kept-first");
+        var first = Succeeded(await SaveAsync(site, post.Id, await VersionAsync(site, post.Id)));
+        _clock.Now = Start.Add(PostRevisionRules.CoalescingWindow);
+        await EditAsync(site, post.Id, p => p.Title = "Lime tart");
+        var draft = Succeeded(await SaveAsync(site, post.Id, await VersionAsync(site, post.Id)));
+        var published = PostSnapshotJson.Write(PostSnapshot.Of(post) with { Title = "As readers saw it" });
+        await _harness.ChangeAsync(site, db => db.Add(Planted(post.Id, 3, published.Json)));
+        _clock.Now = _clock.Now.AddDays(1);
+
+        await using var scope = retrying.In(site);
+        var (account, slug) = Caller(site);
+        var restored = Succeeded(await Facade(scope).RestoreAsync(
+            account,
+            slug,
+            Restore(post.Id, first.Id, await VersionAsync(site, post.Id)),
+            CancellationToken.None));
+
+        Assert.Equal(landed ? 2 : 0, fault.Attempts);
+        Assert.Equal((true, 4, draft.Id), (restored.Changed, restored.Number, restored.Kept));
+        Assert.Equal([1, 2, 3, 4], (await RevisionsAsync(site, post.Id)).Select(r => r.Number));
+    }
+
     // A restore whose commit landed and lost its answer is retried into its own rows: never a second restore, and never a
     // second pair of revisions.
     [Fact]
@@ -774,14 +829,20 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         var version = await VersionAsync(site, post.Id);
 
         await using var scope = retrying.In(site);
+        var (account, slug) = Caller(site);
         var restored = Succeeded(await Facade(scope).RestoreAsync(
-            new RestorePostRevisionRequest(post.Id, first.Id, version),
+            account,
+            slug,
+            Restore(post.Id, first.Id, version),
             CancellationToken.None));
 
         Assert.Equal(2, fault.Attempts);
         Assert.True(restored.Changed);
         Assert.Equal(3, restored.Number);
-        Assert.Equal([1, 2, 3], (await RevisionsAsync(site, post.Id)).Select(r => r.Number));
+        var history = await RevisionsAsync(site, post.Id);
+        Assert.Equal([1, 2, 3], history.Select(r => r.Number));
+        Assert.Equal(history[1].Id.Value, restored.Kept);
+        Assert.Equal(PostVersion.Write((await PostAsync(site, post.Id)).Version), restored.Current.Version);
         Assert.Equal("Lemon tart", (await PostAsync(site, post.Id)).Title);
         Assert.DoesNotContain(
             scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().ChangeTracker.Entries<PostRevision>(),
@@ -827,9 +888,12 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
 
         await using (var scope = failing.In(site))
         {
+            var (account, slug) = Caller(site);
             await Assert.ThrowsAsync<FailingCommit.Fault>(
                 () => Facade(scope).RestoreAsync(
-                    new RestorePostRevisionRequest(post.Id, first.Id, version),
+                    account,
+                    slug,
+                    Restore(post.Id, first.Id, version),
                     CancellationToken.None));
 
             Assert.Empty(scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().ChangeTracker.Entries());
@@ -846,12 +910,14 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
     {
         var (site, post) = await SeedPostAsync("prf-restore-cancel");
         var first = Succeeded(await SaveAsync(site, post.Id, await VersionAsync(site, post.Id)));
-        var request = new RestorePostRevisionRequest(post.Id, first.Id, await VersionAsync(site, post.Id));
+        var request = Restore(post.Id, first.Id, await VersionAsync(site, post.Id));
         await using var scope = _harness.In(site);
+        var (account, slug) = Caller(site);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Facade(scope).RestoreAsync(request, cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Facade(scope).RestoreAsync(account, slug, request, cancelled.Token));
 
         Assert.Empty(scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().ChangeTracker.Entries());
         Assert.Equal(1, await CountAsync(site, post.Id));
@@ -933,8 +999,8 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         await _harness.ChangeAsync(site, db => db.Add(planted));
         var version = await VersionAsync(site, post.Id);
 
-        await Assert.ThrowsAsync<NotSupportedException>(() => CompareAsync(site, post.Id, planted.Id, null));
-        await Assert.ThrowsAsync<NotSupportedException>(() => RestoreAsync(site, post.Id, planted.Id, version));
+        await Assert.ThrowsAsync<NotSupportedException>(() => CompareAsync(site, post.Id, planted.Id.Value, null));
+        await Assert.ThrowsAsync<NotSupportedException>(() => RestoreAsync(site, post.Id, planted.Id.Value, version));
 
         var page = Succeeded(await ListAsync(site, post.Id));
         Assert.Equal([1], page.Items.Select(r => r.Number));
@@ -984,16 +1050,16 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
         string snapshot,
         PostRevisionKind kind = PostRevisionKind.Published,
         int snapshotVersion = PostSnapshotJson.CurrentVersion) => new()
-    {
-        Id = new PostRevisionId(Guid.NewGuid()),
-        PostId = post,
-        Number = number,
-        Kind = kind,
-        SnapshotVersion = snapshotVersion,
-        Snapshot = snapshot,
-        ContentHash = SHA256.HashData(Encoding.UTF8.GetBytes(snapshot)),
-        CreatedAt = Start,
-    };
+        {
+            Id = new PostRevisionId(Guid.NewGuid()),
+            PostId = post,
+            Number = number,
+            Kind = kind,
+            SnapshotVersion = snapshotVersion,
+            Snapshot = snapshot,
+            ContentHash = SHA256.HashData(Encoding.UTF8.GetBytes(snapshot)),
+            CreatedAt = Start,
+        };
 
     // tenancy.md rule 2: with no site entered, a site-owned query throws rather than answer. Every one of the four calls
     // reads the post first, so none of them can answer on no site - and a call that one day read something before the post
@@ -1007,15 +1073,20 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
 
         await using var scope = _harness.Scope();
         var facade = Facade(scope);
+        var (account, slug) = Caller(site);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => facade.SaveDraftRevisionAsync(new SaveDraftRevisionRequest(post.Id, version), CancellationToken.None));
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => facade.ListAsync(new ListPostRevisionsRequest(post.Id), CancellationToken.None));
+            () => facade.ListAsync(account, slug, new ListPostRevisionsRequest(post.Id), CancellationToken.None));
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => facade.CompareAsync(new ComparePostRevisionsRequest(post.Id, saved.Id, null), CancellationToken.None));
+            () => facade.CompareAsync(
+                account,
+                slug,
+                new ComparePostRevisionsRequest(post.Id, Revision(saved.Id), null),
+                CancellationToken.None));
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => facade.RestoreAsync(new RestorePostRevisionRequest(post.Id, saved.Id, version), CancellationToken.None));
+            () => facade.RestoreAsync(account, slug, Restore(post.Id, saved.Id, version), CancellationToken.None));
 
         Assert.Equal(1, await CountAsync(site, post.Id));
     }
@@ -1038,20 +1109,35 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
     private async Task<Result<PostRevisionPage>> ListAsync(SiteId site, PostId post, int? limit = null, string? cursor = null)
     {
         await using var scope = _harness.In(site);
-        return await Facade(scope).ListAsync(new ListPostRevisionsRequest(post, limit, cursor), CancellationToken.None);
+        var (account, slug) = Caller(site);
+        return await Facade(scope).ListAsync(account, slug, new ListPostRevisionsRequest(post, limit, cursor), CancellationToken.None);
     }
 
-    private async Task<Result<PostRevisionComparison>> CompareAsync(SiteId site, PostId post, PostRevisionId? from, PostRevisionId? to)
+    private async Task<Result<PostRevisionComparison>> CompareAsync(SiteId site, PostId post, Guid? from, Guid? to)
     {
         await using var scope = _harness.In(site);
-        return await Facade(scope).CompareAsync(new ComparePostRevisionsRequest(post, from, to), CancellationToken.None);
+        var (account, slug) = Caller(site);
+        return await Facade(scope).CompareAsync(
+            account,
+            slug,
+            new ComparePostRevisionsRequest(post, Revision(from), Revision(to)),
+            CancellationToken.None);
     }
 
-    private async Task<Result<PostRevisionRestored>> RestoreAsync(SiteId site, PostId post, PostRevisionId revision, byte[]? version)
+    private async Task<Result<PostRevisionRestored>> RestoreAsync(SiteId site, PostId post, Guid revision, byte[]? version)
     {
         await using var scope = _harness.In(site);
-        return await Facade(scope).RestoreAsync(new RestorePostRevisionRequest(post, revision, version), CancellationToken.None);
+        var (account, slug) = Caller(site);
+        return await Facade(scope).RestoreAsync(account, slug, Restore(post, revision, version), CancellationToken.None);
     }
+
+    // The site's owner, who reaches every post; who else may is PostRevisionsAccessTests'.
+    private (AccountId Account, string Slug) Caller(SiteId site) => (_sites[site].Owner, _sites[site].Slug);
+
+    private static PostRevisionId? Revision(Guid? id) => id is { } value ? new PostRevisionId(value) : null;
+
+    private static RestorePostRevisionRequest Restore(PostId post, Guid revision, byte[]? version) =>
+        new(post, new PostRevisionId(revision), version is null ? null : PostVersion.Write(version));
 
     private static IPostRevisionsFacade Facade(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<IPostRevisionsFacade>();
@@ -1059,6 +1145,7 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
     private async Task<(SiteId Site, Post Post)> SeedPostAsync(string prefix)
     {
         var world = await _harness.SeedAsync(prefix);
+        _sites[world.A.Id] = world.A;
         var post = PostRows.NewPost();
         await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
         return (world.A.Id, post);
@@ -1087,11 +1174,12 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
             .AsNoTracking().SingleAsync(p => p.Id == post);
     }
 
-    private async Task<PostRevision> RevisionAsync(SiteId site, PostRevisionId id)
+    private async Task<PostRevision> RevisionAsync(SiteId site, Guid id)
     {
         await using var scope = _harness.In(site);
+        var revision = new PostRevisionId(id);
         return await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<PostRevision>()
-            .AsNoTracking().SingleAsync(r => r.Id == id);
+            .AsNoTracking().SingleAsync(r => r.Id == revision);
     }
 
     private async Task<IReadOnlyList<PostRevision>> RevisionsAsync(SiteId site, PostId post)

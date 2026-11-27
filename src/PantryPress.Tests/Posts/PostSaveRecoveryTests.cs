@@ -65,7 +65,7 @@ public sealed class PostSaveRecoveryTests(MigratedDatabase database) : IAsyncLif
 
         // Its history is its own too: one revision, not two, and the answer names the one that landed.
         var revision = Assert.Single(await RevisionsAsync(world.A.Id, new PostId(made.Id)));
-        Assert.Equal((revision.Id, 1), (made.Revision!.Id, made.Revision.Number));
+        Assert.Equal((revision.Id.Value, 1), (made.Revision!.Id, made.Revision.Number));
     }
 
     // The retry of a save whose commit landed finds the post already saying what the save asked, so it is a repeat: it

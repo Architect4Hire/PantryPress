@@ -103,6 +103,7 @@ public sealed class IdempotencyConventionTests
                 "POST /api/v1/sites/{siteSlug}/invitations",
                 "POST /api/v1/sites/{siteSlug}/posts",
                 "POST /api/v1/sites/{siteSlug}/posts/{postId}/restore",
+                "POST /api/v1/sites/{siteSlug}/posts/{postId}/revisions/{revisionId}/restore",
                 "POST /api/v1/sites/{siteSlug}/recipes",
                 "POST /api/v1/sites/{siteSlug}/recipes/{recipeId}/archive",
                 "POST /api/v1/sites/{siteSlug}/recipes/{recipeId}/duplicate",

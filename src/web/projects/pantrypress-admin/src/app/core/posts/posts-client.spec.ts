@@ -6,6 +6,9 @@ import {
   PostContent,
   PostsClient,
   readPostDetail,
+  readPostRevisionComparison,
+  readPostRevisionPage,
+  readPostRevisionRestored,
   readPostSummaryPage,
   readPostTermPage,
 } from './posts-client';
@@ -30,9 +33,9 @@ const DETAIL = {
   createdAt: '2026-11-26T12:00:00Z',
   // What SQL Server's datetimeoffset gives: seven fractional digits.
   updatedAt: '2026-11-26T12:30:00.1234567+00:00',
-  // The id as the server writes it today, a typed id's object (a hand-off to PP5.12); the client never reads it.
+  // A plain GUID string, as every admin id is (PP5.12 retired the typed id's object).
   revision: {
-    id: { value: '9b8c7d6e-0000-4000-8000-000000000001' },
+    id: '9b8c7d6e-0000-4000-8000-000000000001',
     number: 3,
     at: '2026-11-26T12:30:00Z',
     outcome: 'coalesced',
@@ -160,7 +163,12 @@ describe('reading posts', () => {
   it('reads a detail field by field, with what its save kept', () => {
     expect(readPostDetail(DETAIL)).toEqual({
       ...DETAIL,
-      revision: { number: 3, at: '2026-11-26T12:30:00Z', outcome: 'coalesced' },
+      revision: {
+        id: '9b8c7d6e-0000-4000-8000-000000000001',
+        number: 3,
+        at: '2026-11-26T12:30:00Z',
+        outcome: 'coalesced',
+      },
     });
     expect(readPostDetail({ ...DETAIL, revision: null })?.revision).toBeNull();
   });
@@ -173,7 +181,11 @@ describe('reading posts', () => {
     ['a category with no name', { categories: [{ id: 'c1', slug: 'x' }] }],
     [
       'an outcome there is none of',
-      { revision: { number: 1, at: DETAIL.createdAt, outcome: 'merged' } },
+      { revision: { id: 'r', number: 1, at: DETAIL.createdAt, outcome: 'merged' } },
+    ],
+    [
+      'a revision id as the typed object it used to be',
+      { revision: { ...DETAIL.revision, id: { value: DETAIL.revision.id } } },
     ],
     ['an excerpt that is not words', { excerpt: 7 }],
   ])('refuses %s', (_, change) => {
@@ -204,5 +216,139 @@ describe('reading posts', () => {
         nextCursor: null,
       }),
     ).toBeNull();
+  });
+});
+
+const VERSION_ID = '9b8c7d6e-0000-4000-8000-000000000001';
+
+const PAGE = {
+  items: [{ id: VERSION_ID, number: 3, kind: 'draft', at: '2026-11-26T12:30:00Z' }],
+  nextCursor: 'n',
+};
+
+const COMPARISON = {
+  from: { revision: VERSION_ID, number: 3, at: '2026-11-26T12:30:00Z' },
+  to: { revision: null, number: null, at: '2026-11-26T12:40:00.1234567+00:00' },
+  fields: [{ field: 'seo-title', from: null, to: 'Pie', changed: true }],
+  blocks: [
+    { kind: 'unchanged', block: { type: 'paragraph' }, fromIndex: 0, toIndex: 0 },
+    {
+      kind: 'removed',
+      block: { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Old' }] },
+      fromIndex: 1,
+      toIndex: null,
+    },
+    { kind: 'added', block: { type: 'horizontalRule' }, fromIndex: null, toIndex: 1 },
+  ],
+};
+
+describe('PostsClient history (PP5.12)', () => {
+  let api: FakeApi;
+  let client: PostsClient;
+
+  beforeEach(() => {
+    api = new FakeApi();
+    TestBed.configureTestingModule({ providers: [{ provide: ApiClient, useValue: api }] });
+    client = TestBed.inject(PostsClient);
+  });
+
+  it('reads a page of history, sending a cursor only when there is one', async () => {
+    api.answer = { ok: true, status: 200, value: PAGE };
+    const first = await client.history('apple-pie', DETAIL.id);
+    await client.history('apple-pie', DETAIL.id, 'n');
+
+    expect(first).toEqual({ ok: true, status: 200, value: PAGE });
+    expect(api.calls.map((call) => [call.method, call.path, call.options])).toEqual([
+      ['GET', `sites/apple-pie/posts/${DETAIL.id}/revisions`, { query: {} }],
+      ['GET', `sites/apple-pie/posts/${DETAIL.id}/revisions`, { query: { cursor: 'n' } }],
+    ]);
+  });
+
+  it('compares with the post as it stands by leaving a side out', async () => {
+    api.answer = { ok: true, status: 200, value: COMPARISON };
+    const compared = await client.compare('apple-pie', DETAIL.id, VERSION_ID, null);
+
+    expect(compared.ok).toBe(true);
+    expect(api.calls[0]).toEqual({
+      method: 'GET',
+      path: `sites/apple-pie/posts/${DETAIL.id}/revisions/compare`,
+      options: { query: { from: VERSION_ID } },
+    });
+  });
+
+  it('puts a version back with the version it read and its key', async () => {
+    api.answer = {
+      ok: true,
+      status: 200,
+      value: {
+        current: DETAIL,
+        changed: true,
+        revision: VERSION_ID,
+        number: 5,
+        at: DETAIL.createdAt,
+        kept: 'k-id',
+      },
+    };
+    const restored = await client.restoreRevision('apple-pie', DETAIL.id, VERSION_ID, 'AAAA', 'k9');
+
+    expect(restored.ok && restored.value.kept).toBe('k-id');
+    expect(restored.ok && restored.value.current.title).toBe('Apple pie');
+    expect(api.calls[0]).toEqual({
+      method: 'POST',
+      path: `sites/apple-pie/posts/${DETAIL.id}/revisions/${VERSION_ID}/restore`,
+      options: { body: { version: 'AAAA' }, idempotencyKey: 'k9' },
+    });
+  });
+});
+
+describe('reading history', () => {
+  it('reads a comparison field by field and block by block', () => {
+    expect(readPostRevisionComparison(COMPARISON)).toEqual(COMPARISON);
+    expect(readPostRevisionPage(PAGE)).toEqual(PAGE);
+  });
+
+  it.each([
+    [
+      'a field there is none of',
+      { fields: [{ field: 'author', from: null, to: null, changed: true }] },
+    ],
+    ['a block change there is none of', { blocks: [{ ...COMPARISON.blocks[0], kind: 'moved' }] }],
+    [
+      'a block that is not a top-level block',
+      { blocks: [{ ...COMPARISON.blocks[0], block: { type: 'listItem' } }] },
+    ],
+    ['a side that is half a version', { to: { revision: null, number: 3, at: COMPARISON.to.at } }],
+    ['a side with no time', { from: { revision: VERSION_ID, number: 3 } }],
+    [
+      'an index that is not a whole number',
+      { blocks: [{ ...COMPARISON.blocks[0], toIndex: 0.5 }] },
+    ],
+  ])('refuses %s', (_, change) => {
+    expect(readPostRevisionComparison({ ...COMPARISON, ...change })).toBeNull();
+  });
+
+  it('refuses a version whose kind or id it does not know', () => {
+    expect(
+      readPostRevisionPage({ ...PAGE, items: [{ ...PAGE.items[0], kind: 'autosave' }] }),
+    ).toBeNull();
+    expect(
+      readPostRevisionPage({ ...PAGE, items: [{ ...PAGE.items[0], id: { value: VERSION_ID } }] }),
+    ).toBeNull();
+  });
+
+  it('reads a restore only with the post it left', () => {
+    const answer = {
+      current: DETAIL,
+      changed: false,
+      revision: VERSION_ID,
+      number: 3,
+      at: DETAIL.createdAt,
+      kept: null,
+    };
+    expect(readPostRevisionRestored(answer)?.kept).toBeNull();
+    expect(
+      readPostRevisionRestored({ ...answer, current: { ...DETAIL, status: 'live' } }),
+    ).toBeNull();
+    expect(readPostRevisionRestored({ ...answer, post: DETAIL, current: undefined })).toBeNull();
   });
 });

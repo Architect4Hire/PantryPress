@@ -41,6 +41,14 @@ internal static class PostRevisionRules
     /// </summary>
     public static bool BelongsWith(DateTimeOffset latestAt, DateTimeOffset now) => now - latestAt < CoalescingWindow;
 
+    /// <summary>
+    /// Whether a restore keeps the words it replaces as a revision of their own before putting the old ones back: always,
+    /// unless the latest draft revision already holds exactly them, in which case that revision is the one to go back to
+    /// (PP5.4, PP5.12). A restore's first attempt and its retry both decide by this, so they name the same revision.
+    /// </summary>
+    public static bool KeepsFirst(PostRevisionHead? latestDraft, ReadOnlySpan<byte> currentHash) =>
+        latestDraft is null || !IsRepeat(latestDraft.ContentHash, currentHash);
+
     /// <summary>The next revision's number, counting both kinds, from 1.</summary>
     public static int NextNumber(int? latest) => checked((latest ?? 0) + 1);
 
@@ -99,6 +107,9 @@ internal static class PostRevisionRules
         post.UpdatedAt = now;
     }
 }
+
+/// <summary>Whether a post is here, and who it is by: what deciding reach needs, and nothing else.</summary>
+internal sealed record PostByline(Accounts.Contracts.AccountId? Author);
 
 /// <summary>The latest revision of a kind, as much of it as deciding the next one needs.</summary>
 internal sealed record PostRevisionHead(PostRevisionId Id, int Number, byte[] ContentHash, DateTimeOffset CreatedAt);

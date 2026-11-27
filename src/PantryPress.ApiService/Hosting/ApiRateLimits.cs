@@ -114,6 +114,14 @@ public sealed class ApiRateLimitOptions
     public int PostCreatesPerAccountPerMinute { get; set; } = 30;
 
     /// <summary>
+    /// Comparisons of two versions of a post one signed-in account may ask for in a minute (PP5.12), across its sites. A
+    /// comparison reads and re-checks every block of both versions and matches them block by block, so it is the dearest
+    /// read a post has (PP5.4 measured about 2,000 block checks and 4 MB at the largest post), and it has an allowance of
+    /// its own rather than spending the post reads the editor needs. A person opens one version at a time.
+    /// </summary>
+    public int PostComparesPerAccountPerMinute { get; set; } = 30;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
@@ -122,7 +130,8 @@ public sealed class ApiRateLimitOptions
     /// routes brought the sum to about 470 (reading a site 60, members 60 and 30, invitations 20 an hour, paste 30, recipe
     /// reads 120, saves 120, and creates 30); PP4.15's previews (60) brought it to about 530; PP5.5's category and tag
     /// routes (120 and 60) bring it to about 710, so it is raised again, to 800; PP5.6's post routes (reads 120, saves
-    /// 120, creates 30) bring it to about 980, so it is raised to 1,100.
+    /// 120, creates 30) bring it to about 980, so it is raised to 1,100; PP5.12's comparisons (30) bring it to about 1,010,
+    /// which it still clears. The history list and a restore spend the post read and save allowances.
     /// </summary>
     public int SiteLookupsPerAccountPerMinute { get; set; } = 1_100;
 
@@ -164,6 +173,7 @@ internal static class ApiRateLimits
     public const string PostRead = "posts-read";
     public const string PostSave = "posts-save";
     public const string PostCreate = "posts-create";
+    public const string PostCompare = "posts-compare";
 
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
@@ -182,7 +192,7 @@ internal static class ApiRateLimits
                     && o.RecipePreviewsPerAccountPerMinute > 0
                     && o.PostTermReadsPerAccountPerMinute > 0 && o.PostTermChangesPerAccountPerMinute > 0
                     && o.PostReadsPerAccountPerMinute > 0 && o.PostSavesPerAccountPerMinute > 0
-                    && o.PostCreatesPerAccountPerMinute > 0
+                    && o.PostCreatesPerAccountPerMinute > 0 && o.PostComparesPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -343,6 +353,12 @@ internal static class ApiRateLimits
             {
                 var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
                 return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostCreatesPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PostCompare, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostComparesPerAccountPerMinute));
             });
 
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);

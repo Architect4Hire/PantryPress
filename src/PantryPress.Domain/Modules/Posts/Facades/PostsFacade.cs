@@ -1,13 +1,11 @@
 using FluentValidation;
 using PantryPress.Domain.Managers.Results;
-using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Managers.Time;
 using PantryPress.Domain.Managers.Validation;
 using PantryPress.Domain.Modules.Accounts.Contracts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Posts.DataLayer;
-using PantryPress.Domain.Modules.Recipes.Contracts;
 using PantryPress.Domain.Modules.Sites.Contracts;
 
 namespace PantryPress.Domain.Modules.Posts.Facades;
@@ -25,9 +23,9 @@ internal sealed class PostsFacade(
     IValidator<UpdatePostRequest> updateValidator,
     IValidator<ListPostsQuery> listValidator,
     PostsDataLayer data,
-    IRecipesFacade recipes,
+    PostRecipeCards cards,
     ISiteMembershipFacade memberships,
-    ISiteContext siteContext,
+    PostCaller caller,
     IClock clock) : IPostsFacade
 {
     public async Task<Result<PostDetail>> CreateAsync(
@@ -41,7 +39,7 @@ internal sealed class PostsFacade(
             return invalid;
         }
 
-        var role = await RoleAsync(account, siteSlug, cancellationToken);
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
         if (!role.IsSuccess)
         {
             return role.Error;
@@ -93,7 +91,7 @@ internal sealed class PostsFacade(
                     PostSnapshotJson.Write(PostSnapshot.Of(post)),
                     now);
                 data.StageRevision(revision);
-                return new PostSaved(post, new PostRevisionSaved(revisionId, revision.Number, now, PostRevisionSaveOutcome.Created));
+                return new PostSaved(post, new PostRevisionSaved(revisionId.Value, revision.Number, now, PostRevisionSaveOutcome.Created));
             },
             async token => await RefusedAsync(slug, post: null, edit, string.Empty, expected: null, token),
             cancellationToken);
@@ -107,7 +105,7 @@ internal sealed class PostsFacade(
         PostId post,
         CancellationToken cancellationToken)
     {
-        var role = await RoleAsync(account, siteSlug, cancellationToken);
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
         if (!role.IsSuccess)
         {
             return role.Error;
@@ -135,7 +133,7 @@ internal sealed class PostsFacade(
             return invalid;
         }
 
-        var role = await RoleAsync(account, siteSlug, cancellationToken);
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
         if (!role.IsSuccess)
         {
             return role.Error;
@@ -178,7 +176,7 @@ internal sealed class PostsFacade(
             return invalid;
         }
 
-        var role = await RoleAsync(account, siteSlug, cancellationToken);
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
         if (!role.IsSuccess)
         {
             return role.Error;
@@ -275,7 +273,7 @@ internal sealed class PostsFacade(
         bool delete,
         CancellationToken cancellationToken)
     {
-        var role = await RoleAsync(account, siteSlug, cancellationToken);
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
         if (!role.IsSuccess)
         {
             return role.Error;
@@ -363,7 +361,7 @@ internal sealed class PostsFacade(
         PostId post,
         CancellationToken cancellationToken) =>
         await data.FindLandedRevisionAsync(revision, post, cancellationToken) is { } landed
-            ? new PostRevisionSaved(revision, landed.Number, landed.CreatedAt, PostRevisionSaveOutcome.Created)
+            ? new PostRevisionSaved(revision.Value, landed.Number, landed.CreatedAt, PostRevisionSaveOutcome.Created)
             : null;
 
     /// <summary>
@@ -424,7 +422,7 @@ internal sealed class PostsFacade(
         // first prompt with a row to check them against.
         if (body is not null)
         {
-            foreach (var (path, message) in await UnknownRecipesAsync(
+            foreach (var (path, message) in await cards.UnknownAsync(
                 body,
                 prefix + PostMessages.BodyField + ".",
                 cancellationToken))
@@ -507,25 +505,6 @@ internal sealed class PostsFacade(
                 prefix);
 
     /// <summary>
-    /// The field errors for every recipe card in <paramref name="body"/> that names a recipe this site does not have,
-    /// asked of Recipes through its contract rather than read from its tables (ARCH-001). No question is asked at all when
-    /// the post holds no card.
-    /// </summary>
-    private async Task<IReadOnlyDictionary<string, string[]>> UnknownRecipesAsync(
-        BlockDocument body,
-        string prefix,
-        CancellationToken cancellationToken)
-    {
-        if (BlockReferences.Recipes(body) is not { Count: > 0 } cards)
-        {
-            return new Dictionary<string, string[]>(StringComparer.Ordinal);
-        }
-
-        var owned = await recipes.FindOwnedAsync([.. cards.Select(id => new RecipeId(id))], cancellationToken);
-        return BlockReferences.UnknownRecipes(body, owned.Select(id => id.Value).ToHashSet(), prefix);
-    }
-
-    /// <summary>
     /// What a save answers when the database refused it, asked of the database rather than read off the failure: the
     /// address, when another post holds it now; otherwise a word the save named that the blog no longer has, at its own
     /// place in the list, because a category or tag taken off the blog as this save was filing the post under it is a
@@ -592,18 +571,18 @@ internal sealed class PostsFacade(
         {
             if (PostRevisionRules.IsRepeat(latest.ContentHash, document.Hash))
             {
-                return new PostRevisionSaved(latest.Id, latest.Number, latest.CreatedAt, PostRevisionSaveOutcome.Unchanged);
+                return new PostRevisionSaved(latest.Id.Value, latest.Number, latest.CreatedAt, PostRevisionSaveOutcome.Unchanged);
             }
 
             if (PostRevisionRules.BelongsWith(latest.CreatedAt, now))
             {
-                return new PostRevisionSaved(latest.Id, latest.Number, latest.CreatedAt, PostRevisionSaveOutcome.Coalesced);
+                return new PostRevisionSaved(latest.Id.Value, latest.Number, latest.CreatedAt, PostRevisionSaveOutcome.Coalesced);
             }
         }
 
         var number = PostRevisionRules.NextNumber(await data.FindLatestRevisionNumberAsync(post, cancellationToken));
         data.StageRevision(PostRevisionRules.NewRevision(id, post, number, PostRevisionKind.Draft, document, now));
-        return new PostRevisionSaved(id, number, now, PostRevisionSaveOutcome.Created);
+        return new PostRevisionSaved(id.Value, number, now, PostRevisionSaveOutcome.Created);
     }
 
     /// <summary>Whether the post is filed under exactly the words, in exactly the order, that <paramref name="wanted"/> says.</summary>
@@ -647,20 +626,4 @@ internal sealed class PostsFacade(
     /// <summary>The post a save left behind, and what that save did to its history.</summary>
     private sealed record PostSaved(Post Post, PostRevisionSaved? Revision);
 
-    // The caller's role on the site the route's policy entered. The policy found it moments ago in this request, and the
-    // membership lookup is cached for the request, so this asks the database nothing new.
-    private async Task<Result<SiteRole>> RoleAsync(AccountId account, string siteSlug, CancellationToken cancellationToken)
-    {
-        if (await memberships.FindAsync(account, siteSlug, cancellationToken) is not { } membership)
-        {
-            return SiteErrors.SiteNotFound;
-        }
-
-        if (membership.SiteId != siteContext.Required)
-        {
-            throw new InvalidOperationException("The request's site is not the one its route names.");
-        }
-
-        return membership.Role;
-    }
 }

@@ -1,0 +1,193 @@
+:host {
+  display: block;
+}
+
+.list,
+.compare,
+.part {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.heading,
+.part-heading {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--f-display);
+  font-weight: var(--display-weight);
+  line-height: var(--leading-1);
+}
+
+.heading {
+  font-size: var(--text-3);
+}
+
+.part-heading {
+  font-size: var(--text-2);
+}
+
+.heading:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.back {
+  justify-self: start;
+}
+
+.note,
+.empty,
+.text,
+.hint {
+  margin: 0;
+}
+
+.note,
+.hint {
+  color: var(--muted);
+}
+
+.empty {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.versions,
+.rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A whole row is the button: a version is chosen by name and time, and the target is a row's height at least. */
+.version {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  inline-size: 100%;
+  min-block-size: var(--target-h);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.version:hover {
+  background: var(--surface-2);
+}
+
+.version:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.version-name {
+  font-weight: 700;
+}
+
+.version-when {
+  color: var(--muted);
+}
+
+.fields {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-name {
+  font-weight: 700;
+}
+
+.field-values {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.side {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.side-label,
+.kind {
+  color: var(--muted);
+  font-size: var(--text-0);
+  font-weight: 700;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+
+.side-text {
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r);
+}
+
+.row[data-kind='unchanged'] {
+  padding: 0;
+  border: 0;
+}
+
+.row > ppa-block-preview,
+.pair {
+  justify-self: stretch;
+}
+
+.pair {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.unchanged {
+  justify-self: stretch;
+}
+
+.unchanged > summary {
+  min-block-size: var(--target-h);
+  display: flex;
+  align-items: center;
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.unchanged > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.blocks {
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+}

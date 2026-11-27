@@ -59,6 +59,10 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
 - A reference a body holds is checked where the save is made: a recipe card names one of the site's own recipes, asked of
   Recipes through its contract, and a save that names anything else is refused at that card's own JSON path. A photo's id
   waits for the media library (PP6.1), which is the first prompt with a row to check it against.
+- History (PP5.12) is reached as the post is: the history, compare, and restore routes decide SITE-010 in the facade, and
+  an Author's answer for anyone else's post is `post-not-found`. A restore is a save: never into the trash
+  (`post-deleted`), its recipe cards re-checked as the site's own, its address, byline, and filing left as they stand,
+  and its answer the post itself (`current`) with `kept`, the revision holding the words it replaced.
 - A save the database refuses is explained or it is a bug: a taken address, or a word the save named that the blog no
   longer has, or - only for a post that is there, and only when its version really moved - `post-changed`. Anything else
   lets the database's failure out, so nobody is told to reload a save no reload can fix.

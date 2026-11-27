@@ -199,6 +199,17 @@ public sealed class PostsApiContractTests
                 "createdAt", "updatedAt", "revision",
             ],
             Properties(schemas, "PostDetail"));
+
+        // What a save kept is the history's own record, so a change to its shape (PP5.12 made its id a plain GUID) fails
+        // here as well as in the history's own tests.
+        Assert.Contains(
+            "PostRevisionSaved",
+            schemas.GetProperty("PostDetail").GetProperty("properties").GetProperty("revision").GetRawText(),
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "uuid",
+            schemas.GetProperty("PostRevisionSaved").GetProperty("properties").GetProperty("id").GetRawText(),
+            StringComparison.Ordinal);
         Assert.Equal(
             [
                 "id", "version", "title", "slug", "excerpt", "authorId", "status", "scheduledAt", "firstPublishedAt",

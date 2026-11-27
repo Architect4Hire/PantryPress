@@ -7,6 +7,7 @@ import {
   POST_DELETED_CODE,
   POST_NOT_FOUND_CODE,
   type PostDetail,
+  type PostRevisionRestored,
   type PostsClient,
 } from '../../core/posts/posts-client';
 import {
@@ -41,6 +42,25 @@ export const RESTORE_TAKEN =
 export const STALE_SAVE =
   "We couldn't confirm your last save. If this post is already in your list, open it there instead.";
 
+/** How long putting a version back waits for a save on its way before it says it could not. */
+export const SETTLE_WAIT_MS = 5000;
+
+/**
+ * What putting a version back ended with (PP5.12):
+ * - `restored`: the post now holds the version's words, and saving carries on from the answer;
+ * - `unsaved`: an edit here could not be saved first, so nothing was put back - still on its way, or refused until the
+ *   person fixes it (`needsFixing`);
+ * - `changed`: the post was changed somewhere else, so nothing was put back, and the newest copy is on screen now;
+ * - `stopped`: saving has stopped (the trash, or a post no longer here), and the screen says why;
+ * - `failed`: no final answer - the same request, with the same key, may be sent again (`again`) - or a refusal.
+ */
+export type VersionRestore =
+  | { readonly kind: 'restored'; readonly restored: PostRevisionRestored }
+  | { readonly kind: 'unsaved'; readonly needsFixing: boolean }
+  | { readonly kind: 'changed' }
+  | { readonly kind: 'stopped' }
+  | { readonly kind: 'failed'; readonly problem: ApiProblem; readonly again: boolean };
+
 /**
  * Why saving has stopped until the person decides: the post changed somewhere else (`changed`), it is in the trash
  * (`deleted`), or there is no such post on this site any more (`gone`).
@@ -52,7 +72,7 @@ export type PostSaveView =
   { readonly state: 'none' } | { readonly state: PpSaveState; readonly detail?: string };
 
 export interface PostAutosaveDeps {
-  readonly posts: Pick<PostsClient, 'get' | 'create' | 'update' | 'restore'>;
+  readonly posts: Pick<PostsClient, 'get' | 'create' | 'update' | 'restore' | 'restoreRevision'>;
   readonly drafts: Pick<PostDrafts, 'read' | 'write' | 'remove'>;
   readonly newKey: () => string;
   /** The session ended: keep everything here and go and sign in. */
@@ -293,6 +313,99 @@ export class PostAutosave {
     return true;
   }
 
+  /**
+   * Sends whatever is waiting now and waits, up to `SETTLE_WAIT_MS`, for the server to have it. True when every edit
+   * made here is saved and saving has not stopped: the moment a version can be put back without losing a word.
+   */
+  async settle(): Promise<boolean> {
+    if (this.stopState() !== null) {
+      return false;
+    }
+    this.saveNow();
+    // The wall clock, as leaving's wait reads it: `now` is what a draft is dated by, and a test holds it still.
+    const until = Date.now() + SETTLE_WAIT_MS;
+    while (
+      (this.waiting() || this.busy() || this.hasEdits()) &&
+      this.stopState() === null &&
+      this.view().state !== 'failed' &&
+      Date.now() < until
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return this.stopState() === null && !this.waiting() && !this.busy() && !this.hasEdits();
+  }
+
+  /**
+   * Puts a kept version's words back into the post (POST-003, PP5.12): first every edit here is saved, so the words it
+   * replaces are the server's and are kept as a version of their own; then the post is restored at the version saving
+   * last read, under the key `keyFor` gives that version - the same key for a retry of the same request, a new one when
+   * the version moved. The answer's post becomes the one saving carries on from, so the next save is read by its
+   * version; anything typed while the request was on its way is kept over it and saved next, never dropped.
+   */
+  async restoreVersion(
+    revision: string,
+    keyFor: (version: string) => string,
+  ): Promise<VersionRestore> {
+    if (!(await this.settle())) {
+      return this.stopState() === null
+        ? { kind: 'unsaved', needsFixing: this.view().state === 'failed' }
+        : { kind: 'stopped' };
+    }
+    const base = this.baseState();
+    if (base === null) {
+      return { kind: 'unsaved', needsFixing: false };
+    }
+    const sent = this.fieldsState();
+    const result = await this.deps.posts.restoreRevision(
+      this.slug,
+      base.id,
+      revision,
+      base.version,
+      keyFor(base.version),
+    );
+    if (result.ok) {
+      const typed = changedFields(sent, this.fieldsState());
+      const mine = this.fieldsState();
+      this.adopt(result.value.current);
+      if (typed.length > 0) {
+        this.edited = new Set(typed);
+        this.fieldsState.set(withFields(this.fieldsState(), mine, this.edited));
+        this.keep();
+        this.schedule(SAVE_DELAY_MS);
+      }
+      return { kind: 'restored', restored: result.value };
+    }
+    const problem = result.problem;
+    if (problem.status === 401) {
+      this.deps.signedOut(problem);
+      return { kind: 'failed', problem, again: false };
+    }
+    if (problem.code === POST_CHANGED_CODE) {
+      // Nothing here is unsaved, so the newest copy can simply be shown: there is nothing of the person's to weigh.
+      const latest = await this.reread();
+      if (latest !== null) {
+        this.adopt(latest);
+        return { kind: 'changed' };
+      }
+      return { kind: 'stopped' };
+    }
+    if (
+      problem.code === POST_DELETED_CODE ||
+      problem.code === POST_NOT_FOUND_CODE ||
+      problem.code === 'site-not-found'
+    ) {
+      this.refused(problem);
+      return { kind: 'stopped' };
+    }
+    const again =
+      problem.status === 0 ||
+      problem.status >= 500 ||
+      problem.status === 408 ||
+      problem.status === 429 ||
+      (problem.status === 409 && problem.code === 'idempotency-key-in-use');
+    return { kind: 'failed', problem, again };
+  }
+
   /** The screen is going: whatever is waiting is sent now, and no timer runs after this. */
   leave(): void {
     const waiting = this.timer !== null;
@@ -418,6 +531,27 @@ export class PostAutosave {
     } else {
       this.deps.drafts.remove(this.account, this.slug, post.id);
     }
+  }
+
+  /**
+   * The post as the server now holds it becomes the form and the base, with nothing waiting: after a version is put
+   * back, or after the newest copy replaced one with no edits of the person's in it.
+   */
+  private adopt(post: PostDetail): void {
+    this.clearTimer();
+    this.waiting.set(false);
+    this.again = false;
+    this.attempts = 0;
+    this.retrying.set(false);
+    this.outstandingState.set(null);
+    this.edited.clear();
+    this.localErrors.set({});
+    this.serverErrors.set({ slots: {}, elsewhere: [] });
+    this.refusalState.set(null);
+    this.stopState.set(null);
+    this.baseState.set(post);
+    this.fieldsState.set(fieldsFrom(post));
+    this.deps.drafts.remove(this.account, this.slug, post.id);
   }
 
   private snapshot(): PostDraft | null {

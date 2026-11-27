@@ -59,11 +59,15 @@ internal sealed class RestorePostRevisionRequestValidator : AbstractValidator<Re
     public RestorePostRevisionRequestValidator()
     {
         RuleFor(r => r.PostId).Must(SaveDraftRevisionRequestValidator.BeAPost).WithMessage(PostRevisionMessages.ChooseAPost);
+        // Named as the route names it, since that is where a caller sent it.
         RuleFor(r => r.Revision)
             .Must(revision => revision.Value != Guid.Empty)
+            .OverridePropertyName("revisionId")
             .WithMessage(PostRevisionMessages.ChooseAVersion);
-        RuleFor(r => r.ExpectedVersion)
-            .Must(SaveDraftRevisionRequestValidator.BeAVersion)
+        // The version as a post answers with it, in its one spelling (PostVersion), so the wire field and the field this
+        // checks have one name (PP5.4's hand-off).
+        RuleFor(r => r.Version)
+            .Must(version => PostVersion.TryRead(version, out _))
             .WithMessage(PostRevisionMessages.Reload);
     }
 }

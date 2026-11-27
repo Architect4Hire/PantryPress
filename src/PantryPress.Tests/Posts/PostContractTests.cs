@@ -270,7 +270,7 @@ public sealed class PostContractTests
             [],
             DateTimeOffset.UnixEpoch,
             DateTimeOffset.UnixEpoch,
-            new PostRevisionSaved(new PostRevisionId(Word), 1, DateTimeOffset.UnixEpoch, PostRevisionSaveOutcome.Created));
+            new PostRevisionSaved(Word, 1, DateTimeOffset.UnixEpoch, PostRevisionSaveOutcome.Created));
 
         using var written = JsonDocument.Parse(JsonSerializer.Serialize(detail, Wire));
 
