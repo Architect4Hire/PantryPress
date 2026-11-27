@@ -23,6 +23,10 @@ internal sealed class RecipesDataLayer(RecipeRepository recipes, RecipesUnitOfWo
     public Task<RecipeWorkingCopy> ReadWorkingCopyAsync(Recipe recipe, CancellationToken cancellationToken) =>
         recipes.ReadWorkingCopyAsync(recipe, cancellationToken);
 
+    /// <inheritdoc cref="RecipeRepository.OwnedIdsAsync"/>
+    public Task<IReadOnlySet<RecipeId>> OwnedIdsAsync(IReadOnlyCollection<RecipeId> ids, CancellationToken cancellationToken) =>
+        recipes.OwnedIdsAsync(ids, cancellationToken);
+
     /// <inheritdoc cref="RecipeRepository.ListPageAsync"/>
     public Task<List<Recipe>> ListPageAsync(RecipeListFilter filter, RecipeListPosition? after, int take, CancellationToken cancellationToken) =>
         recipes.ListPageAsync(filter, after, take, cancellationToken);

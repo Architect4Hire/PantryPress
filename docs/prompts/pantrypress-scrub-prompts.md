@@ -6215,7 +6215,7 @@ comes off its posts, and the description column now). Delivered as planned, plus
   `dotnet format PantryPress.slnx --verify-no-changes` on every changed and new file: clean. Mutations: the
   landed-commit answer restored to its old behaviour fails all three tests written for it.
 
-### PP5.6 Post CRUD endpoints
+### PP5.6 Post CRUD endpoints - done
 
 ```text
 SCOPE: Add create, read, save draft, list, and delete-draft post endpoints with role checks.
@@ -6223,6 +6223,209 @@ CONSTRAINT: POST-004, SITE-010; Template B.
 RESTRICTION: Authors see and edit only their own posts.
 BEHAVIOR: Plan, wait for approval, implement with role and two-site tests.
 ```
+
+*PP5.6 delivery note (2026-11-26):* the plan was approved as written, with its six defaults (a soft delete that releases
+the address, an Author answered 404 rather than 403, a derived address that counts up while a sent one never moves, taxonomy
+written but not frozen, the byline's rules, and the list's filters). Delivered as planned, plus the review fixes below.
+
+- **Shipped.** The request seam for a site's posts, in `Modules/Posts/`.
+  - Routes on `/api/v1/sites/{siteSlug}/posts`: `POST` (create), `GET` (list), and on `.../{postId:guid}` `GET`, `PUT`
+    (save the working copy), `DELETE` (to the trash), plus `POST .../{postId}/restore`. Every route needs `SiteAuthor`;
+    who may reach a post is the facade's, from the caller's role, so PP18's publishing API goes through the same seam.
+    Every write takes `Idempotency-Key`.
+  - `Contracts/IPostsFacade.cs`: `PostContent`, `UpdatePostRequest`, `ListPostsQuery`, `PostDetail`, `PostSummary`,
+    `PostSummaryPage`, `PostTermRef`; three new errors on `PostErrors` (`post-slug-taken`, `post-deleted`,
+    `post-not-draft`); `PostLimits` gains the per-post ceilings, the page sizes, and the search's length.
+  - `Business/` (pure): `PostSlugs` and `ReservedPostSlugs` (the shape, the derivation, the counting up, and the site's
+    own words), `Slugs` (the shaping both kinds of address share, which `PostTermSlugs` now defers to), `PostEditor` and
+    `PostEdit` (who reaches what, who may move a byline, what a save writes and never writes, the filing's order, and the
+    words that are not the site's), `PostListFilter` and `PostListCursor`, `PostMessages`, `PostDetails`, and a
+    `PostSnapshot.Of(PostId, PostEdit, string)` that builds the prospective snapshot **without touching the row**.
+  - The seam: `PostsDataLayer`, `PostRepository` (`SlugHeldAsync`, `HeldSlugsAsync`, `ListPageAsync`, `StageChanged`),
+    `PostTermRepository` (`HeldIdsAsync`, `FiledUnderAsync`, `FilingAsync`, `AddLink`, `RemoveLink`), `PostsFacade`,
+    three validators with `PostContentRules`, all registered by `AddPosts()`.
+  - `Post.DeletedAt`, `UX_Posts_Slug` filtered on `[DeletedAt] IS NULL`, `IX_Posts_List (SiteId, UpdatedAt, Id)`,
+    `CK_Posts_DeletedAt` (a deleted post is a draft, deleted after it was made), and migration `PostDeletion`
+    (`20261126211535`), the nineteenth: one column, one check, one index dropped and two created, nothing destructive, and
+    a rollback that refuses while any post is in the trash (`THROW 51021`, under `TABLOCKX, HOLDLOCK`). Reviewed as
+    Template K.
+  - Sites gains `ISiteMembershipFacade.IsActiveMemberAsync(AccountId, CancellationToken)`: it takes no site and reads
+    `ISiteContext.Required`, so it can only ever answer about the site the request entered, and answers nothing but yes or
+    no, so an id tells a caller nothing about whose it is. One new module edge, Posts → Sites, declared with its reason.
+  - `ApiOpenApi` describes the block tree (`BlockDocumentInput`, `BlockNodeInput`, `BlockMarkInput`, and the stored body's
+    `JsonElement`) and drops the binder's extension-data bucket, which is PP5.2's hand-off.
+  - Three new per-account limits - `posts-read` 120, `posts-save` 120, `posts-create` 30 - and the site-lookup ceiling
+    raised 800 → 1,100 with its sum rewritten.
+  - No outbox, audit, or entitlement: editing a working copy changes nothing a reader sees (PP-D04), and the purge a
+    published post owes is PP5.14's.
+- **How a save holds together.** Every save takes the post's row lock, decides **everything before it writes anything** -
+  so a refused attempt stages nothing and the row is exactly as it was read - and then writes the working copy, the
+  `PostTermLink` rows, and the draft revision in one transaction. The post's row is staged changed whatever moved, so its
+  one version guards its words, its byline, and its filing alike (recipes.md's rule, kept for posts), and a save that only
+  refiles a post still answers with a version its next save can be read by. The words are compared first: a save holding
+  exactly what the post holds - a retry whose answer was lost, an autosave with nothing new, or the retry of an attempt
+  whose commit landed - writes nothing at all, whatever version it sent. History coalesces as autosave's own call does
+  (PP5.4), so a morning's typing leaves a history a person can read.
+- **What differs from the plan.**
+  - **A save that the database refuses is asked about rather than crashed on.** `PostsUnitOfWork.RunLockedAsync` gained a
+    `refused` hook: when a commit breaks the unique slug index (two posts racing for one address) or meets a filing row a
+    concurrent category removal cascaded away, the facade asks the database what is true now - as PP5.5's word saves do,
+    rather than reading error numbers - and answers `post-slug-taken` or `post-changed`. Without it both races were 500s.
+  - **A new post is the caller's unless a byline was sent**, for every role, not only an Author's. A post nobody is the
+    author of would be a post no Author could reach, and nobody writes one meaning it to have no byline. The cost is
+    stated on the contract and the route: a *save* with no `authorId` clears the byline, so the editor sends back what it
+    read.
+  - `PostTermSlugs`'s shape and derivation moved into a shared `Slugs` helper rather than being copied, since a post's
+    address and a word's are shaped the same way. Behaviour unchanged; PP5.5's tests hold it to that.
+- **From review** (`site-isolation-auditor`, `api-contract-checker`, `architecture-reviewer` including Template K; no
+  blockers from any, and the migration was approved as written).
+  - **A refused save now explains itself or is let out as the bug it is.** The refusal hook answered `post-changed` for
+    anything the database refused, which would have told a blogger to reload a save that no reload could fix - a check
+    constraint broken by a clock that had gone backwards, say - and would have said "this post was changed" about a post
+    that did not yet exist. It now answers in order: a taken address; a category or tag the save named that the blog no
+    longer has, at that id's own place in the list; and, only for a save of a post that is there and only when the
+    version it read is no longer the row's, `post-changed`. Anything else raises `UnexplainedPostSave` and the unit of
+    work lets the database's own failure out with its own stack. Six tests, including the clock-skew case.
+  - **A derived address lost to a race no longer says "pick a different one".** `post-slug-taken` is for an address the
+    blogger sent; one derived from the title asks for an address of its own, because they typed a title.
+  - **A recipe card is checked as the site's own** (RCP-009, content.md, which named this prompt): `IRecipesFacade`
+    gains `FindOwnedAsync`, which takes no site and no account and answers which ids are the entered site's recipes, and
+    a save refuses each card that names anything else at that card's own JSON path. One new module edge reason, Posts →
+    Recipes. The photos an image or a gallery names are **not** checked and cannot be until PP6.1 gives them a table;
+    `BlockReferences.Media` is written and says so, so PP6.1 inherits it rather than discovering it.
+  - **The list no longer reads every body.** `ListPageAsync` projects to `PostListed`, the columns the list shows, so a
+    page of a hundred posts no longer pulls a hundred bodies out of the database to drop them.
+  - Delete and restore stage the post's row explicitly rather than leaning on EF Core's tracking, which is the one way
+    the twin repositories in Posts and Recipes differ.
+  - **The restore's advice was a closed loop**: it told a blogger to re-address the trashed post, which a save refuses
+    (`post-deleted`). It now says to move - or delete - the post that took the address, and `IPostsFacade` records this as
+    the one rough edge of releasing the address, with the screen's part handed to PP5.11 and a restore that could carry a
+    new address handed to PP5.15.
+  - **The byline rule reached the document in one place and overstated it there**: the create said nothing, and the save
+    said a missing `authorId` clears the byline, which is false for an Author. Both now say what they do, and a contract
+    test pins each.
+  - The block tree's description was pinned to the `JsonElement` type, so it would have called an attribute's value a
+    block document. Stored block JSON now has a description of its own, worded for a whole document and for the single
+    node PP5.12 will carry, and the request's tree keeps its own on the three types the reader refuses documents with.
+  - `DELETE` no longer declares `post-changed`, which its refusal path can no longer answer; `PostErrors.PostNotFound`'s
+    own doc now names the case its routes advertise.
+  - Tests added: the five reads not run through `AssertReadPathIsolatedAsync` are now run with no site entered as well;
+    the held-address read proves both legs in one test; `IsActiveMemberAsync` has a test of its own contract, including
+    that it throws with no site rather than answering false; the cursor's `mine` leg; `PostSaveRecoveryTests` (7 cases
+    over two new helpers, `VanishingWord` and `RacingPost`); three recipe-card cases; and the contract tests above.
+  - **Refuted, and recorded here because it was raised:** `RecipesFacade.UpdateAsync` appeared to commit a nutrition
+    change on a stale save. It does not - `RecipeRepository.FindLockedAsync` reads `AsNoTracking`, so the mutation is on
+    a detached row and nothing is staged until after the version check. Nothing changed in Recipes but
+    `FindOwnedAsync`; its safety resting on that `AsNoTracking` is worth a comment the next Recipes prompt can add.
+- **Recorded, not changed.**
+  - **Pre-existing and house-wide:** the version a post answers with is its raw SQL Server `rowversion`, whose counter is
+    database-wide, so the delta between two of them tells a caller how many rows the whole database wrote in between -
+    an inference channel on platform-wide write volume, no content and no cross-site read. Recipes, categories, tags,
+    and revisions all carry a version the same way (PP4.11), and PP5.6 widens it from one row per read to a page. Making
+    the wire token opaque is one change in `PostVersion`, and belongs to whichever prompt decides it is worth making.
+  - **Outside this prompt, now on six more routes:** an admin write reaches a site whose status is `ReadOnly`,
+    `Suspended`, or `Offline`, because only the public tier consults `PublicSiteStatus`. BILL-005 puts that gate at PP14;
+    the post routes join the list it will need.
+  - The `status` query parameter binds through MVC's enum converter, so `status=2` and `status=Draft` are accepted though
+    the document declares only the four kebab-case names. It is the admin surface's first enum on a query string; a
+    kebab-aware binder is a seam of its own.
+  - `ReservedPostSlugs` is enforced by the validator alone, unlike a site's reserved slugs, which the database refuses on
+    any write (`sites.md`). Every path to a post's address runs the validator, and a restore from history keeps the
+    address the post has, so there is no way round it today - but the asymmetry is deliberate rather than overlooked.
+  - `StageChanged` is `db.Update`, as Recipes' is, so a save that moves only the filing still rewrites the body column.
+    Narrowing it to one property would be cheaper and would stop working the moment a row arrived detached.
+  - The title search is a leading-`%` `LIKE`, so a search scans the site's posts. Fine for a blog, and PP8's search index
+    is where it stops being so.
+  - PP5.4 asked for rate limits "per post and per site"; the three new allowances are per account across a caller's
+    sites, as every site route's are. The brake on history growth is the coalescing window, not the limit.
+  - The `PostTermSlugs` → `Slugs` extraction is this prompt's one rider: `PostTermSlugsTests` was re-run unchanged, and
+    the two kinds of address differ only in their ceiling, which is the same number today.
+  - The body is read twice per save: once by the validator for its messages, once by the facade for the document it keeps
+    (PP5.2's hand-off says exactly this). Both reads are pure, and only the canonical form of what the reader returned is
+    ever stored.
+  - The trash is never emptied: a deleted post's row, its filing, and its history stay for good, because history is
+    append-only. Tiny, and PP14 decides whether it counts against storage.
+  - The list carries no categories or tags, and no filter for them: a page of them would be a query per post, and no
+    screen asks yet.
+  - A restore (PP5.12) still does not move the filing, for the same reason it does not move the slug: the snapshot stays
+    at format 1 until PP5.14.
+- **Hand-offs.**
+  - PP5.11: the editor sends the whole post back as it was read - `authorId` included - and the save answers `revision`
+    (`created`, `coalesced`, `unchanged`) so the screen can tell a version that was kept from a save that belongs with the
+    last. A post in the trash reads with `deletedAt` set and refuses a save (`post-deleted`).
+  - PP5.12: the history, compare, and restore **routes** are PP5.12's, with `[Idempotent]` on restore and
+    `AssertIndistinguishableAsync`; a restore must answer with the post itself (PP5.4's hand-off).
+  - PP5.14: publishing sets `FirstPublishedAt`, re-checks a recipe card and a photo as the site's own, writes the
+    `Published` revision, and adds taxonomy, media, and the referenced recipe revisions to the snapshot under a new
+    `SnapshotVersion`, keeping the format-1 arm. It also owns whether a published post may be deleted at all.
+  - PP6.1: a photo a body names is checked as the site's own where the save is made, the way a recipe card now is -
+    `BlockReferences.Media` already finds them and says nobody checks them yet.
+  - PP14: the admin post routes join the list of writes a site in `ReadOnly`, `Suspended`, or `Offline` must not take
+    (BILL-005), which no admin route checks today.
+  - PP5.15: a redirect compares the last **published** slug, never the working copy's, and must decide whether a new post
+    may take a slug a redirect holds - and whether a deleted post's released address owes one.
+  - PP8: every route the public site answers on at its root joins `ReservedPostSlugs` in the same prompt as the route, and
+    its version rises. PP10's site pages share `/{slug}/` with posts, which neither table's index can see.
+  - PP18: the publishing API resolves the site from its key and goes through `IPostsFacade`, which already decides
+    SITE-010 itself; it owes a decision on which account a key's writes are "by".
+  - PP19.11a: erasure clears `Posts.AuthorAccountId`, which is the only account data a post holds.
+- **Deployment.** The migration is forward-compatible both ways: old code never writes `DeletedAt`, so under the new
+  schema it writes null and behaves as before, and the filtered index only relaxes uniqueness. So roll the **code** back,
+  never this migration - its rollback refuses while anything is in the trash on purpose. The unique index is dropped and
+  rebuilt, and the check added, under Sch-M on `Posts`: metadata-only at today's size, and the next index change on this
+  table should not inherit the habit silently.
+- **Not verified or left.**
+  - `aspire run` was not restarted: the owner's own run is up, and its migration job applies `PostDeletion` when it next
+    runs. The integration tests apply it through the real migration service on every run.
+  - No screen, so no `aspire run` walk-through by hand: the routes are exercised over ApiService in the tests, and there is
+    nothing to click until PP5.11.
+  - `dotnet format` was run on the changed and new files, not the whole solution.
+- **Tests.** `Posts/PostSlugsTests` (38 cases: the shape and what is not one, look-alike letters, the derivations, titles
+  no address can be made from, the cut at the column, the counting up and its determinism, a front cut back without a
+  stranded hyphen, and the reserved list pinned and proved to hold only real addresses); `Posts/PostEditorTests` (who
+  reaches what by role, the byline's four rules, what a save writes and the four things it never writes, the canonical
+  body, the filing's order per kind, and the unknown-word errors at their own places); `Posts/PostListCursorTests` (a
+  cursor read back, its bytes pinned, each part of the filter telling one list from another, a search's spelling, and
+  everything that is not a cursor); `Posts/PostContractTests` (99 cases: every rule by field and message, every accepted
+  shape, the cursor against its own filter and not another's, a refused search that is not also a refused cursor, every
+  message naming its limit, every status's wire name, and the field names a post answers with);
+  `Posts/PostsFacadeTests` (46 cases over the migrated database: a new post and its first version, the byline's defaults
+  and refusals, members who do not write here, derived and chosen addresses, a word of the other site or the other kind,
+  a post read whole, an Author's reach on all four calls, a save's words and filing and version, a repeat that writes
+  nothing, a save that moves only the byline or the filing, a stale version with the row proved untouched, coalescing
+  through a window and past it, refiling, an address kept and an address refused, where a post stands never moving, the
+  trash and what it frees, a published post refused, nothing edited in the trash, a restore and its taken address, the
+  list's order, paging, filters, search with accents and a wildcard, an Author's list, cancellation, nothing audited or
+  queued, every call with no site, a stranger, and the wording corpus); `Api/PostsApiContractTests` (17 cases: every
+  declared answer, the `Location` header, one answer for every id a caller may not reach, the taken-address and
+  stale-version words, the trash's words, the limits spelled out, the list's parameters and the truth about its cursor,
+  every field name, and the block tree described with no extension-data bucket);
+  `Persistence/PostDeletionSchemaTests` (12 cases: the day read back, the check broken four ways one at a time, an address
+  released and two deleted posts sharing one, two live posts refused, a restore into a taken address refused by the index
+  itself, the migrated indexes read from `sys.indexes`, the migration's five operations in order, and the rollback guard
+  both ways); `TwoSite/PostsTwoSiteTests` (extended: every read a route makes proved isolated with one id on both sites,
+  an address another site holds free here, the trash per site, the filing join and the held-ids read, and twin ids read
+  apart); `TwoSite/PostsApiTwoSiteTests` (11 cases over ApiService: a list of the site's own posts and a cursor that
+  positions no other, the other site's post indistinguishable from an unknown id on all four routes, someone else's post
+  indistinguishable from one that never existed for an Author, a stranger and a suspended member indistinguishable from
+  no site at all, an account carrying each site's own role, a post never filed under another site's word, the same address
+  on two sites, one key never replaying the other site's answer, the trash per site, the role matrix, and each allowance
+  one bucket per account). `PostModelTests`, `PostRevisionModelTests`, `MigrationServiceRegistrationTests`,
+  `ApiServiceHostTests`, `IdempotencyConventionTests`, `ModuleBoundaryTests`, `SitePolicyTests`, and `TwoSiteHarness` list
+  the new column, indexes, check, migration, routes, edge, and limits.
+  New test helpers: `TwoSite/VanishingWord` (a category removed through a connection of its own while a save is filing a
+  post under it) and `TwoSite/RacingPost` (a second post taking an address in the same moment). `LandedSaveFault` is
+  **not** usable here - it throws from an open reader, which a transactional save cannot roll back - so the landed-commit
+  cases use `LandedCommitFault`, seeding with the ordinary harness so the fault meets the facade's own commit.
+- **Verification.** `dotnet build PantryPress.slnx`: 0 warnings, 0 errors. The affected suites - Posts, Api, TwoSite,
+  Modules, Persistence, Recipes - 3,849 of 3,852. The three failures are all pre-existing and untouched here, and all
+  three were reproduced at the base commit `babcbbe` in a clean worktree with none of this prompt's code in the tree:
+  PP4.16's recorded `RecipeJsonLdCorpusTests` blocker and two `MigrationWorkerTests`.
+  `MigrationServiceRegistrationTests` lists `PostDeletion` as the nineteenth migration with no pending model changes, and
+  the integration suites run against the schema the migration service applied.
+  `dotnet format PantryPress.slnx --verify-no-changes` on every changed and new file: clean. Two mutations, each caught by
+  the tests written for it: the refusal answering `post-changed` for anything it cannot explain fails all three cases
+  written for it, and an Author reaching every post fails four across the pure rules, the facade, and the routes.
 
 ### PP5.7 Editor component
 

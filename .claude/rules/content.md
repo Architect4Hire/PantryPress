@@ -41,6 +41,28 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
 - A new blog is offered starter categories: the course, cuisine, and diet words of the recipe vocabulary (PP4.1), asked
   of Recipes rather than copied, plus Posts' own four seasons. Nothing is created by being offered.
 
+## Posts (PP5.6)
+
+- A post's address is the blogger's: one the caller **sent** is never moved (`post-slug-taken`), one **derived** from the
+  title counts up to the first free address, and `ReservedPostSlugs` (code-only, versioned) keeps the words the public site
+  answers on at the root, which PP8 extends with each route it adds.
+- Deleting a draft is a soft delete (`DeletedAt`), because history is append-only: the row stays, `UX_Posts_Slug` is
+  filtered on the posts that are not deleted so the address is released, and restoring one needs that address free again.
+  Only a `Draft` is deleted; a post readers have seen is unpublished first.
+- One lock, one token. Every save of a post takes its row lock and moves its row in the same transaction - its words, its
+  byline, and the words it is filed under are all guarded by its one version - and writes its draft revision there too, so
+  the working copy and its history are never half a save apart. A stale version is `post-changed`, never last-write-wins.
+- Who reaches a post (SITE-010) is the facade's, never a controller's: an Owner or Editor any of the site's, an Author only
+  a post they are the author of - and for them anyone else's is `post-not-found`, the same answer an id that never existed
+  gets, because an Author sees only their own. (Recipes answers a 403 `recipe-not-yours` instead, because every member sees
+  every recipe; one rule for both would be a decision of its own.)
+- A reference a body holds is checked where the save is made: a recipe card names one of the site's own recipes, asked of
+  Recipes through its contract, and a save that names anything else is refused at that card's own JSON path. A photo's id
+  waits for the media library (PP6.1), which is the first prompt with a row to check it against.
+- A save the database refuses is explained or it is a bug: a taken address, or a word the save named that the blog no
+  longer has, or - only for a post that is there, and only when its version really moved - `post-changed`. Anything else
+  lets the database's failure out, so nobody is told to reload a save no reload can fix.
+
 ## Sanitization
 
 - All HTML from the editor, imports, and the publishing API passes the allow-list sanitizer when page data

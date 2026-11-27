@@ -31,7 +31,7 @@ public sealed class PostModelTests
                 PostConfiguration.TitleConstraintName, PostConfiguration.SlugShapeConstraintName, PostConfiguration.TextConstraintName,
                 PostConfiguration.BodyConstraintName, PostConfiguration.CanonicalUrlConstraintName, PostConfiguration.StatusConstraintName,
                 PostConfiguration.ScheduledAtConstraintName, PostConfiguration.FirstPublishedAtConstraintName,
-                PostConfiguration.UpdatedAtConstraintName,
+                PostConfiguration.UpdatedAtConstraintName, PostConfiguration.DeletedAtConstraintName,
             }.Order(StringComparer.Ordinal),
             entity.GetCheckConstraints().Select(c => c.Name!).Order(StringComparer.Ordinal));
 
@@ -51,7 +51,7 @@ public sealed class PostModelTests
             new[]
             {
                 "SiteId", "Id", "Title", "Slug", "Excerpt", "Body", "AuthorAccountId", "SeoTitle", "MetaDescription", "CanonicalUrl",
-                "Status", "ScheduledAt", "FirstPublishedAt", "CreatedAt", "UpdatedAt", "Version",
+                "Status", "ScheduledAt", "FirstPublishedAt", "DeletedAt", "CreatedAt", "UpdatedAt", "Version",
             }.Order(StringComparer.Ordinal),
             Entity(db).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
@@ -93,7 +93,40 @@ public sealed class PostModelTests
         var index = Assert.Single(entity.GetIndexes(), i => i.GetDatabaseName() == PostConfiguration.SlugIndexName);
         Assert.Equal(["SiteId", "Slug"], index.Properties.Select(p => p.Name));
         Assert.True(index.IsUnique);
+
+        // Filtered on the posts that are not deleted (PP5.6): deleting a post releases its address, so a blogger is never
+        // told an address is taken by a post they can no longer see.
+        Assert.Equal(PostConfiguration.LiveSlugFilter, index.GetFilter());
+    }
+
+    // The editor's list reads most recently saved first, so the page is a seek on this index rather than a sort of the
+    // site's posts. Not filtered: the trash is read through the same index (PP5.6).
+    [Fact]
+    public void The_list_has_an_index_led_by_the_site()
+    {
+        using var db = new PantryPressDesignTimeFactory().CreateDbContext([]);
+
+        var index = Assert.Single(
+            Entity(db).GetIndexes(),
+            i => i.GetDatabaseName() == PostConfiguration.ListIndexName);
+
+        Assert.Equal(["SiteId", "UpdatedAt", "Id"], index.Properties.Select(p => p.Name));
+        Assert.False(index.IsUnique);
         Assert.Null(index.GetFilter());
+    }
+
+    // A post in the trash was deleted after it was made, and only a draft is ever deleted (PP5.6).
+    [Fact]
+    public void Only_a_draft_is_deleted_and_never_before_it_was_made()
+    {
+        using var db = new PantryPressDesignTimeFactory().CreateDbContext([]);
+        var entity = Entity(db);
+        var deleted = entity.FindProperty(nameof(Post.DeletedAt))!;
+
+        Assert.True(deleted.IsNullable);
+        Assert.Equal(
+            "[DeletedAt] IS NULL OR ([DeletedAt] >= [CreatedAt] AND [Status] = 0)",
+            Assert.Single(entity.GetCheckConstraints(), c => c.Name == PostConfiguration.DeletedAtConstraintName).Sql);
     }
 
     // The author is optional - a post from the publishing API or an import has none until one is chosen - unreferenced, and

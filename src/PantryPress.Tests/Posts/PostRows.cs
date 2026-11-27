@@ -47,6 +47,47 @@ internal static class PostRows
         UpdatedAt = Created,
     };
 
+    /// <summary>
+    /// A whole post as a caller sends it (PP5.6), with every field filled, so one argument can break each rule alone.
+    /// </summary>
+    public static PostContent Content(
+        string? title = "Lemon tart",
+        string? slug = "lemon-tart",
+        string? excerpt = "Sharp and silky.",
+        BlockDocumentInput? body = null,
+        Guid? authorId = null,
+        string? seoTitle = "Lemon tart with a crisp shell",
+        string? metaDescription = "How to make a sharp, silky lemon tart.",
+        string? canonicalUrl = null,
+        IReadOnlyList<Guid?>? categoryIds = null,
+        IReadOnlyList<Guid?>? tagIds = null) =>
+        new(
+            title,
+            slug,
+            excerpt,
+            body ?? Input("Zest first, then juice."),
+            authorId,
+            seoTitle,
+            metaDescription,
+            canonicalUrl,
+            categoryIds,
+            tagIds);
+
+    /// <summary>A body holding one recipe card, the second block, as a caller sends it (RCP-009).</summary>
+    public static BlockDocumentInput WithRecipeCard(Guid recipe) =>
+        BlockDocumentReaderTests.Input(
+            """{"version":1,"doc":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Here it is."}]},"""
+            + "{\"type\":\"recipeCard\",\"attrs\":{\"recipeId\":\""
+            + recipe.ToString("D")
+            + "\"}}]}}");
+
+    /// <summary>A one-paragraph body as a caller sends it.</summary>
+    public static BlockDocumentInput Input(string text) =>
+        BlockDocumentReaderTests.Input(
+            """{"version":1,"doc":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"""
+            + System.Text.Json.JsonSerializer.Serialize(text)
+            + """}]}]}}""");
+
     /// <summary>The admin app's example document, holding every block and mark (PP5.2), as the reader returns it.</summary>
     public static BlockDocument EveryBlock()
     {

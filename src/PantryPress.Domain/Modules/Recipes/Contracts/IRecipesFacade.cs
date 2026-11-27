@@ -82,6 +82,18 @@ public interface IRecipesFacade
     /// the vocabulary's own order. Platform reference data: the same for every site, and nothing of any site's.
     /// </summary>
     RecipeVocabulary GetVocabulary();
+
+    /// <summary>
+    /// Which of <paramref name="recipes"/> are recipes of <b>the site this request entered</b>, archived or not. It takes
+    /// no site and no account: the site is the one the route's policy entered (tenancy.md rule 4), so it can never be
+    /// pointed at another, and every member of a site may already read every recipe of it, so it tells a caller nothing
+    /// they could not read anyway. An id of another site, or of nothing, is simply not in the answer.
+    /// <para>
+    /// It is for a reference another module has to check before it stores one - a post's recipe card (RCP-009, POST-002;
+    /// PP5.6) - and nothing else, which is why it answers ids rather than recipes.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlySet<RecipeId>> FindOwnedAsync(IReadOnlyCollection<RecipeId> recipes, CancellationToken cancellationToken);
 }
 
 /// <summary>An exact amount, never floating point (PP-D05): a fraction with both terms from 1 to 1,000,000.</summary>

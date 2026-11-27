@@ -22,9 +22,20 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
     public const string ScheduledAtConstraintName = "CK_Posts_ScheduledAt";
     public const string FirstPublishedAtConstraintName = "CK_Posts_FirstPublishedAt";
     public const string UpdatedAtConstraintName = "CK_Posts_UpdatedAt";
+    public const string DeletedAtConstraintName = "CK_Posts_DeletedAt";
 
-    /// <summary>One post per address on a site, drafts included (POST-007).</summary>
+    /// <summary>
+    /// One post per address on a site, drafts included (POST-007), counting only the posts that are not deleted: a
+    /// deleted post releases its address (PP5.6), because its row stays forever and a blogger must never be told an
+    /// address is taken by a post they can no longer see.
+    /// </summary>
     public const string SlugIndexName = "UX_Posts_Slug";
+
+    /// <summary>The order the editor's list of posts is read in: most recently edited first, then by id (PP5.6).</summary>
+    public const string ListIndexName = "IX_Posts_List";
+
+    /// <summary>Counts only the posts that are not in the trash.</summary>
+    public const string LiveSlugFilter = "[DeletedAt] IS NULL";
 
     /// <summary>
     /// Slugs and schemes compare byte for byte, so neither uniqueness nor a check depends on the server's default collation.
@@ -90,6 +101,14 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
                 + $"OR [{nameof(Post.Status)}] = {(int)PostStatus.Scheduled}");
 
             table.HasCheckConstraint(UpdatedAtConstraintName, $"[{nameof(Post.UpdatedAt)}] >= [{nameof(Post.CreatedAt)}]");
+
+            // A post in the trash was deleted after it was made, and was a draft when it was: a post readers have seen is
+            // unpublished before it is deleted (PP5.6), and nothing here moves a status, so the two can never disagree.
+            table.HasCheckConstraint(
+                DeletedAtConstraintName,
+                $"[{nameof(Post.DeletedAt)}] IS NULL "
+                + $"OR ([{nameof(Post.DeletedAt)}] >= [{nameof(Post.CreatedAt)}] "
+                + $"AND [{nameof(Post.Status)}] = {(int)PostStatus.Draft})");
         });
 
         builder.HasKey(p => new { p.SiteId, p.Id });
@@ -110,8 +129,16 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
 
         builder.Property(p => p.Version).IsRowVersion();
 
-        // Led by the site like every site-owned index; the unique one is also how a slug is looked up.
-        builder.HasIndex(p => new { p.SiteId, p.Slug }).IsUnique().HasDatabaseName(SlugIndexName);
+        // Led by the site like every site-owned index; the unique one is also how a slug is looked up. It is filtered on
+        // the posts that are not deleted, so two deleted posts may share an address and a live post may take one back.
+        builder.HasIndex(p => new { p.SiteId, p.Slug })
+            .IsUnique()
+            .HasFilter(LiveSlugFilter)
+            .HasDatabaseName(SlugIndexName);
+
+        // The list's own order, so a page of it is a seek on this index rather than a sort of the site's posts. Not
+        // filtered: the trash is read through the same index, and the editor's filters narrow the page after the seek.
+        builder.HasIndex(p => new { p.SiteId, p.UpdatedAt, p.Id }).HasDatabaseName(ListIndexName);
     }
 
     /// <summary>

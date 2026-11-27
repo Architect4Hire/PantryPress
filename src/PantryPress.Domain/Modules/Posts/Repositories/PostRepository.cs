@@ -1,16 +1,28 @@
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Tenancy;
+using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 
 namespace PantryPress.Domain.Modules.Posts.Repositories;
 
 /// <summary>
-/// A post, the working copy (PP5.3, PP5.4). Every read goes through the site filter, so a post of another site is no post
-/// here. The routes' own reads come with PP5.6.
+/// A post, the working copy (PP5.3, PP5.4, PP5.6). Every read goes through the site filter, so a post of another site is
+/// no post here.
 /// </summary>
 internal sealed class PostRepository(PantryPressDbContext db, ISiteContext siteContext)
 {
+    /// <summary>
+    /// How a title is searched: case- and accent-insensitive, so "creme" finds "Crème". Named here rather than left to the
+    /// server's default, so the same search finds the same posts on every server.
+    /// </summary>
+    private const string SearchCollation = "Latin1_General_100_CI_AI";
+
+    /// <summary>The escape character of <see cref="ContainsPattern"/>.</summary>
+    private const string LikeEscape = @"\";
+
     /// <summary>
     /// The post, tracked, with its row held under an update lock until the transaction ends, or null. Every writer of a
     /// post moves this row in the same transaction, so while the lock is held no edit can commit, and a snapshot taken
@@ -31,4 +43,140 @@ internal sealed class PostRepository(PantryPressDbContext db, ISiteContext siteC
     /// <summary>The post, untracked and unlocked, or null: enough to read its words or answer that it is not here.</summary>
     public Task<Post?> FindAsync(PostId id, CancellationToken cancellationToken) =>
         db.Set<Post>().AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+    /// <summary>
+    /// Whether another of the site's posts that is not deleted holds <paramref name="slug"/>: the site's own posts only, so
+    /// the same address on another site is no clash, and a deleted post is none either, because deleting one releases its
+    /// address (<c>UX_Posts_Slug</c> is filtered the same way). <paramref name="except"/> is the post being saved, which
+    /// keeps its own address.
+    /// </summary>
+    public Task<bool> SlugHeldAsync(string slug, PostId? except, CancellationToken cancellationToken)
+    {
+        var held = db.Set<Post>().Where(p => p.Slug == slug && p.DeletedAt == null);
+        if (except is { } own)
+        {
+            held = held.Where(p => p.Id != own);
+        }
+
+        return held.AnyAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Which of <paramref name="slugs"/> the site already has a post at, so a derived address finds a free one in one read
+    /// rather than one read per try.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> HeldSlugsAsync(
+        IReadOnlyCollection<string> slugs,
+        CancellationToken cancellationToken) =>
+        await db.Set<Post>()
+            .AsNoTracking()
+            .Where(p => slugs.Contains(p.Slug) && p.DeletedAt == null)
+            .Select(p => p.Slug)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// A page of the site's posts, most recently saved first and then by id, after <paramref name="after"/> if one is
+    /// given, each as much of a post as the list shows. The raw query names the request's site and the position, so the
+    /// page is a seek on <c>IX_Posts_List</c> rather than a sort of every post; the filter then applies over it as usual,
+    /// and the projection keeps the body out of the answer (the server prunes it from the inner query's columns).
+    /// <para>
+    /// <paramref name="onlyAuthor"/> narrows the page to the posts one account is the author of. It is how an Author's list
+    /// holds their own posts alone (SITE-010), so it is a parameter of the read rather than part of the filter a cursor
+    /// carries: nothing a client sends can widen it.
+    /// </para>
+    /// </summary>
+    public Task<List<PostListed>> ListPageAsync(
+        PostListFilter filter,
+        AccountId? onlyAuthor,
+        PostListPosition? after,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var deleted = filter.Deleted;
+        var site = siteContext.Required.Value;
+        var posts = after is { } position
+            ? db.Set<Post>().FromSql($"""
+                SELECT * FROM [Posts]
+                WHERE [SiteId] = {site}
+                  AND ([UpdatedAt] < {position.UpdatedAt}
+                    OR ([UpdatedAt] = {position.UpdatedAt} AND [Id] < {position.Post.Value}))
+                """)
+            : db.Set<Post>();
+        var query = posts
+            .AsNoTracking()
+            .Where(p => deleted ? p.DeletedAt != null : p.DeletedAt == null);
+        if (filter.Status is { } status)
+        {
+            query = query.Where(p => p.Status == status);
+        }
+
+        if (onlyAuthor is { } author)
+        {
+            query = query.Where(p => p.AuthorAccountId == author);
+        }
+
+        if (filter.Search is { } search)
+        {
+            var pattern = ContainsPattern(search);
+            query = query.Where(p => EF.Functions.Like(EF.Functions.Collate(p.Title, SearchCollation), pattern, LikeEscape));
+        }
+
+        // Projected to the columns the list shows, so the body - which can be hundreds of kilobytes, and which the list
+        // never carries - is never read from the server only to be dropped.
+        return query
+            .OrderByDescending(p => p.UpdatedAt)
+            .ThenByDescending(p => p.Id)
+            .Take(take)
+            .Select(p => new PostListed(
+                p.SiteId,
+                p.Id,
+                p.Title,
+                p.Slug,
+                p.Excerpt,
+                p.AuthorAccountId,
+                p.Status,
+                p.ScheduledAt,
+                p.FirstPublishedAt,
+                p.DeletedAt,
+                p.CreatedAt,
+                p.UpdatedAt,
+                p.Version))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Stages a new post, saved when the attempt it was staged in commits.</summary>
+    public void Add(Post post) => db.Add(post);
+
+    /// <summary>
+    /// Stages the post's row as changed, whether or not a column of it differs. Every save that writes anything of a post
+    /// moves this row in the same transaction - the words, who it is by, and the words it is filed under are all guarded
+    /// by its one version (recipes.md's rule, kept for posts) - so a save that only refiles a post still answers with a
+    /// version its next save can be read by, and a revision never freezes half of an edit. The row keeps the site and
+    /// version it was read with, so the stamp and the concurrency token still decide whether the save may touch it
+    /// (tenancy.md rule 3).
+    /// </summary>
+    public void StageChanged(Post post) => db.Update(post);
+
+    /// <summary>
+    /// A LIKE pattern that finds <paramref name="text"/> anywhere in a title, as typed: every LIKE wildcard in it
+    /// (<c>%</c>, <c>_</c>, <c>[</c>) and the escape itself are escaped, so a search for <c>50%</c> or <c>[new]</c> finds
+    /// exactly those characters. The same rule recipes' list uses (PP4.12a), held here because a module may not reach
+    /// another's repositories.
+    /// </summary>
+    private static string ContainsPattern(string text)
+    {
+        var escaped = new StringBuilder(text.Length + 8).Append('%');
+        foreach (var c in text)
+        {
+            if (c is '\\' or '%' or '_' or '[')
+            {
+                escaped.Append('\\');
+            }
+
+            escaped.Append(c);
+        }
+
+        return escaped.Append('%').ToString();
+    }
 }

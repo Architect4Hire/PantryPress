@@ -45,4 +45,17 @@ public interface ISiteMembershipFacade
         string siteSlug,
         IReadOnlyCollection<SiteRole> leastRoles,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether <paramref name="account"/> is an active member of <b>the site this request entered</b> - the one
+    /// <see cref="AuthorizeAsync"/> decided from the route's slug and the caller's own membership. It takes no site, so it
+    /// can never be pointed at another one: a request that has entered no site is a bug, and throws.
+    /// <para>
+    /// It answers about somebody other than the caller, which is why it answers nothing but yes or no: a suspended member,
+    /// a member of another site, an account that does not exist, and an id that is nobody are one answer, so a caller
+    /// cannot learn who holds an account id by offering it here. It is for a field that names a member of the site the
+    /// caller already reaches - a post's author (POST-004, PP5.6) - and nothing else.
+    /// </para>
+    /// </summary>
+    Task<bool> IsActiveMemberAsync(AccountId account, CancellationToken cancellationToken);
 }

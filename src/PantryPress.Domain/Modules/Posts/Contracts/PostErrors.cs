@@ -6,8 +6,9 @@ namespace PantryPress.Domain.Modules.Posts.Contracts;
 public static class PostErrors
 {
     /// <summary>
-    /// No post on this site has that id: unknown, or another site's - one answer, so an id says nothing about any other
-    /// site (tenancy.md).
+    /// No post on this site has that id: unknown, another site's, or - for an Author, who sees only their own posts
+    /// (SITE-010; PP5.6) - someone else's. One answer, so an id says nothing about any other site, and no refusal tells an
+    /// Author a post is there (tenancy.md).
     /// </summary>
     public static readonly Error PostNotFound = new(
         ErrorKind.NotFound,
@@ -22,6 +23,33 @@ public static class PostErrors
         ErrorKind.Conflict,
         "post-changed",
         "This post was changed just now, maybe in another tab. Reload it and try again.");
+
+    /// <summary>
+    /// Another of the site's posts is already at that address (POST-007; PP5.6). An address the blogger chose is never
+    /// quietly given to a second post, because a post's address is what its readers and search engines hold.
+    /// </summary>
+    public static readonly Error PostSlugTaken = new(
+        ErrorKind.Conflict,
+        "post-slug-taken",
+        "Another post already uses that web address. Pick a different one.");
+
+    /// <summary>
+    /// The post was deleted (PP5.6). Its words are kept, and putting it back is one request, but nothing is edited while
+    /// it is in the trash.
+    /// </summary>
+    public static readonly Error PostDeleted = new(
+        ErrorKind.Conflict,
+        "post-deleted",
+        "This post is in the trash. Put it back before editing it.");
+
+    /// <summary>
+    /// Only a post no reader has seen is deleted outright (PP5.6): one that has been published is unpublished first
+    /// (PP5.14), so taking a post away from its readers is always a decision of its own.
+    /// </summary>
+    public static readonly Error PostNotDraft = new(
+        ErrorKind.Conflict,
+        "post-not-draft",
+        "This post has been published. Unpublish it first, then delete it.");
 
     /// <summary>
     /// No revision of that post has that id: unknown, another post's, or another site's - one answer again. History is

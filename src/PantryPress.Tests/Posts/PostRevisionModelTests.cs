@@ -147,10 +147,14 @@ public sealed class PostRevisionModelTests
     private static readonly string[] Frozen =
         ["Id", "Title", "Slug", "Excerpt", "Body", "SeoTitle", "MetaDescription", "CanonicalUrl"];
 
-    // The site is the stamp's; the author is account data a revision never freezes (PP5.3); the status, schedule, and
-    // publish time say where the post stands, not what it said; the times and version are the row's own bookkeeping.
+    // The site is the stamp's; the author is account data a revision never freezes (PP5.3); the status, schedule, publish
+    // time, and the day it was deleted (PP5.6) say where the post stands, not what it said - a restore brings back words,
+    // never a post from the trash; the times and version are the row's own bookkeeping.
     private static readonly string[] NotFrozen =
-        ["SiteId", "AuthorAccountId", "Status", "ScheduledAt", "FirstPublishedAt", "CreatedAt", "UpdatedAt", "Version"];
+    [
+        "SiteId", "AuthorAccountId", "Status", "ScheduledAt", "FirstPublishedAt", "DeletedAt", "CreatedAt", "UpdatedAt",
+        "Version",
+    ];
 
     [Fact]
     public void Every_post_column_is_frozen_or_left_out_on_purpose()

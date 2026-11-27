@@ -156,6 +156,10 @@ public sealed class SitePolicyTests : IAsyncLifetime
 
             return leastRoles.All(r => SiteRoles.Covers(membership.Role, r)) ? membership : SiteErrors.SiteRoleRequired;
         }
+
+        /// <summary>Nobody else is a member here: this fake answers about the policy, not about a post's byline (PP5.6).</summary>
+        public Task<bool> IsActiveMemberAsync(AccountId account, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
     }
 }
 

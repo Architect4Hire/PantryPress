@@ -249,6 +249,11 @@ internal sealed class RecipesFacade(
 
     public RecipeVocabulary GetVocabulary() => RecipeDetails.Vocabulary;
 
+    public Task<IReadOnlySet<RecipeId>> FindOwnedAsync(
+        IReadOnlyCollection<RecipeId> recipes,
+        CancellationToken cancellationToken) =>
+        data.OwnedIdsAsync(recipes, cancellationToken);
+
     private async Task<Result> SetArchivedAsync(
         AccountId account,
         string siteSlug,

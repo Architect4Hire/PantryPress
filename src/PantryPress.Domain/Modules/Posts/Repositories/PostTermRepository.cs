@@ -92,6 +92,57 @@ internal sealed class PostTermRepository(PantryPressDbContext db, ISiteContext s
     public Task<int> CountPostsAsync(PostTermId id, CancellationToken cancellationToken) =>
         db.Set<PostTermLink>().CountAsync(l => l.PostTermId == id, cancellationToken);
 
+    /// <summary>
+    /// Which of <paramref name="ids"/> are words of this site of this kind, so a save can refuse the rest at their own
+    /// place in the list it was sent (PP5.6). Through the site filter and with the kind named, so an id of another site, or
+    /// of the other kind, simply is not in the answer.
+    /// </summary>
+    public async Task<IReadOnlySet<PostTermId>> HeldIdsAsync(
+        PostTermKind kind,
+        IReadOnlyCollection<PostTermId> ids,
+        CancellationToken cancellationToken) =>
+        (await db.Set<PostTerm>()
+            .AsNoTracking()
+            .Where(t => t.Kind == kind && ids.Contains(t.Id))
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken))
+        .ToHashSet();
+
+    /// <summary>
+    /// The words <paramref name="post"/> is filed under, of one kind, in the blogger's order and then by id, each with its
+    /// name and address so the editor has something to show. Joined on the site as well as the id, as the rows themselves
+    /// are keyed (PP5.5), so no word of another site could be reached even if a row said so.
+    /// </summary>
+    public async Task<IReadOnlyList<PostTermRef>> FiledUnderAsync(
+        PostId post,
+        PostTermKind kind,
+        CancellationToken cancellationToken) =>
+        await db.Set<PostTermLink>()
+            .AsNoTracking()
+            .Where(l => l.PostId == post)
+            .Join(
+                db.Set<PostTerm>().Where(t => t.Kind == kind),
+                l => new { l.SiteId, Id = l.PostTermId },
+                t => new { t.SiteId, t.Id },
+                (l, t) => new { l.Position, t.Id, t.Name, t.Slug })
+            .OrderBy(r => r.Position)
+            .ThenBy(r => r.Id)
+            .Select(r => new PostTermRef(r.Id.Value, r.Name, r.Slug))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The filing rows of <paramref name="post"/>, tracked, so a save can change the ones that stay and remove the ones
+    /// that go. Read under the post's lock, like everything else a save decides by.
+    /// </summary>
+    public async Task<IReadOnlyList<PostTermLink>> FilingAsync(PostId post, CancellationToken cancellationToken) =>
+        await db.Set<PostTermLink>().Where(l => l.PostId == post).ToListAsync(cancellationToken);
+
+    /// <summary>Stages a new filing row, saved when the attempt it was staged in commits.</summary>
+    public void AddLink(PostTermLink link) => db.Add(link);
+
+    /// <summary>Stages a filing row's removal: the post comes off that word, and nothing else of either changes.</summary>
+    public void RemoveLink(PostTermLink link) => db.Remove(link);
+
     /// <summary>Stages a new word, saved when the save it was staged for commits.</summary>
     public void Add(PostTerm term) => db.Add(term);
 

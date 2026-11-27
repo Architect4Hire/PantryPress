@@ -24,7 +24,30 @@ internal sealed class PostsUnitOfWork(PantryPressDbContext db)
     /// A save that breaks a key or index - which a lock-guarded rule makes unreachable - is a bug, and throws.
     /// </para>
     /// </summary>
-    public async Task<T> RunLockedAsync<T>(Func<CancellationToken, Task<T>> attempt, CancellationToken cancellationToken)
+    public Task<T> RunLockedAsync<T>(Func<CancellationToken, Task<T>> attempt, CancellationToken cancellationToken) =>
+        RunLockedAsync(attempt, refused: null, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="RunLockedAsync{T}(Func{CancellationToken, Task{T}}, CancellationToken)"/>, and when the database
+    /// refuses the save itself - a unique index another request's commit broke first, a row this one meant to change that
+    /// is no longer there - <paramref name="refused"/> says what to answer instead of the failure leaving the module
+    /// (PP5.6). It runs with nothing tracked and no transaction, so it asks the database what the truth is now rather than
+    /// reading the error's own numbers, as a word's save does (PP5.5): the provider's message never reaches a caller.
+    /// <para>
+    /// A post's own row cannot be refused that way: a save holds its update lock and checks its version under it. What can
+    /// is an address a second post took at the same moment, or a category removed from the blog while a post was being
+    /// filed under it (<c>Cascade</c>), and both are things to say plainly rather than crash on.
+    /// </para>
+    /// <para>
+    /// A refusal it cannot explain is a bug, and stays one: <paramref name="refused"/> raises
+    /// <see cref="UnexplainedPostSave"/> and the database's own failure is let out with its own stack, rather than a
+    /// blogger being told to reload something reloading will never fix.
+    /// </para>
+    /// </summary>
+    public async Task<T> RunLockedAsync<T>(
+        Func<CancellationToken, Task<T>> attempt,
+        Func<CancellationToken, Task<T>>? refused,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(attempt);
         var saved = false;
@@ -48,6 +71,31 @@ internal sealed class PostsUnitOfWork(PantryPressDbContext db)
                     return result;
                 },
                 cancellationToken);
+        }
+        catch (DbUpdateException) when (refused is not null)
+        {
+            // The database refused this save. Nothing it staged may go out with a later one, and what is answered is what
+            // the database says now, asked for by the caller rather than read off the failure.
+            db.ChangeTracker.Clear();
+            var explained = false;
+            T? refusal = default;
+            try
+            {
+                refusal = await refused(cancellationToken);
+                explained = true;
+            }
+            catch (UnexplainedPostSave)
+            {
+                // Nothing it could ask explained the refusal, so it is a bug: fall through to the rethrow below, which
+                // carries the database's own failure and its stack.
+            }
+
+            if (!explained)
+            {
+                throw;
+            }
+
+            return refusal!;
         }
         catch
         {

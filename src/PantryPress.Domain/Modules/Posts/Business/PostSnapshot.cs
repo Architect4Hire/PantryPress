@@ -25,6 +25,25 @@ internal sealed record PostSnapshot(
     BlockDocument Body)
 {
     /// <summary>
+    /// The post as a save means it, built from the edit and the address the save settled on, without touching the row:
+    /// exactly what <see cref="Of(Post)"/> would give once the edit had been written. So a save can tell whether it would
+    /// change anything before it changes anything, and a refused save leaves the row as it found it.
+    /// </summary>
+    public static PostSnapshot Of(PostId id, PostEdit edit, string slug)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        return new PostSnapshot(
+            id,
+            edit.Title,
+            slug,
+            edit.Excerpt,
+            edit.SeoTitle,
+            edit.MetaDescription,
+            edit.CanonicalUrl,
+            edit.Body);
+    }
+
+    /// <summary>
     /// The post as it stands, read from its row. The body is the canonical JSON the row holds, read back through the schema
     /// that wrote it, so a snapshot of an unchanged post is byte for byte the same every time.
     /// </summary>

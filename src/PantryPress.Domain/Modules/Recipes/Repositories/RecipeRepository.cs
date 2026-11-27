@@ -104,6 +104,20 @@ internal sealed class RecipeRepository(PantryPressDbContext db, ISiteContext sit
     /// <c>(SiteId, RecipeId, Code)</c>; the <c>(SiteId, Code)</c> index serves the optimizer if it drives from the join.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Which of <paramref name="ids"/> are this site's recipes, archived or not (PP5.6): through the site filter, so an id
+    /// of another site is simply not in the answer, and keyed on the recipes' own key.
+    /// </summary>
+    public async Task<IReadOnlySet<RecipeId>> OwnedIdsAsync(
+        IReadOnlyCollection<RecipeId> ids,
+        CancellationToken cancellationToken) =>
+        (await db.Set<Recipe>()
+            .AsNoTracking()
+            .Where(r => ids.Contains(r.Id))
+            .Select(r => r.Id)
+            .ToListAsync(cancellationToken))
+        .ToHashSet();
+
     public Task<List<Recipe>> ListPageAsync(
         RecipeListFilter filter,
         RecipeListPosition? after,

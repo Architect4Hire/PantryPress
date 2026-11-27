@@ -97,6 +97,23 @@ public sealed class ApiRateLimitOptions
     public int PostTermChangesPerAccountPerMinute { get; set; } = 60;
 
     /// <summary>
+    /// Post reads - one post, or a page of the list - one signed-in account may make in a minute (PP5.6). The editor reads
+    /// a post once when it opens it, and the list once per page, so this leaves room for a few tabs.
+    /// </summary>
+    public int PostReadsPerAccountPerMinute { get; set; } = 120;
+
+    /// <summary>
+    /// Saves of a post's working copy, and deleting or putting one back, one signed-in account may make in a minute
+    /// (PP5.6), across its sites. The editor has no Save button and autosaves within two seconds of a pause (PNFR-007), so
+    /// the allowance is a writer's hands rather than a person's patience: about thirty saves a minute per tab, which leaves
+    /// room for a few. Its own allowance, so reading never spends one; a refused save still counts.
+    /// </summary>
+    public int PostSavesPerAccountPerMinute { get; set; } = 120;
+
+    /// <summary>Posts one signed-in account may create in a minute (PP5.6), across its sites.</summary>
+    public int PostCreatesPerAccountPerMinute { get; set; } = 30;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
@@ -104,9 +121,10 @@ public sealed class ApiRateLimitOptions
     /// later prompt that adds a site route (autosave, media) checks it still is. PP4.11 raised it from 300 when the recipe
     /// routes brought the sum to about 470 (reading a site 60, members 60 and 30, invitations 20 an hour, paste 30, recipe
     /// reads 120, saves 120, and creates 30); PP4.15's previews (60) brought it to about 530; PP5.5's category and tag
-    /// routes (120 and 60) bring it to about 710, so it is raised again, to 800.
+    /// routes (120 and 60) bring it to about 710, so it is raised again, to 800; PP5.6's post routes (reads 120, saves
+    /// 120, creates 30) bring it to about 980, so it is raised to 1,100.
     /// </summary>
-    public int SiteLookupsPerAccountPerMinute { get; set; } = 800;
+    public int SiteLookupsPerAccountPerMinute { get; set; } = 1_100;
 
     /// <summary>
     /// Requests per minute across every caller for the internal sign-in routes. Deliberately still a global ceiling:
@@ -143,6 +161,9 @@ internal static class ApiRateLimits
     public const string RecipePreview = "recipes-preview";
     public const string PostTermRead = "post-terms-read";
     public const string PostTermChange = "post-terms-change";
+    public const string PostRead = "posts-read";
+    public const string PostSave = "posts-save";
+    public const string PostCreate = "posts-create";
 
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
@@ -160,6 +181,8 @@ internal static class ApiRateLimits
                     && o.RecipeSavesPerAccountPerMinute > 0 && o.RecipeCreatesPerAccountPerMinute > 0
                     && o.RecipePreviewsPerAccountPerMinute > 0
                     && o.PostTermReadsPerAccountPerMinute > 0 && o.PostTermChangesPerAccountPerMinute > 0
+                    && o.PostReadsPerAccountPerMinute > 0 && o.PostSavesPerAccountPerMinute > 0
+                    && o.PostCreatesPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -300,6 +323,26 @@ internal static class ApiRateLimits
                 return RateLimitPartition.GetFixedWindowLimiter(
                     AccountKey(context),
                     _ => PerMinute(limits.PostTermChangesPerAccountPerMinute));
+            });
+
+            // A site's posts (PP5.6), per account: reading, saving, and creating with their own allowances, so the editor's
+            // autosave never spends a read and a runaway client cannot fill the site with posts.
+            options.AddPolicy(PostRead, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostReadsPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PostSave, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostSavesPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PostCreate, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostCreatesPerAccountPerMinute));
             });
 
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);

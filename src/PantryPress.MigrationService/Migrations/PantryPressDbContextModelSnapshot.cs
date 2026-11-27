@@ -471,6 +471,9 @@ namespace PantryPress.MigrationService.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Excerpt")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -516,13 +519,19 @@ namespace PantryPress.MigrationService.Migrations
 
                     b.HasIndex("SiteId", "Slug")
                         .IsUnique()
-                        .HasDatabaseName("UX_Posts_Slug");
+                        .HasDatabaseName("UX_Posts_Slug")
+                        .HasFilter("[DeletedAt] IS NULL");
+
+                    b.HasIndex("SiteId", "UpdatedAt", "Id")
+                        .HasDatabaseName("IX_Posts_List");
 
                     b.ToTable("Posts", null, t =>
                         {
                             t.HasCheckConstraint("CK_Posts_Body", "ISJSON([Body]) = 1");
 
                             t.HasCheckConstraint("CK_Posts_CanonicalUrl", "[CanonicalUrl] IS NULL OR (LEN([CanonicalUrl]) > 8 AND LEFT([CanonicalUrl], 8) = 'https://' COLLATE Latin1_General_100_BIN2) OR (LEN([CanonicalUrl]) > 7 AND LEFT([CanonicalUrl], 7) = 'http://' COLLATE Latin1_General_100_BIN2)");
+
+                            t.HasCheckConstraint("CK_Posts_DeletedAt", "[DeletedAt] IS NULL OR ([DeletedAt] >= [CreatedAt] AND [Status] = 0)");
 
                             t.HasCheckConstraint("CK_Posts_FirstPublishedAt", "([Status] = 0 AND [FirstPublishedAt] IS NULL) OR ([Status] IN (2, 3) AND [FirstPublishedAt] IS NOT NULL) OR [Status] = 1");
 

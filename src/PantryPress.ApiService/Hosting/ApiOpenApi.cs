@@ -1,10 +1,12 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using PantryPress.ApiService.Http;
 using PantryPress.Domain.Managers.Idempotency;
+using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Sites.Contracts;
 using PantryPress.ServiceDefaults.EdgeHardening;
 using Scalar.AspNetCore;
@@ -18,6 +20,30 @@ internal static class ApiOpenApi
     /// (<c>\x2C</c>), or a backslash (<c>\x5C</c>), bare or in quotes.
     /// </summary>
     internal const string KeyPattern = """^(?:[!#-+\x2D-\x5B\x5D-~]{1,128}|"[!#-+\x2D-\x5B\x5D-~]{1,128}")$""";
+
+    /// <summary>
+    /// What a block document is, on every schema that carries one (POST-001, POST-002; PP5.2). Written here once so the
+    /// request shape and the stored shape are described the same way.
+    /// </summary>
+    /// <summary>
+    /// What stored block JSON is, on every answer that carries some. Not the request's shape: that is
+    /// <see cref="BlockTreeDescription"/>, on the types the block schema reads.
+    /// </summary>
+    internal const string StoredBlockDescription =
+        "Stored block JSON (POST-001), in the one canonical form the server writes: a whole block document, "
+        + "{\"version\": 1, \"doc\": {\"type\": \"doc\", \"content\": [ … ]}}, where a post's body carries it, or a "
+        + "single node of one - type, attrs, content, marks, text - where one block of a body is carried on its own. It is "
+        + "the editor's own ProseMirror JSON, byte for byte what every version of the post is hashed from, so it is not "
+        + "always byte for byte what was sent.";
+
+    internal const string BlockTreeDescription =
+        "A block document: {\"version\": 1, \"doc\": {\"type\": \"doc\", \"content\": [ … ]}}, the editor's own "
+        + "ProseMirror JSON. Each node has a type, the attributes that node kind has (attrs), its children (content), the "
+        + "marks on a run of text (marks: link, then bold, then italic, each at most once), and text. The allow-listed "
+        + "blocks are paragraph, heading (levels 2 and 3), image, gallery, bulletList, orderedList, blockquote, callout "
+        + "(tip or note), video (YouTube or Vimeo, as a host and an id), recipeCard (a recipe id), and divider. The server "
+        + "reads the tree again against this schema and stores its one canonical form, so an answer's body is not always "
+        + "byte for byte what was sent.";
 
     /// <summary>
     /// One OpenAPI document per API surface (api-contract.md), each describing only its own routes, so the admin
@@ -61,6 +87,32 @@ internal static class ApiOpenApi
                             schema.Description = "A problem with a stable code. Field messages, under errors, appear "
                                 + "only when the request failed validation (code validation-failed).";
                         }
+                    }
+
+                    return Task.CompletedTask;
+                });
+
+                // A post's content is a tree, and the binder takes it loosely on purpose so the block schema can refuse
+                // what it holds at its own JSON paths (PP5.2). The document says what the tree is instead of showing the
+                // binder's own shape: the extension-data bucket is not a field a caller sends, and the attributes a node
+                // carries differ by node, so neither is described as a property of its own (PP5.6).
+                options.AddSchemaTransformer((schema, context, _) =>
+                {
+                    var type = context.JsonTypeInfo.Type;
+                    if (type == typeof(BlockDocumentInput) || type == typeof(BlockNodeInput) || type == typeof(BlockMarkInput))
+                    {
+                        // Named by the serializer's own camel case, which is how the properties appear in the document.
+                        schema.Properties?.Remove("unknown");
+                        schema.Description = BlockTreeDescription;
+                    }
+                    else if (type == typeof(JsonElement))
+                    {
+                        // The one schema every answer that carries stored block JSON refers to: a post's whole body today
+                        // (PP5.6), one block of it when a comparison carries one (PP5.12). Worded for both, because it is
+                        // one schema; the request's own tree is described on the three types above, where the schema that
+                        // refuses a document lives.
+                        schema.Type = JsonSchemaType.Object;
+                        schema.Description = StoredBlockDescription;
                     }
 
                     return Task.CompletedTask;

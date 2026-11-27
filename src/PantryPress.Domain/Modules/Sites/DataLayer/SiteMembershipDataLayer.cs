@@ -22,4 +22,11 @@ internal sealed class SiteMembershipDataLayer(SiteRepository sites, SiteMemberRe
             ? new SiteMembership(site, role)
             : null;
     }
+
+    /// <summary>
+    /// Whether the account is an active member of <paramref name="site"/>, which the request has already entered. Keyed by
+    /// the site and the account on the members' own key, so it reads one row and tells nothing else about either.
+    /// </summary>
+    public async Task<bool> IsActiveMemberAsync(SiteId site, AccountId account, CancellationToken cancellationToken) =>
+        await members.FindActiveRoleAsync(site, account, cancellationToken) is not null;
 }

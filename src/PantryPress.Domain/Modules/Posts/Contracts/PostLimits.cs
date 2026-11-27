@@ -22,6 +22,24 @@ public static class PostLimits
     /// <summary>The same ceiling as a link in the body (<see cref="BlockDocumentLimits.MaxLinkLength"/>).</summary>
     public const int MaxCanonicalUrlLength = BlockDocumentLimits.MaxLinkLength;
 
+    /// <summary>
+    /// How many categories one post may be filed under (POST-004; PP5.6). A shelf a reader browses, so a post on twenty
+    /// of them is already past being useful; tags are the loose words, and have their own, larger ceiling.
+    /// </summary>
+    public const int MaxCategoriesPerPost = 20;
+
+    /// <summary>How many tags one post may carry (POST-004; PP5.6).</summary>
+    public const int MaxTagsPerPost = 50;
+
+    /// <summary>A screen's worth of a site's posts (PP5.6), with room to scroll.</summary>
+    public const int DefaultPostPageSize = 50;
+
+    /// <summary>The most posts one page of the list answers with (api-contract.md: a page is at most a hundred).</summary>
+    public const int MaxPostPageSize = 100;
+
+    /// <summary>The longest text the list will look for in a title (PP5.6); the same ceiling a recipe's list uses.</summary>
+    public const int MaxSearchLength = 100;
+
     /// <summary>A screen's worth of a post's history, with room to scroll (POST-003; PP5.4, PP5.12).</summary>
     public const int DefaultRevisionPageSize = 20;
 

@@ -80,6 +80,15 @@ public sealed class Post : ISiteOwned
     /// </summary>
     public DateTimeOffset? FirstPublishedAt { get; set; }
 
+    /// <summary>
+    /// When the blogger deleted it (PP5.6), or none for a post that is not in the trash. A post is never removed from the
+    /// table: its history is append-only and never rewritten (PP-D04), so deleting one hides it and releases its address
+    /// instead - <c>UX_Posts_Slug</c> counts only posts that are not deleted, so the address is free for another post and
+    /// putting this one back asks for it again. Only a <see cref="PostStatus.Draft"/> is deleted; a post readers have seen
+    /// is unpublished first (PP5.14).
+    /// </summary>
+    public DateTimeOffset? DeletedAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public DateTimeOffset UpdatedAt { get; set; }
