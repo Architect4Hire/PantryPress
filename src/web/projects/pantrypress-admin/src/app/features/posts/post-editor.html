@@ -1,0 +1,317 @@
+<pp-page-header [heading]="heading()">
+  <div ppPageActions class="actions">
+    @if (saveView(); as view) {
+      @if (view.state !== 'none') {
+        <pp-save-status [state]="view.state" [detail]="view.detail" />
+      }
+    }
+    <a class="back" [routerLink]="list()">All posts</a>
+  </div>
+</pp-page-header>
+
+@switch (loading().kind) {
+  @case ('loading') {
+    <pp-progress label="Loading the post" />
+  }
+  @case ('gone') {
+    <pp-empty-state
+      heading="We couldn't find that post"
+      description="It may be on another site, or the address may be mistyped."
+      [level]="2"
+    >
+      <a pp-button [routerLink]="list()">Go to your posts</a>
+    </pp-empty-state>
+  }
+  @case ('failed') {
+    <pp-notice tone="danger" heading="The post couldn't be loaded" announce>
+      <p class="text">Check your connection and try again.</p>
+      <button pp-button size="sm" (click)="retryLoad()">Try again</button>
+    </pp-notice>
+  }
+  @case ('ready') {
+    <div class="notices">
+      @switch (stop()) {
+        @case ('changed') {
+          <pp-notice tone="warning" heading="This post was changed somewhere else" announce>
+            <p class="text">
+              Your changes here are kept on this device. Keep them over the newer copy, or use the
+              newer copy instead.
+            </p>
+            <div class="buttons">
+              <button
+                pp-button
+                size="sm"
+                variant="primary"
+                [busy]="deciding()"
+                (click)="keepMine()"
+              >
+                Keep my changes
+              </button>
+              <button pp-button size="sm" [disabled]="deciding()" (click)="useSaved()">
+                Use the newer copy
+              </button>
+            </div>
+          </pp-notice>
+        }
+        @case ('deleted') {
+          <pp-notice tone="info" heading="This post is in the trash" announce>
+            <p class="text">Put it back to make changes. Its words are all kept.</p>
+            <button pp-button size="sm" [busy]="restoring()" (click)="restore()">
+              Put it back
+            </button>
+          </pp-notice>
+        }
+        @case ('gone') {
+          <pp-notice tone="danger" heading="This post is no longer on this site" announce>
+            @if (hasEdits()) {
+              <p class="text">
+                What you typed is still shown below, so you can copy it. It can't be saved to this
+                post.
+              </p>
+            }
+            <a pp-button size="sm" [routerLink]="list()">Go to your posts</a>
+          </pp-notice>
+        }
+      }
+      @if (refusal(); as refusal) {
+        <pp-notice tone="danger" announce>
+          <p class="text">{{ refusal }}</p>
+        </pp-notice>
+      }
+      @if (errors().elsewhere.length > 0) {
+        <pp-notice tone="danger" heading="Something else in this post needs fixing" announce>
+          @for (message of errors().elsewhere; track $index) {
+            <p class="text">{{ message }}</p>
+          }
+        </pp-notice>
+      }
+      @if (resumed()) {
+        <pp-notice tone="info" heading="We kept the post you started" announce>
+          <p class="text">Carry on where you left off.</p>
+        </pp-notice>
+      }
+    </div>
+
+    <!-- A group, not a form: the editor's own dialogs hold forms, and forms do not nest. -->
+    <div class="layout" [formGroup]="form">
+      <div class="main">
+        <pp-field
+          label="Title"
+          [hint]="isNew() ? 'Your post is saved as soon as it has a title.' : undefined"
+          [error]="error('title')"
+        >
+          <input
+            pp-text-field
+            type="text"
+            formControlName="title"
+            [attr.maxlength]="limits.title"
+            [readonly]="locked()"
+          />
+        </pp-field>
+        <ppa-block-editor
+          label="Post"
+          [document]="body()"
+          [readonly]="locked()"
+          [siteSlug]="site()?.slug ?? null"
+          [error]="error('body') ?? null"
+          (documentChange)="bodyChanged($event)"
+        />
+      </div>
+
+      <section class="side" aria-label="Post settings">
+        <pp-card>
+          <section class="section" aria-labelledby="post-address-heading">
+            <h2 class="section-heading" id="post-address-heading">Web address</h2>
+            <pp-field
+              label="Address"
+              [hint]="
+                address()
+                  ? 'Once it is published, readers find it at ' + address()
+                  : 'Made from the title unless you type one: lower-case letters, numbers, and hyphens.'
+              "
+              [error]="error('slug')"
+              [optional]="isNew()"
+            >
+              <input
+                pp-text-field
+                type="text"
+                formControlName="slug"
+                autocapitalize="off"
+                spellcheck="false"
+                [attr.maxlength]="limits.slug"
+                [readonly]="locked()"
+              />
+            </pp-field>
+          </section>
+        </pp-card>
+
+        <pp-card>
+          <section class="section" aria-labelledby="post-summary-heading">
+            <h2 class="section-heading" id="post-summary-heading">Summary</h2>
+            <pp-field
+              label="Excerpt"
+              hint="A sentence or two for your home page and post lists."
+              [error]="error('excerpt')"
+              optional
+            >
+              <textarea
+                pp-textarea
+                rows="3"
+                formControlName="excerpt"
+                (keydown.enter)="$event.preventDefault()"
+                [attr.maxlength]="limits.excerpt"
+                [readonly]="locked()"
+              ></textarea>
+            </pp-field>
+            <p class="note">{{ byline() }}</p>
+            <p class="note">Featured and pinnable images arrive with your photo library.</p>
+          </section>
+        </pp-card>
+
+        <pp-card>
+          <section class="section" aria-labelledby="post-filing-heading">
+            <h2 class="section-heading" id="post-filing-heading">Categories and tags</h2>
+            @if (categories().kind === 'failed' || tags().kind === 'failed') {
+              <pp-notice tone="info" announce>
+                <p class="text">
+                  Your categories and tags couldn't be loaded. The ones this post has are kept.
+                </p>
+                <button pp-button size="sm" (click)="retryTerms()">Try again</button>
+              </pp-notice>
+            }
+            @if (categories().kind === 'loading' || tags().kind === 'loading') {
+              <p class="note" role="status">Loading your categories and tags…</p>
+            }
+            @if (categoryOptions().length > 0) {
+              <pp-chip-group
+                legend="Categories"
+                [options]="categoryOptions()"
+                formControlName="categoryIds"
+                [error]="error('categoryIds')"
+              />
+            } @else if (categories().kind === 'ready') {
+              <p class="note">This blog has no categories yet.</p>
+            }
+            @if (canAddWords() && !locked()) {
+              <div class="add">
+                <pp-field label="New category" [error]="addError().category">
+                  <input
+                    pp-text-field
+                    type="text"
+                    [formControl]="newCategory"
+                    [attr.maxlength]="maxTermName"
+                    (keydown.enter)="$event.preventDefault(); addWord('category')"
+                  />
+                </pp-field>
+                <button
+                  pp-button
+                  size="sm"
+                  [busy]="adding() === 'category'"
+                  (click)="addWord('category')"
+                >
+                  Add category
+                </button>
+              </div>
+            }
+            @if (tagOptions().length > 0) {
+              <pp-chip-group
+                legend="Tags"
+                [options]="tagOptions()"
+                formControlName="tagIds"
+                [error]="error('tagIds')"
+              />
+            } @else if (tags().kind === 'ready') {
+              <p class="note">This blog has no tags yet.</p>
+            }
+            @if (canAddWords() && !locked()) {
+              <div class="add">
+                <pp-field label="New tag" [error]="addError().tag">
+                  <input
+                    pp-text-field
+                    type="text"
+                    [formControl]="newTag"
+                    [attr.maxlength]="maxTermName"
+                    (keydown.enter)="$event.preventDefault(); addWord('tag')"
+                  />
+                </pp-field>
+                <button pp-button size="sm" [busy]="adding() === 'tag'" (click)="addWord('tag')">
+                  Add tag
+                </button>
+              </div>
+            }
+          </section>
+        </pp-card>
+
+        <pp-card>
+          <section class="section" aria-labelledby="post-search-heading">
+            <h2 class="section-heading" id="post-search-heading">In search results</h2>
+            <pp-field
+              label="Search title"
+              [hint]="
+                shown(fields().seoTitle, limits.seoTitleShown) + ' Leave it empty to use the title.'
+              "
+              [error]="error('seoTitle')"
+              optional
+            >
+              <input
+                pp-text-field
+                type="text"
+                formControlName="seoTitle"
+                [attr.maxlength]="limits.seoTitle"
+                [readonly]="locked()"
+              />
+            </pp-field>
+            <pp-field
+              label="Search description"
+              [hint]="shown(fields().metaDescription, limits.metaDescriptionShown)"
+              [error]="error('metaDescription')"
+              optional
+            >
+              <textarea
+                pp-textarea
+                rows="3"
+                formControlName="metaDescription"
+                (keydown.enter)="$event.preventDefault()"
+                [attr.maxlength]="limits.metaDescription"
+                [readonly]="locked()"
+              ></textarea>
+            </pp-field>
+            <details class="more" [open]="moreOpen()" (toggle)="toggled($event)">
+              <summary>First published somewhere else?</summary>
+              <pp-field
+                label="Original address"
+                hint="If this post first appeared on another site, its address there. Search engines then send readers to it."
+                [error]="error('canonicalUrl')"
+                optional
+              >
+                <input
+                  pp-text-field
+                  type="url"
+                  inputmode="url"
+                  formControlName="canonicalUrl"
+                  [attr.maxlength]="limits.canonicalUrl"
+                  [readonly]="locked()"
+                />
+              </pp-field>
+            </details>
+          </section>
+        </pp-card>
+      </section>
+    </div>
+  }
+}
+
+<pp-dialog
+  [open]="leaving()"
+  (openChange)="leaveClosed($event)"
+  heading="Your latest changes aren't saved yet"
+  kind="alert"
+>
+  <p class="text">{{ leaveWords() }}</p>
+  <div ppDialogActions class="buttons">
+    <button pp-button variant="primary" ppInitialFocus (click)="answer(false)">
+      Stay on this page
+    </button>
+    <button pp-button (click)="answer(true)">Leave anyway</button>
+  </div>
+</pp-dialog>

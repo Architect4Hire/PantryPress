@@ -1,0 +1,208 @@
+import { TestBed } from '@angular/core/testing';
+import { ApiClient, ApiReadOptions, ApiWriteOptions } from '../api/api-client';
+import { ApiPath } from '../api/api-path';
+import { ApiResult } from '../api/api-problem';
+import {
+  PostContent,
+  PostsClient,
+  readPostDetail,
+  readPostSummaryPage,
+  readPostTermPage,
+} from './posts-client';
+
+const DETAIL = {
+  id: '5d1c9e2a-7b3f-4c6d-8e9f-0a1b2c3d4e5f',
+  version: 'AAAAAAAAB9A=',
+  title: 'Apple pie',
+  slug: 'apple-pie',
+  excerpt: 'A pie.',
+  body: { version: 1, doc: { type: 'doc', content: [{ type: 'paragraph' }] } },
+  authorId: '7f1f5c9a-1d2b-4c3d-9e4f-5a6b7c8d9e0f',
+  seoTitle: null,
+  metaDescription: 'Pie, explained.',
+  canonicalUrl: null,
+  status: 'draft',
+  scheduledAt: null,
+  firstPublishedAt: null,
+  deletedAt: null,
+  categories: [{ id: 'c1', name: 'Dessert', slug: 'dessert' }],
+  tags: [],
+  createdAt: '2026-11-26T12:00:00Z',
+  // What SQL Server's datetimeoffset gives: seven fractional digits.
+  updatedAt: '2026-11-26T12:30:00.1234567+00:00',
+  // The id as the server writes it today, a typed id's object (a hand-off to PP5.12); the client never reads it.
+  revision: {
+    id: { value: '9b8c7d6e-0000-4000-8000-000000000001' },
+    number: 3,
+    at: '2026-11-26T12:30:00Z',
+    outcome: 'coalesced',
+  },
+};
+
+const CONTENT: PostContent = {
+  title: 'Apple pie',
+  slug: null,
+  excerpt: null,
+  body: { version: 1, doc: { type: 'doc', content: [{ type: 'paragraph' }] } },
+  authorId: null,
+  seoTitle: null,
+  metaDescription: null,
+  canonicalUrl: null,
+  categoryIds: [],
+  tagIds: [],
+};
+
+class FakeApi {
+  readonly calls: { method: string; path: ApiPath; options: ApiWriteOptions }[] = [];
+  answer: ApiResult<unknown> = { ok: true, status: 200, value: null };
+  get = (path: ApiPath, options: ApiReadOptions = {}) => this.take('GET', path, options);
+  post = (path: ApiPath, options: ApiWriteOptions = {}) => this.take('POST', path, options);
+  put = (path: ApiPath, options: ApiWriteOptions = {}) => this.take('PUT', path, options);
+  private take(method: string, path: ApiPath, options: ApiWriteOptions) {
+    this.calls.push({ method, path, options });
+    return Promise.resolve(this.answer);
+  }
+}
+
+describe('PostsClient (PP5.11)', () => {
+  let api: FakeApi;
+  let client: PostsClient;
+
+  beforeEach(() => {
+    api = new FakeApi();
+    TestBed.configureTestingModule({ providers: [{ provide: ApiClient, useValue: api }] });
+    client = TestBed.inject(PostsClient);
+  });
+
+  it('lists a page, sending only the options given', async () => {
+    api.answer = { ok: true, status: 200, value: { items: [], nextCursor: null } };
+    await client.list('apple-pie', { cursor: 'c1', search: '', mine: true, status: 'draft' });
+
+    expect(api.calls[0]).toEqual({
+      method: 'GET',
+      path: 'sites/apple-pie/posts',
+      options: { query: { mine: true, cursor: 'c1', status: 'draft' } },
+    });
+  });
+
+  it('creates with a key, and saves with the version it read', async () => {
+    api.answer = { ok: true, status: 201, value: DETAIL };
+    const created = await client.create('apple-pie', CONTENT, 'k1');
+    await client.update('apple-pie', DETAIL.id, DETAIL.version, CONTENT, 'k2');
+
+    expect(created.ok).toBe(true);
+    expect(api.calls).toEqual([
+      {
+        method: 'POST',
+        path: 'sites/apple-pie/posts',
+        options: { body: CONTENT, idempotencyKey: 'k1' },
+      },
+      {
+        method: 'PUT',
+        path: `sites/apple-pie/posts/${DETAIL.id}`,
+        options: { body: { version: DETAIL.version, content: CONTENT }, idempotencyKey: 'k2' },
+      },
+    ]);
+  });
+
+  it('reads every category page by page, and adds a word by name alone', async () => {
+    api.answer = {
+      ok: true,
+      status: 200,
+      value: {
+        items: [
+          { id: 't1', version: 'v', kind: 'tag', name: 'Fall', slug: 'fall', description: null },
+        ],
+        nextCursor: null,
+      },
+    };
+    const all = await client.allTerms('apple-pie', 'tag');
+    api.answer = {
+      ok: true,
+      status: 201,
+      value: {
+        id: 'c9',
+        version: 'v',
+        kind: 'category',
+        name: 'Pies',
+        slug: 'pies',
+        description: null,
+      },
+    };
+    await client.createTerm('apple-pie', 'category', 'Pies', 'k3');
+
+    expect(all).toEqual({
+      ok: true,
+      status: 200,
+      value: [expect.objectContaining({ name: 'Fall' })],
+    });
+    expect(api.calls.map((call) => [call.method, call.path])).toEqual([
+      ['GET', 'sites/apple-pie/tags'],
+      ['POST', 'sites/apple-pie/categories'],
+    ]);
+    expect(api.calls[1].options).toEqual({
+      body: { name: 'Pies', slug: null, description: null },
+      idempotencyKey: 'k3',
+    });
+  });
+
+  it('answers an unreadable body as unexpected', async () => {
+    api.answer = { ok: true, status: 200, value: { ...DETAIL, status: 'live' } };
+
+    expect(await client.get('apple-pie', DETAIL.id)).toEqual({
+      ok: false,
+      problem: expect.objectContaining({ code: 'unexpected-error', status: 200 }),
+    });
+  });
+});
+
+describe('reading posts', () => {
+  it('reads a detail field by field, with what its save kept', () => {
+    expect(readPostDetail(DETAIL)).toEqual({
+      ...DETAIL,
+      revision: { number: 3, at: '2026-11-26T12:30:00Z', outcome: 'coalesced' },
+    });
+    expect(readPostDetail({ ...DETAIL, revision: null })?.revision).toBeNull();
+  });
+
+  it.each([
+    ['a status there is none of', { status: 'live' }],
+    ['a body that is not a document', { body: { version: 2, doc: { type: 'doc' } } }],
+    ['a body with no document', { body: { version: 1 } }],
+    ['a time that is not one', { updatedAt: 'yesterday' }],
+    ['a category with no name', { categories: [{ id: 'c1', slug: 'x' }] }],
+    [
+      'an outcome there is none of',
+      { revision: { number: 1, at: DETAIL.createdAt, outcome: 'merged' } },
+    ],
+    ['an excerpt that is not words', { excerpt: 7 }],
+  ])('refuses %s', (_, change) => {
+    expect(readPostDetail({ ...DETAIL, ...change })).toBeNull();
+  });
+
+  it('reads a page of summaries and of words', () => {
+    const summary = { ...DETAIL } as Record<string, unknown>;
+    for (const field of [
+      'body',
+      'seoTitle',
+      'metaDescription',
+      'canonicalUrl',
+      'categories',
+      'tags',
+      'revision',
+    ]) {
+      delete summary[field];
+    }
+
+    expect(readPostSummaryPage({ items: [summary], nextCursor: 'n' })?.items[0].title).toBe(
+      'Apple pie',
+    );
+    expect(readPostSummaryPage({ items: [{ ...summary, id: 3 }], nextCursor: null })).toBeNull();
+    expect(
+      readPostTermPage({
+        items: [{ id: 't', version: 'v', kind: 'shelf', name: 'x', slug: 'x', description: null }],
+        nextCursor: null,
+      }),
+    ).toBeNull();
+  });
+});

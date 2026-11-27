@@ -13,6 +13,16 @@ const themesPatterns = [
   { group: ['**/pantrypress-site/**', '**/pantrypress-ui/themes/**'], message: boundary },
 ];
 
+// PP5.7: TipTap and ProseMirror are one lazy chunk, reached only through the block editor's engine, which the editor
+// component loads when it opens. Anything else that imported them would pull them into its own chunk.
+const editorBoundary =
+  'Only the block editor engine imports TipTap (PP5.7): use the ppa-block-editor component instead.';
+const editorPatterns = [{ group: ['@tiptap/*', 'prosemirror-*'], message: editorBoundary }];
+const editorEngine = [
+  '**/src/app/features/posts/editor/block-editor-engine*.ts',
+  '**/src/app/features/posts/editor/post-schema*.ts',
+];
+
 // frontend.md: the app talks only to the BFF, through ApiClient. A raw fetch would skip its antiforgery token and its
 // problem reading alike. A lint rule cannot see every alias, so this is a net, not a wall.
 const httpGlobals = ['fetch', 'XMLHttpRequest', 'EventSource', 'WebSocket'].map((name) => ({
@@ -78,6 +88,7 @@ module.exports = defineConfig([
           paths: [...themesPaths, { name: '@angular/common/http', message: httpOnlyInApi }],
           patterns: [
             ...themesPatterns,
+            ...editorPatterns,
             { group: ['@angular/common/http/*'], message: httpOnlyInApi },
           ],
         },
@@ -87,7 +98,26 @@ module.exports = defineConfig([
   {
     files: ['**/src/app/core/api/**/*.ts'],
     rules: {
-      'no-restricted-imports': ['error', { paths: themesPaths, patterns: themesPatterns }],
+      'no-restricted-imports': [
+        'error',
+        { paths: themesPaths, patterns: [...themesPatterns, ...editorPatterns] },
+      ],
+    },
+  },
+  // The editor's engine is the one place TipTap is named; every other rule above still holds there.
+  {
+    files: editorEngine,
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [...themesPaths, { name: '@angular/common/http', message: httpOnlyInApi }],
+          patterns: [
+            ...themesPatterns,
+            { group: ['@angular/common/http/*'], message: httpOnlyInApi },
+          ],
+        },
+      ],
     },
   },
   // A later block replaces these rules for the files it names rather than merging them, so the HTTP net comes too.

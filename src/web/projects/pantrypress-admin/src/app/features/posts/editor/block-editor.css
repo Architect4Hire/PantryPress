@@ -1,0 +1,212 @@
+/*
+ * The block editor (PP5.7). Not encapsulated, because ProseMirror draws the surface's elements, so every rule is nested
+ * under `ppa-block-editor`. TipTap's own CSS is never injected (`injectCSS: false`); what ProseMirror needs from it is
+ * here, in tokens. No literal colors.
+ */
+
+ppa-block-editor {
+  display: block;
+
+  & [hidden] {
+    display: none !important;
+  }
+
+  & .ppa-block-editor {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  & .ppa-block-editor__notice-text {
+    margin: 0 0 var(--space-2);
+  }
+
+  & .ppa-block-editor__label {
+    font-weight: 600;
+  }
+
+  & .ppa-block-editor__hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-1);
+  }
+
+  /* The surface: a text box like the library's controls, holding the post's blocks. */
+  & .ppa-block-editor__surface {
+    box-sizing: border-box;
+    min-block-size: 16rem;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: var(--text-2);
+    line-height: var(--leading-2);
+
+    &:hover:not([aria-readonly='true']) {
+      border-color: var(--ink);
+    }
+
+    &:focus-visible,
+    &.ProseMirror-focused {
+      border-color: var(--accent);
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    &[aria-readonly='true'] {
+      background: var(--bg);
+    }
+
+    /* Blocks are spaced by what comes before them; margins on inline runs do nothing. */
+    & * {
+      margin-block: 0;
+    }
+
+    & * + * {
+      margin-block-start: var(--space-3);
+    }
+
+    & li + li,
+    & li > :is(ul, ol) {
+      margin-block-start: var(--space-1);
+    }
+
+    & :is(h2, h3) {
+      font-family: var(--f-display);
+      font-weight: var(--display-weight);
+      letter-spacing: var(--display-track);
+      line-height: var(--leading-1);
+    }
+
+    & h2 {
+      font-size: var(--text-5);
+    }
+
+    & h3 {
+      font-size: var(--text-4);
+    }
+
+    & * + :is(h2, h3) {
+      margin-block-start: var(--space-5);
+    }
+
+    & a {
+      color: var(--accent-text);
+      text-underline-offset: 0.15em;
+    }
+
+    & :is(ul, ol) {
+      padding-inline-start: var(--space-6);
+    }
+
+    & blockquote {
+      margin-inline: 0;
+      padding-inline-start: var(--space-4);
+      border-inline-start: 4px solid var(--line);
+      color: var(--muted);
+    }
+
+    & hr {
+      margin-block: var(--space-4);
+      border: 0;
+      border-block-start: 1px solid var(--line);
+    }
+
+    /* The placeholder of an empty post: TipTap sets the words as an attribute, never inline. */
+    & p.is-editor-empty:first-child::before {
+      content: attr(data-placeholder);
+      float: inline-start;
+      block-size: 0;
+      color: var(--muted);
+      pointer-events: none;
+    }
+  }
+
+  & .ppa-callout {
+    padding: var(--space-3) var(--space-4);
+    border-inline-start: 4px solid var(--accent);
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+
+    &::before {
+      content: attr(data-label);
+      display: block;
+      font-weight: 600;
+    }
+  }
+
+  /* A photo, gallery, video, or recipe card: what it is and what it holds; the pictures come with PP6 and PP7. */
+  & .ppa-block-atom {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin-inline: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px dashed var(--line);
+    border-radius: var(--r);
+    background: var(--surface-2);
+  }
+
+  & .ppa-block-atom__kind {
+    font-weight: 600;
+  }
+
+  & .ppa-block-atom__detail {
+    color: var(--muted);
+  }
+
+  & .ProseMirror-selectednode {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* What ProseMirror needs from TipTap's base CSS. */
+  & .ProseMirror {
+    position: relative;
+    overflow-wrap: break-word;
+    white-space: break-spaces;
+    font-variant-ligatures: none;
+
+    & [contenteditable='false'] {
+      white-space: normal;
+    }
+  }
+
+  & .ProseMirror-hideselection {
+    caret-color: transparent;
+
+    & *::selection {
+      background: transparent;
+    }
+  }
+
+  & .ProseMirror-gapcursor {
+    display: none;
+    position: absolute;
+    pointer-events: none;
+
+    &::after {
+      content: '';
+      display: block;
+      position: absolute;
+      inset-block-start: -2px;
+      inline-size: 20px;
+      border-block-start: 1px solid var(--ink);
+      animation: ppa-gapcursor-blink 1.1s steps(2, start) infinite;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
+    }
+  }
+
+  & .ProseMirror-focused .ProseMirror-gapcursor {
+    display: block;
+  }
+}
+
+@keyframes ppa-gapcursor-blink {
+  to {
+    visibility: hidden;
+  }
+}

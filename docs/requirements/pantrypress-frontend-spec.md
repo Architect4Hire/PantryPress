@@ -111,6 +111,45 @@ false`), and hydration runs without event replay or incremental hydration (on by
   in `recipe-preview-words.ts` without "JSON-LD". The post's author and date are one sentence, its photo is asked for on
   its own, and an issue nothing here can close (`video-not-described`) is said once as a fact, never listed as a task. A
   failed update keeps the last preview under a warning with Try again; servings that could not be shown say so alone.
+- The block editor (PP5.7 to PP5.10, POST-001, POST-002; `features/posts/editor/`): `ppa-block-editor` is a post's body
+  as one named multi-line text box (`role="textbox"`, always a tab stop, `aria-readonly` when it cannot be changed) under
+  a formatting toolbar (`pp-toolbar`: Text, Heading, Subheading, Bold, Italic, Link, Bulleted list, Numbered list, Quote,
+  Undo, Redo) and an Insert menu (Photo, Gallery, Video, Recipe card, Tip box, Note box, Divider). It loads TipTap from
+  `block-editor-engine.ts` when it opens - TipTap and ProseMirror are one lazy chunk, and the ESLint boundary keeps
+  `@tiptap/*` in the engine and schema files alone, and out of the site app and the library - and says "Opening the
+  editor…" until it has, or that it could not, with Try again. It injects no CSS and sets no inline style. The schema
+  (`post-schema.ts`) is the PP5.2 set and nothing more: our own `link` mark holding only `href`, headings 2 and 3 with no
+  marks, `orderedList` with `start` only, a list item of a paragraph and one list, a quote of paragraphs, our own callout,
+  photo, gallery, video, and recipe card. A document loads only if the editor raises no content error and gives it back
+  exactly as given (`sameJson`); otherwise it shows what it can read, read-only, under a notice, and reports no change. A
+  link is set only from what `readLink` gives (`https://` added, the scheme lower-cased, the host in ASCII, everything RFC
+  3986 escapes percent-encoded; other schemes and a user name refused in plain words); a pasted link it would refuse keeps
+  its words and loses its link. A video is a host and an id read by `readVideo` from a YouTube or Vimeo address or an
+  allow-listed embed; any other iframe is dropped. Keys: Alt+F10 to the toolbar and Escape back; Mod+B, I, K; Mod+Shift+8,
+  7, B; Mod+Alt+0, 2, 3; Mod+Z, Mod+Shift+Z, Mod+Y; Markdown `## `, `### `, `- `, `1. `, `> `, `---`, `**…**`, `*…*`.
+  Tab nests a list item, never past three deep. A press on a toolbar button keeps focus and the selection in the text; a
+  command puts focus back there. A new block goes after the top-level block the cursor is in (or in place of an empty
+  paragraph), never inside a list or callout, and is selected; a photo, gallery, video, or recipe card is changed in its
+  dialog from the button that appears when it is selected, from Enter, or from a double click, and every dialog opens from
+  the text box so closing it puts focus back on the words. A gallery's photos are ordered with Move up and Move down.
+  Photos come from `MEDIA_LIBRARY`, a stand-in until PP6 that has no photos in the app (the dialog says so) and sample
+  ones in the development sandbox. A recipe card names its recipe (RCP-009), picked from the site's recipes or made new
+  from a title, at most ten a post; its title is read once per recipe for the editor alone. `/editor-sandbox` (development
+  builds only) shows the editor on its own.
+- The post editor (PP5.11, POST-003, POST-004, PNFR-007): the posts list is `/dashboard/sites/{siteSlug}/posts` (a page at
+  a time, New post the one primary action) and a post is `…/posts/{id}`, or `…/posts/new` until its first save. The title
+  and the block editor are the page; a sidebar holds the address (made from the title unless one is typed, shown as the
+  reader's address once there is one), the excerpt, the byline as a sentence, categories and tags as chips (an Editor or
+  Owner adds a word by name), and what search engines show (title and description with their character counts against
+  what results show, and the original address behind "First published somewhere else?", opened by a value or an error and
+  closed only by the person). Featured and pinnable images wait for the photo library, and the byline is not chosen here:
+  the members list is an Owner's alone, so a save sends back the byline it read. `PostAutosave` is the recipe editor's
+  shape - 1.5 seconds after a pause, one save at a time, every edit kept at once in `PostDrafts` (local storage, filed by
+  account, site slug, and post or `new`, forgotten on signing out), an unanswered save sent again exactly before anything
+  newer, `post-changed` never overwritten unasked (Keep my changes, or Use the newer copy with Undo), a post in the trash
+  read-only until Put it back. Leaving with a change the server does not have yet waits up to three seconds for the save
+  on its way, then asks in an alert dialog whose default is to stay (`unsavedPostGuard`); closing the tab asks the browser
+  to. Either way the change stays on this device.
 - The admin client's readers accept only the enum values they know (`UnscaledReason`, `RecipeJsonLdIssue`, severity,
   source, as `IngredientParseProblem` already does), so a new server value makes the whole answer unreadable until the
   client learns it. Admin and API ship together, so for this client a new enum value is shipped with its reader.

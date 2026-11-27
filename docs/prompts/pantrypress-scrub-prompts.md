@@ -6427,7 +6427,7 @@ written but not frozen, the byline's rules, and the list's filters). Delivered a
   the tests written for it: the refusal answering `post-changed` for anything it cannot explain fails all three cases
   written for it, and an Author reaching every post fails four across the pure rules, the facade, and the routes.
 
-### PP5.7 Editor component
+### PP5.7 Editor component - done
 
 ```text
 SCOPE: Add the block editor component in pantrypress-admin with the POST-002 schema, toolbar, and
@@ -6436,7 +6436,79 @@ CONSTRAINT: POST-001, POST-002; add-editor-block; Template H.
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
 
-### PP5.8 Image and gallery blocks
+*PP5.7 to PP5.11 delivery note (2026-11-27):* PP5.7's plan was approved as written. The owner then asked for PP5.8 to
+PP5.11 in the same turn with one round of end-to-end testing, so those four were built without their own plan stops,
+on the defaults named in each note below. One delivery for all five; reviewed together (`design-review`,
+`api-contract-checker`).
+
+- **Shipped (PP5.7).** `features/posts/editor/`: `ppa-block-editor` (a named multi-line text box, a visible label, the
+  hint, a polite live region for a body error, `aria-invalid` and `aria-describedby` from the screen's error),
+  `ppa-block-editor-toolbar` (one `pp-toolbar` tab stop; Insert after it as a disclosure), `ppa-link-dialog`,
+  `block-editor-engine.ts` (TipTap behind `BlockEditorHandle`, loaded when the editor opens), `post-schema.ts` (the PP5.2
+  set from single extensions; our own `link` mark, `href` only), `block-links.ts` (`readLink`), `same-json.ts`, and
+  `/editor-sandbox` (development builds only). TipTap 3.35.0 pinned exactly (`@tiptap/core`, `pm`, `extensions`,
+  `extension-list` and the six node and mark packages). ESLint keeps `@tiptap/*` and `prosemirror-*` in the engine and
+  schema files alone, and out of `pantrypress-site` and `pantrypress-ui` (proved by a probe file each way).
+  `@pantrypress/ui` gains eight icons and a pressed state on `pp-button` and `pp-icon-button` (`aria-pressed`, every
+  variant, shown in the showcase).
+- **The PP5.2 hand-offs, met.** Link trimmed to `href`; `orderedList` without `type`; a list item of a paragraph and one
+  list; headings 2 and 3 with no marks; links normalized and percent-encoded before they are set; `EVERY_BLOCK` loads and
+  comes back byte for byte. A document the editor cannot hold (content error, or anything not given back exactly) is
+  shown as far as it reads, read-only, under a notice, and reports no change.
+- **Bundle.** The engine is one lazy chunk, 97.6 KB brotli (365 KB raw; PP5.1 measured 106.6 KB with TipTap's link and
+  `linkifyjs`). The post editor screen is 19.3 KB brotli, the list 1.8 KB. The admin initial bundle went from 113.48 to
+  114.44 KB transferred (icons, the pressed state, the posts routes and guard). No inline style, no injected `<style>`,
+  `check:admin-build` clean.
+- **From review.** Every major point of both reviews was fixed:
+  - the body's visible label and its error tied to the text box and announced;
+  - the gallery's buttons named per photo, with focus kept with what moved and the move announced;
+  - the leave question worded by where saving stands, with no wait when there is nothing to send;
+  - the pressed state moved into the button primitive;
+  - a restore refused for a taken address says the other post must move;
+  - an excerpt or search description keeps to one line, since the server refuses a line break;
+  - a blank address on a saved post keeps the address it has, and padded ones are trimmed, with no save loop;
+  - a save that landed with an unreadable answer reads the post again;
+  - one key per new category, tag, or recipe until a final answer;
+  - a word the blog already has is chosen rather than made again.
+
+  Also fixed:
+  - no forms nested inside forms;
+  - Escape anywhere in the toolbar row;
+  - Mod+K left to the browser where no link can go;
+  - a callout's kind read once;
+  - link and video dialogs no longer close on a stray backdrop click;
+  - a private Vimeo link refused in plain words;
+  - focus rings on the disclosure and links;
+  - copy that implied publishing exists.
+- **Recorded, not changed** (design minors):
+  - Text, Heading, and Subheading are `aria-pressed` toggles, though they act as one of three (a radio group would fit).
+  - Link is both pressed and `aria-haspopup`.
+  - The disabled "Recipe card (a post holds 10)" item is not reachable by Tab.
+  - A photo block shows its words, not its file name.
+  - Headings typed in the post join the screen's heading list.
+  - Signing out with unsaved edits clears the drafts before the browser asks to stay. The recipe editor has the same
+    shape.
+- **Recorded, not changed** (API, server side): `PostRevisionSaved.Id` is a `PostRevisionId` and goes out as
+  `{"value": "…"}`, the only typed id on the admin surface. The client never reads it, and its fixture now holds the real
+  shape. PP5.12 owes a converter or a `Guid` before its revision routes repeat it.
+- **Not verified.**
+  - An NVDA and VoiceOver pass, IME, and phones (PP5.1's hand-off; manual, still owed).
+  - What a screen reader says when a block is selected, and the caret at a callout's label.
+  - Reflow at 320 px and 200%.
+  - A walk-through under `aspire run` (the owner's run was up and was not restarted).
+- **Verification.**
+  - `npm run lint`: clean.
+  - Unit tests: `ng test` pantrypress-ui 189 of 189, pantrypress-admin 746 of 746, pantrypress-site 1 of 1.
+  - `ng build pantrypress-admin` with no budget warning, and `check:admin-build` clean.
+  - Prettier clean on every changed file.
+  - Two mutations, each caught by the one test written for it: an unanswered save treated as final, and the list-depth
+    guard lifted.
+  - `npm run e2e`, all three browsers, before the review fixes: 312 of 312.
+  - After the fixes: 311 of 312. The one failure is `recipe-editor.e2e.ts:438`, which failed the same way under full
+    parallel load before these changes and passes 5 of 5 alone. None of its code changed here.
+
+
+### PP5.8 Image and gallery blocks - done
 
 ```text
 SCOPE: Add image and gallery blocks that pick from the media library (stubbed until PP6) with alt text.
@@ -6444,7 +6516,25 @@ CONSTRAINT: POST-002, MED-003; add-editor-block.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
 
-### PP5.9 Callout, quote, list, divider, and video blocks
+*PP5.8 delivery note (2026-11-27):* see the PP5.7 note for the shared parts.
+
+- **Shipped.**
+  - Photo and Gallery in the Insert menu, and `ppa-photo-dialog`:
+    - photos are chosen from `MEDIA_LIBRARY`, with alt text per photo and the hint that empty is for decoration only;
+    - a gallery is 2 to 24 photos, ordered with Move up and Move down;
+    - the block is changed from Edit photo or Edit gallery, Enter, or a double click.
+  - `MEDIA_LIBRARY` (`core/media/`) is the stand-in until PP6. In the app it has no photos, and the dialog says so in
+    plain words. The sandbox has three sample photos.
+  - Blocks show their words in the editor; the pictures arrive with PP6 and PP7.
+- **Not done.**
+  - A pasted web image is still dropped rather than offered for upload (PP5.1, item 5).
+  - Caption, credit, and focal point are the media library's, per image (MED-003, PP6.1).
+  - The missing-alt warning is PP5.13's readiness check.
+- **Hand-off.** PP6.1 and PP6.2 replace `MEDIA_LIBRARY`'s factory with a client of the media routes, and PP6.1 checks a
+  named photo as the site's own where the save is made.
+
+
+### PP5.9 Callout, quote, list, divider, and video blocks - done
 
 ```text
 SCOPE: Add tip and note callouts, quote, list, divider, and allow-listed video embed blocks.
@@ -6453,7 +6543,21 @@ RESTRICTION: Video embeds only from the allow-list; stored as provider and ID, n
 BEHAVIOR: Plan, wait for approval, implement.
 ```
 
-### PP5.10 Recipe card block
+*PP5.9 delivery note (2026-11-27):* see the PP5.7 note for the shared parts.
+
+- **Shipped.**
+  - Bulleted list, Numbered list, and Quote on the toolbar, with TipTap's keys and Markdown (`- `, `1. `, `> `, `---`).
+    A numbered list's start is read within 1 to 9,999.
+  - Tip box, Note box, Divider, and Video in Insert:
+    - a callout wraps the whole top-level run of blocks the cursor is in, a list included, never a heading;
+    - choosing it again changes its kind or takes the words out.
+  - `ppa-video-dialog` and `readVideo`: YouTube (watch, youtu.be, Shorts, embed, nocookie) and Vimeo (page, channel,
+    player) as a host and an id. An allow-listed `<iframe>` pasted in becomes a video block; any other is dropped. Never
+    an address or embed code (the RESTRICTION).
+- **Not done.** The embed itself is PP7.3's, built from host and id.
+
+
+### PP5.10 Recipe card block - done
 
 ```text
 SCOPE: Add the recipe card block that references a recipe, with create-new and pick-existing flows.
@@ -6461,7 +6565,20 @@ CONSTRAINT: RCP-009, POST-002; add-editor-block.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
 
-### PP5.11 Post editor screen
+*PP5.10 delivery note (2026-11-27):* see the PP5.7 note for the shared parts.
+
+- **Shipped.**
+  - Recipe card in Insert, and `ppa-recipe-card-dialog`:
+    - pick one of the site's recipes by title (the first 20, with search);
+    - or make a new one from a title alone (`RecipesClient.create`, one key until a final answer).
+  - A card names its recipe and never copies it (RCP-009). It goes in at the top level only, at most ten a post (the
+    menu says why). Its title is read once per recipe for the editor alone; an unknown recipe reads "Not one of this
+    blog's recipes".
+- **Not done.** RCP-009's archive decision (PP4.11's hand-off: whether a recipe a published post shows may be archived)
+  is server-side, and belongs with publishing (PP5.14).
+
+
+### PP5.11 Post editor screen - done
 
 ```text
 SCOPE: Add the post editor screen: title, editor, sidebar for slug, excerpt, images, taxonomy, author, and
@@ -6469,6 +6586,36 @@ SEO, with autosave status and an unsaved-changes guard.
 CONSTRAINT: POST-003, POST-004, PNFR-007; Template H.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*PP5.11 delivery note (2026-11-27):* see the PP5.7 note for the shared parts.
+
+- **Shipped.**
+  - `core/posts/posts-client.ts` (posts, categories, tags; readers field by field) and `core/posts/post-drafts.ts`.
+  - `features/posts/` with `post-form.ts`, `post-autosave.ts`, `post-editor` (title, the editor, and a sidebar), and
+    `unsavedPostGuard`.
+    - The sidebar holds: the address, made from the title until one is typed; the excerpt; the byline; categories and
+      tags, which an Editor or Owner can add by name; and the search title and description with their character counts.
+      The original address sits behind a disclosure.
+    - Autosave is the recipe editor's shape.
+    - Leaving with an unsaved change waits for the save, then asks, defaulting to stay; closing the tab asks the
+      browser to.
+  - Routes `posts` and `posts/:postId` (`new` until the first save), with Posts in the site navigation. Signing out
+    forgets post drafts too.
+  - `frontend-spec.md` describes the editor and the screen.
+- **What differs from the prompt.**
+  - The **posts list** (`post-list.ts`) is beyond PP5.11's scope. It was added because no prompt has one and the
+    screen would otherwise be unreachable. It is a page at a time with New post, with no search, filters, or trash.
+  - **Images:** the sidebar says featured and pinnable images wait for the photo library. `PostContent` has no field
+    for them yet (POST-004; PP6.1 and PP5.14 add them).
+  - **Author:** the byline is a sentence, not a choice. The members list is an Owner's alone, so a save sends back the
+    byline it read (PP5.6's hand-off). A byline picker needs a members read for Editors, or names on the post.
+- **Hand-offs.**
+  - PP5.12 owes history, compare, and restore on this screen.
+  - PP5.13 owes readiness, including a body error placed on the block its JSON path names; today it shows under the
+    editor.
+  - PP5.18 owes the publish panel.
+  - PP14 owes the `ReadOnly` and `Offline` site states on these writes.
+
 
 ### PP5.12 Revision history UI
 

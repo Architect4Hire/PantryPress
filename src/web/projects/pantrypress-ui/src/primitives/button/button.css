@@ -76,6 +76,18 @@
   text-decoration: underline;
 }
 
+/*
+ * Pressed (PP5.7): a toggle that is on, such as Bold in a formatting toolbar, in any variant, hovered or not. After the
+ * variants and at their weight, so it wins over each one's resting and hover look.
+ */
+:host([aria-pressed='true']:not(:disabled)),
+:host([aria-pressed='true']:hover:not(:disabled, [aria-busy='true'])) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
 :host([data-variant='danger']) {
   background: var(--danger);
   color: var(--danger-ink);

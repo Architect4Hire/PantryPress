@@ -1,0 +1,94 @@
+:host {
+  display: block;
+  container-type: inline-size;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.back {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.back:focus-visible,
+.more > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.notices {
+  display: grid;
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.notices:empty {
+  display: none;
+}
+
+.text {
+  margin: 0 0 var(--space-3);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* The writing first; the settings beside it on a wide screen, below it on a narrow one. */
+.layout {
+  display: grid;
+  gap: var(--space-5);
+}
+
+@container (min-width: 60rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    align-items: start;
+  }
+}
+
+.main,
+.side,
+.section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.section-heading {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--f-display);
+  font-size: var(--text-3);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+  line-height: var(--leading-1);
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-1);
+}
+
+.add {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.more > summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.more[open] > summary {
+  margin-block-end: var(--space-3);
+}

@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { unsavedPostGuard } from '../posts/unsaved-post-guard';
 
 /**
  * Everything signed in, under `/dashboard` (PP-D19, PPL.2). Rendered in the browser only, never prerendered, and behind
@@ -46,6 +47,18 @@ const routes: Routes = [
             // same one when a new recipe is given its address. No route title: the screen sets its own, with the recipe's.
             path: 'recipes/:recipeId',
             loadComponent: () => import('../recipes/recipe-editor').then((m) => m.RecipeEditor),
+          },
+          {
+            // No route title: the screen sets its own, with the site's name (PP5.11).
+            path: 'posts',
+            loadComponent: () => import('../posts/post-list').then((m) => m.PostList),
+          },
+          {
+            // `new` for a post not made yet, or the post's id (PP5.11). One route for both, as a recipe's, so the screen
+            // stays the same one when a new post is given its address. Leaving with a change not saved yet asks first.
+            path: 'posts/:postId',
+            loadComponent: () => import('../posts/post-editor').then((m) => m.PostEditor),
+            canDeactivate: [unsavedPostGuard],
           },
           {
             path: '**',

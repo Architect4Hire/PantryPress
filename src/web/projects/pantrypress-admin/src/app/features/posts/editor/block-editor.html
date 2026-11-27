@@ -1,0 +1,83 @@
+<div class="ppa-block-editor" [attr.data-phase]="phase()">
+  @if (phase() === 'failed') {
+    <pp-notice tone="danger" heading="The editor couldn't open" announce>
+      <p class="ppa-block-editor__notice-text">Check your connection, then try again.</p>
+      <button pp-button size="sm" (click)="load()">Try again</button>
+    </pp-notice>
+  }
+
+  @if (!faithful()) {
+    <pp-notice tone="warning" heading="This post can't be changed here yet" announce>
+      <p class="ppa-block-editor__notice-text">
+        Part of it is something this editor can't show yet, so that part is left out here and
+        nothing is changed.
+      </p>
+    </pp-notice>
+  }
+
+  <span class="ppa-block-editor__label" [id]="labelId">{{ label() }}</span>
+
+  @if (phase() === 'loading') {
+    <pp-progress label="Opening the editor…" />
+  }
+
+  <ppa-block-editor-toolbar
+    [state]="state()"
+    [controls]="surfaceId"
+    [modAria]="modAria()"
+    [hidden]="phase() !== 'ready'"
+    (apply)="run($event)"
+    (link)="askForLink()"
+    (insert)="insert($event)"
+    (editBlock)="editBlock()"
+    (escape)="backToText($event)"
+  />
+
+  <div #mount class="ppa-block-editor__mount" [hidden]="phase() !== 'ready'"></div>
+
+  <!-- Polite, so an error that arrives with an autosave's answer is said once, without moving focus. -->
+  <div aria-live="polite">
+    @if (error(); as error) {
+      <pp-field-message [messageId]="errorId" [message]="error" />
+    }
+  </div>
+
+  <p class="ppa-block-editor__hint" [id]="hintId" [hidden]="phase() !== 'ready'">
+    Alt+F10 goes to the formatting buttons, and Escape comes back to the words. {{ mod() }}+B bold,
+    {{ mod() }}+I italic, {{ mod() }}+K link. To change a photo, gallery, video, or recipe card,
+    move to it with the arrow keys and press Enter.
+  </p>
+</div>
+
+<ppa-link-dialog
+  [open]="asking() === 'link'"
+  (openChange)="closed('link', $event)"
+  [href]="state()?.href ?? null"
+  [hasSelection]="!!state()?.hasSelection"
+  (save)="setLink($event)"
+  (remove)="removeLink()"
+/>
+<ppa-photo-dialog
+  [open]="asking() === 'photo'"
+  (openChange)="closed('photo', $event)"
+  [kind]="photoKind()"
+  [current]="editing()"
+  [siteSlug]="siteSlug()"
+  (done)="placeBlock($event)"
+  (remove)="removeBlock()"
+/>
+<ppa-video-dialog
+  [open]="asking() === 'video'"
+  (openChange)="closed('video', $event)"
+  [current]="editing()"
+  (done)="placeBlock($event)"
+  (remove)="removeBlock()"
+/>
+<ppa-recipe-card-dialog
+  [open]="asking() === 'recipeCard'"
+  (openChange)="closed('recipeCard', $event)"
+  [current]="editingRecipe()"
+  [siteSlug]="siteSlug()"
+  (chosen)="placeRecipe($event)"
+  (remove)="removeBlock()"
+/>

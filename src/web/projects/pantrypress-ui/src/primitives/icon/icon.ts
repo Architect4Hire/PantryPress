@@ -19,7 +19,15 @@ export type PpIconName =
   | 'external'
   | 'sign-out'
   | 'arrow-right'
-  | 'selector';
+  | 'selector'
+  | 'bold'
+  | 'italic'
+  | 'link'
+  | 'undo'
+  | 'redo'
+  | 'list-bulleted'
+  | 'list-numbered'
+  | 'quote';
 
 /** Each icon as path data on a 24 by 24 grid, drawn with a round 1.75 stroke and no fill. */
 const PATHS: Readonly<Record<PpIconName, readonly string[]>> = {
@@ -67,6 +75,23 @@ const PATHS: Readonly<Record<PpIconName, readonly string[]>> = {
   'sign-out': ['M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3', 'M10 17l-5-5l5-5', 'M5 12h11'],
   'arrow-right': ['M5 12h14', 'M13 6l6 6l-6 6'],
   selector: ['M8 9l4-4l4 4', 'M8 15l4 4l4-4'],
+  bold: ['M7 5h6a3.5 3.5 0 0 1 0 7H7z', 'M7 12h7a3.5 3.5 0 0 1 0 7H7z'],
+  italic: ['M10 5h8', 'M6 19h8', 'M14 5l-4 14'],
+  link: [
+    'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1',
+    'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  ],
+  undo: ['M9 14l-5-5l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'],
+  redo: ['M15 14l5-5l-5-5', 'M20 9H9.5a5.5 5.5 0 0 0 0 11H13'],
+  'list-bulleted': ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
+  'list-numbered': [
+    'M10 6h10',
+    'M10 12h10',
+    'M10 18h10',
+    'M4 5l1.5-1v5',
+    'M4 14.5a1.5 1.5 0 1 1 2.5 1.1L4 18h3',
+  ],
+  quote: ['M5 17a3 3 0 0 0 3-3V8H4v6h3', 'M14 17a3 3 0 0 0 3-3V8h-4v6h3'],
 };
 
 /**

@@ -1,0 +1,381 @@
+import type { ApiProblem, ApiResult } from '../../core/api/api-problem';
+import type { PostDraft } from '../../core/posts/post-drafts';
+import type { PostContent, PostDetail } from '../../core/posts/posts-client';
+import {
+  NEEDS_TITLE,
+  PostAutosave,
+  RESTORE_TAKEN,
+  RETRY_DELAYS_MS,
+  SAVE_DELAY_MS,
+  STALE_SAVE,
+  STALE_SAVE_MS,
+} from './post-autosave';
+import { EMPTY_FIELDS, fieldsFrom, type PostFields } from './post-form';
+import { ACCOUNT, body, POST_ID, postDetail } from './post-fixtures.spec-helper';
+
+type Call =
+  | { readonly kind: 'create'; readonly content: PostContent; readonly key: string }
+  | {
+      readonly kind: 'update';
+      readonly version: string;
+      readonly content: PostContent;
+      readonly key: string;
+    }
+  | { readonly kind: 'get' | 'restore' };
+
+class FakePosts {
+  readonly calls: Call[] = [];
+  readonly answers: (ApiResult<PostDetail> | Promise<ApiResult<PostDetail>>)[] = [];
+  latest: PostDetail = postDetail();
+
+  private next(fallback: () => ApiResult<PostDetail>) {
+    return Promise.resolve(this.answers.shift() ?? fallback());
+  }
+  create = (_slug: string, content: PostContent, key: string) => {
+    this.calls.push({ kind: 'create', content, key });
+    return this.next(() => ({ ok: true, status: 201, value: savedAs(content, 'v1') }));
+  };
+  update = (_slug: string, _id: string, version: string, content: PostContent, key: string) => {
+    this.calls.push({ kind: 'update', version, content, key });
+    return this.next(() => ({ ok: true, status: 200, value: savedAs(content, `${version}+`) }));
+  };
+  get = () => {
+    this.calls.push({ kind: 'get' });
+    return Promise.resolve({ ok: true as const, status: 200, value: this.latest });
+  };
+  restore = (): Promise<ApiResult<void>> => {
+    this.calls.push({ kind: 'restore' });
+    this.latest = { ...this.latest, deletedAt: null };
+    return Promise.resolve({ ok: true as const, status: 204, value: undefined });
+  };
+}
+
+function savedAs(content: PostContent, version: string): PostDetail {
+  return postDetail({
+    version,
+    title: content.title,
+    slug: content.slug ?? 'apple-pie',
+    excerpt: content.excerpt,
+    body: content.body,
+    seoTitle: content.seoTitle,
+    metaDescription: content.metaDescription,
+    canonicalUrl: content.canonicalUrl,
+    categories: content.categoryIds.map((id) => ({ id, name: id, slug: id })),
+    tags: content.tagIds.map((id) => ({ id, name: id, slug: id })),
+  });
+}
+
+class FakeDrafts {
+  readonly kept = new Map<string, PostDraft>();
+  read = (_a: string, _s: string, id: string | null) => this.kept.get(id ?? 'new') ?? null;
+  write = (_a: string, _s: string, id: string | null, draft: PostDraft) => {
+    this.kept.set(id ?? 'new', draft);
+  };
+  remove = (_a: string, _s: string, id: string | null) => {
+    this.kept.delete(id ?? 'new');
+  };
+}
+
+const problem = (status: number, code: string, extra: Partial<ApiProblem> = {}): ApiProblem => ({
+  status,
+  code,
+  title: `${code}.`,
+  ...extra,
+});
+
+function setUp() {
+  const posts = new FakePosts();
+  const drafts = new FakeDrafts();
+  const created: PostDetail[] = [];
+  const signedOut: ApiProblem[] = [];
+  let keys = 0;
+  let now = Date.parse('2026-11-27T10:00:00Z');
+  const autosave = new PostAutosave(
+    {
+      posts,
+      drafts,
+      newKey: () => `k${++keys}`,
+      signedOut: (p) => signedOut.push(p),
+      created: (post) => created.push(post),
+      now: () => now,
+    },
+    ACCOUNT,
+    'apple-pie',
+  );
+  return {
+    posts,
+    drafts,
+    created,
+    signedOut,
+    autosave,
+    later: (ms: number) => (now += ms),
+  };
+}
+
+const typed = (fields: Partial<PostFields>, from: PostFields = EMPTY_FIELDS): PostFields => ({
+  ...from,
+  ...fields,
+});
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('the post autosave (PP5.11, PNFR-007)', () => {
+  it('makes a new post once it has a title, a pause after the typing, and gives it its address', async () => {
+    const { autosave, posts, created, drafts } = setUp();
+    autosave.edit(typed({ excerpt: 'Flaky.' }));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
+    expect(posts.calls).toEqual([]);
+    expect(autosave.view()).toEqual({ state: 'none' });
+    expect(drafts.kept.get('new')?.fields).toEqual(expect.objectContaining({ excerpt: 'Flaky.' }));
+
+    autosave.edit(typed({ excerpt: 'Flaky.', title: 'Apple pie' }));
+    expect(autosave.view().state).toBe('pending');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS - 1);
+    expect(posts.calls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(posts.calls).toEqual([
+      {
+        kind: 'create',
+        key: 'k1',
+        content: expect.objectContaining({ title: 'Apple pie', slug: null }),
+      },
+    ]);
+    expect(created.map((post) => post.id)).toEqual([POST_ID]);
+    expect(autosave.fields().slug).toBe('apple-pie');
+    expect(autosave.view()).toEqual({ state: 'saved' });
+    expect(drafts.kept.size).toBe(0);
+  });
+
+  it('sends one save at a time, the next with the version the last answered', async () => {
+    const { autosave, posts } = setUp();
+    let land: (value: ApiResult<PostDetail>) => void = () => undefined;
+    posts.answers.push(new Promise((resolve) => (land = resolve)));
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'One' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    autosave.edit(typed({ excerpt: 'Two' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 3);
+    expect(posts.calls).toHaveLength(1);
+
+    land({ ok: true, status: 200, value: postDetail({ version: 'v2', excerpt: 'One' }) });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(posts.calls).toEqual([
+      expect.objectContaining({ kind: 'update', version: 'AAAAAAAAB9A=', key: 'k1' }),
+      expect.objectContaining({ kind: 'update', version: 'v2', key: 'k2' }),
+    ]);
+    const last = posts.calls[1] as { content: PostContent };
+    expect(last.content.excerpt).toBe('Two');
+  });
+
+  it('sends a save that got no answer again exactly, before anything newer', async () => {
+    const { autosave, posts } = setUp();
+    posts.answers.push({ ok: false, problem: problem(0, 'unreachable') });
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'One' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(autosave.view().state).toBe('retrying');
+    autosave.edit(typed({ excerpt: 'Two' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(posts.calls.slice(0, 2)).toEqual([posts.calls[0], posts.calls[0]]);
+    expect((posts.calls[2] as { content: PostContent }).content.excerpt).toBe('Two');
+  });
+
+  it('never overwrites a post changed elsewhere: keeps my edits over it, or takes it', async () => {
+    const { autosave, posts } = setUp();
+    posts.answers.push({ ok: false, problem: problem(409, 'post-changed') });
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'Mine' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(autosave.stop()).toBe('changed');
+    expect(autosave.view()).toEqual({
+      state: 'failed',
+      detail: 'Your changes are kept on this device.',
+    });
+
+    posts.latest = postDetail({ version: 'v9', title: 'Their title', excerpt: 'Theirs' });
+    await autosave.keepMine();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const save = posts.calls.at(-1) as { version: string; content: PostContent };
+    expect(save.version).toBe('v9');
+    expect(save.content.title).toBe('Their title');
+    expect(save.content.excerpt).toBe('Mine');
+  });
+
+  it('takes the newer copy with an undo that brings my edits back', async () => {
+    const { autosave, posts } = setUp();
+    posts.answers.push({ ok: false, problem: problem(409, 'post-changed') });
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'Mine' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    posts.latest = postDetail({ version: 'v9', excerpt: 'Theirs' });
+
+    const kept = await autosave.useSaved();
+    expect(autosave.fields().excerpt).toBe('Theirs');
+    expect(autosave.stop()).toBeNull();
+
+    autosave.bringBack(kept!);
+    expect(autosave.fields().excerpt).toBe('Mine');
+    expect(autosave.stop()).toBe('changed');
+  });
+
+  it('holds a post in the trash until it is put back, then saves what was kept', async () => {
+    const { autosave, posts } = setUp();
+    posts.latest = postDetail({ deletedAt: '2026-11-27T09:00:00Z' });
+    autosave.startWith(posts.latest);
+    expect(autosave.stop()).toBe('deleted');
+    autosave.edit(typed({ excerpt: 'Back' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
+    expect(posts.calls).toEqual([]);
+
+    expect(await autosave.restore()).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts.calls.map((call) => call.kind)).toEqual(['restore', 'get', 'update']);
+  });
+
+  it('picks up a draft kept here: sent on its own version, held on another', async () => {
+    const first = setUp();
+    first.drafts.kept.set(POST_ID, {
+      postId: POST_ID,
+      baseVersion: 'AAAAAAAAB9A=',
+      fields: typed({ excerpt: 'Kept' }, fieldsFrom(postDetail())) as unknown as Record<
+        string,
+        unknown
+      >,
+      edited: ['excerpt'],
+      outstanding: null,
+    });
+    expect(first.autosave.startWith(postDetail())).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.posts.calls).toHaveLength(1);
+
+    const second = setUp();
+    second.drafts.kept.set(POST_ID, { ...first.drafts.kept.get(POST_ID)!, baseVersion: 'old' });
+    second.drafts.kept.set(POST_ID, {
+      postId: POST_ID,
+      baseVersion: 'old',
+      fields: typed({ excerpt: 'Kept' }, fieldsFrom(postDetail())) as unknown as Record<
+        string,
+        unknown
+      >,
+      edited: ['excerpt'],
+      outstanding: null,
+    });
+    second.autosave.startWith(postDetail());
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(second.autosave.stop()).toBe('changed');
+    expect(second.posts.calls).toEqual([]);
+  });
+
+  it('lets go of a kept save older than the server remembers its key, and says so', () => {
+    const { autosave, drafts, later } = setUp();
+    drafts.kept.set('new', {
+      postId: null,
+      baseVersion: null,
+      fields: typed({ title: 'Pie' }) as unknown as Record<string, unknown>,
+      edited: ['title'],
+      outstanding: {
+        key: 'old',
+        version: null,
+        content: { ...({} as PostContent) },
+        sentAt: '2026-11-27T10:00:00Z',
+      },
+    });
+    later(STALE_SAVE_MS + 1);
+
+    autosave.startNew();
+    expect(autosave.refusal()).toBe(STALE_SAVE);
+  });
+
+  it('places refusals on their boxes, keeps a title, and sends a lost session to sign in', async () => {
+    const { autosave, posts, signedOut } = setUp();
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ title: '  ' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(posts.calls).toEqual([]);
+    expect(autosave.errors().slots.title).toBe(NEEDS_TITLE);
+
+    posts.answers.push(
+      {
+        ok: false,
+        problem: problem(400, 'validation-failed', {
+          errors: { 'content.slug': ['Bad address.'] },
+        }),
+      },
+      { ok: false, problem: problem(409, 'post-slug-taken') },
+      { ok: false, problem: problem(401, 'session-ended') },
+    );
+    autosave.edit(typed({ title: 'Pie', slug: 'Bad' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(autosave.errors().slots.slug).toBe('Bad address.');
+    expect(autosave.view()).toEqual({ state: 'failed', detail: "Fix what's marked below." });
+
+    autosave.edit(typed({ slug: 'taken' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(autosave.errors().slots.slug).toBe('post-slug-taken.');
+
+    autosave.edit(typed({ slug: 'free', body: body('More') }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(signedOut).toHaveLength(1);
+  });
+
+  it('saves now on leaving, and starts nothing after', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'Last words' }, autosave.fields()));
+    autosave.leave();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts.calls).toHaveLength(1);
+
+    autosave.edit(typed({ excerpt: 'After' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
+    expect(posts.calls).toHaveLength(1);
+  });
+
+  it('says another post must move when putting this one back finds its address taken', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail({ deletedAt: '2026-11-27T09:00:00Z' }));
+    posts.restore = () => {
+      posts.calls.push({ kind: 'restore' });
+      return Promise.resolve({ ok: false as const, problem: problem(409, 'post-slug-taken') });
+    };
+
+    expect(await autosave.restore()).toBe(false);
+    expect(autosave.refusal()).toBe(RESTORE_TAKEN);
+    expect(autosave.errors().slots.slug).toBeUndefined();
+    expect(autosave.stop()).toBe('deleted');
+  });
+
+  it('reads the post again after a save that landed with an answer it could not read', async () => {
+    const { autosave, posts } = setUp();
+    posts.answers.push({ ok: false, problem: problem(200, 'unexpected-error') });
+    posts.latest = postDetail({ version: 'v7', excerpt: 'Landed' });
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'Landed' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(posts.calls.map((call) => call.kind)).toEqual(['update', 'get']);
+    expect(autosave.base()?.version).toBe('v7');
+    expect(autosave.view()).toEqual({ state: 'saved' });
+  });
+
+  it('keeps the address for a blank box, trims one typed with spaces, and saves each once', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ slug: '   ' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 3);
+    expect(posts.calls).toEqual([]);
+
+    autosave.edit(typed({ slug: ' pie-two ' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 3);
+    expect(posts.calls).toHaveLength(1);
+    expect((posts.calls[0] as { content: PostContent }).content.slug).toBe('pie-two');
+  });
+});

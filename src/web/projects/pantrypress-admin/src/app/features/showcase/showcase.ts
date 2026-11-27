@@ -119,6 +119,14 @@ export class Showcase {
     'sign-out',
     'arrow-right',
     'selector',
+    'bold',
+    'italic',
+    'link',
+    'undo',
+    'redo',
+    'list-bulleted',
+    'list-numbered',
+    'quote',
   ];
 
   protected readonly pageModes: readonly PpRadioOption<PageMode>[] = [
