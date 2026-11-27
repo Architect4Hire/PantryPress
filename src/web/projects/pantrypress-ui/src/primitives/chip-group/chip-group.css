@@ -24,7 +24,7 @@
   gap: var(--space-2);
 }
 
-/* The label is the chip: its words and the hidden box are one target, at least 32 px tall. */
+/* The label is the chip: its words and the hidden box are one target, at least 32 px tall (44 px by touch). */
 .chip {
   position: relative;
   display: inline-flex;
@@ -88,4 +88,10 @@
 /* The error sits under the chips, inside the group it describes (PP4.13). */
 .error {
   margin-block-start: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .chip {
+    min-block-size: var(--target-h);
+  }
 }

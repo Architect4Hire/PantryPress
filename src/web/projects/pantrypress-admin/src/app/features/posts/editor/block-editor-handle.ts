@@ -16,6 +16,12 @@ export type TextStyle = 'paragraph' | 'heading' | 'subheading';
 
 export const TEXT_STYLES: readonly TextStyle[] = ['paragraph', 'heading', 'subheading'];
 
+/**
+ * A phone's width, held either way up: the toolbar gathers the formatting into a Format menu, and the row stays at the
+ * top of the window while the post scrolls, so the engine keeps the caret clear of it.
+ */
+export const COMPACT_TOOLBAR = '(max-width: 47.99rem)';
+
 /** One toolbar control's state at the selection: whether it is on, and whether it can be used there. */
 export interface ToolState {
   readonly active: boolean;

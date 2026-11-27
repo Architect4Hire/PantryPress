@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, Route, test } from '@playwright/test';
+import { PHONE, phoneProblems } from './phone';
 
 /*
  * The account screens in a browser (PP3.8), with the gateway and the API stood in for at the network: the guards, both
@@ -215,4 +216,19 @@ test.describe('axe, contrast included', () => {
       });
     }
   }
+});
+
+test.describe('on a phone', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Device emulation is Chromium-only.');
+  test.use(PHONE);
+
+  test('sign-in and its way back fit the screen and a finger', async ({ page }) => {
+    await standIn(page);
+    await page.goto('/sign-in');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+    expect(await phoneProblems(page)).toEqual([]);
+    await page.goto('/forgot-password');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    expect(await phoneProblems(page)).toEqual([]);
+  });
 });

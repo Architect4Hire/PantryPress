@@ -10,6 +10,15 @@
   font-weight: 600;
 }
 
+/* Touch: a link on its own is given a target's height rather than a line of text's. */
+@media (pointer: coarse) {
+  .back {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--target-h);
+  }
+}
+
 .notices {
   display: grid;
   gap: var(--space-4);
@@ -123,4 +132,11 @@
 .total {
   margin: 0;
   color: var(--ink);
+}
+
+/* Touch: a disclosure's words are a 44 px target. */
+@media (pointer: coarse) {
+  .more-summary {
+    padding-block: calc((var(--target-h) - 1.5rem) / 2);
+  }
 }

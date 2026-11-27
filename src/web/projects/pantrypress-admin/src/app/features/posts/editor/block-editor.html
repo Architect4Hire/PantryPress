@@ -42,10 +42,17 @@
     }
   </div>
 
+  <!-- The keys are said where there is a keyboard; on a touch screen, what a tap does instead. -->
   <p class="ppa-block-editor__hint" [id]="hintId" [hidden]="phase() !== 'ready'">
-    Alt+F10 goes to the formatting buttons, and Escape comes back to the words. {{ mod() }}+B bold,
-    {{ mod() }}+I italic, {{ mod() }}+K link. To change a photo, gallery, video, or recipe card,
-    move to it with the arrow keys and press Enter.
+    <span class="ppa-block-editor__keys">
+      Alt+F10 goes to the formatting buttons, and Escape comes back to the words. {{ mod() }}+B
+      bold, {{ mod() }}+I italic, {{ mod() }}+K link. To change a photo, gallery, video, or recipe
+      card, move to it with the arrow keys and press Enter.
+    </span>
+    <span class="ppa-block-editor__touch">
+      To change a photo, gallery, video, or recipe card, tap it, and its own button appears beside
+      Insert.
+    </span>
   </p>
 </div>
 

@@ -1,6 +1,9 @@
 /* Shared by pp-dialog and pp-drawer: the native dialog's frame, header, body, and footer. */
 
 dialog {
+  /* The frame's inner room, narrower on a phone so the words keep the width. */
+  --frame-pad: clamp(var(--space-4), 5vw, var(--space-6));
+
   box-sizing: border-box;
   padding: 0;
   border: 1px solid var(--line-subtle);
@@ -32,7 +35,7 @@ dialog[open] {
   gap: var(--space-3);
   align-items: flex-start;
   justify-content: space-between;
-  padding: var(--space-6) var(--space-6) 0;
+  padding: var(--frame-pad) var(--frame-pad) 0;
 }
 
 .heading {
@@ -52,7 +55,7 @@ dialog[open] {
 .body {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-4) var(--frame-pad);
   font-size: var(--text-2);
   line-height: var(--leading-2);
 }
@@ -62,7 +65,7 @@ dialog[open] {
   flex-wrap: wrap;
   gap: var(--space-3);
   justify-content: flex-end;
-  padding: var(--space-4) var(--space-6) var(--space-6);
+  padding: var(--space-4) var(--frame-pad) var(--frame-pad);
 }
 
 .footer:empty {

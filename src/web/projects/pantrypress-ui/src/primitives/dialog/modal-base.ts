@@ -105,8 +105,18 @@ export abstract class PpModalBase {
     this.pressStartedOnBackdrop = false;
   }
 
+  /**
+   * Back to where it was - unless, between the close and its event, the page has already put focus somewhere of its
+   * own (a link in a menu that moves to a new screen, whose heading takes it), which this never takes back.
+   */
   private returnFocus(): void {
-    if (this.opener?.isConnected) {
+    const active = this.page.activeElement;
+    const placedElsewhere =
+      active !== null &&
+      active !== this.page.body &&
+      active !== this.opener &&
+      !this.dialog().nativeElement.contains(active);
+    if (this.opener?.isConnected && !placedElsewhere) {
       this.opener.focus();
     }
     this.opener = null;

@@ -7,6 +7,13 @@
   border: 0;
 }
 
+/* Touch: each option's own row is tall enough to part them. */
+@media (pointer: coarse) {
+  .group {
+    gap: 0;
+  }
+}
+
 .legend {
   margin-block-end: var(--space-1);
   padding: 0;

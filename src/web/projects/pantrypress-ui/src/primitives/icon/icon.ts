@@ -27,7 +27,8 @@ export type PpIconName =
   | 'redo'
   | 'list-bulleted'
   | 'list-numbered'
-  | 'quote';
+  | 'quote'
+  | 'menu';
 
 /** Each icon as path data on a 24 by 24 grid, drawn with a round 1.75 stroke and no fill. */
 const PATHS: Readonly<Record<PpIconName, readonly string[]>> = {
@@ -92,6 +93,7 @@ const PATHS: Readonly<Record<PpIconName, readonly string[]>> = {
     'M4 14.5a1.5 1.5 0 1 1 2.5 1.1L4 18h3',
   ],
   quote: ['M5 17a3 3 0 0 0 3-3V8H4v6h3', 'M14 17a3 3 0 0 0 3-3V8h-4v6h3'],
+  menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
 };
 
 /**

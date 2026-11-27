@@ -1,6 +1,7 @@
 .section {
   display: grid;
   gap: var(--space-4);
+  container-type: inline-size;
 }
 
 .top {
@@ -116,4 +117,26 @@
 /* Lined up with the box's words, past a step's number. */
 .numbered .message {
   padding-inline-start: calc(1.5rem + var(--space-2));
+}
+
+/*
+ * Narrow (a phone): the blogger's words take the whole width, and the line's buttons go on a row of their own beneath
+ * it, at its end, rather than squeeze an ingredient into half the screen. The tab order is unchanged.
+ */
+@container (max-width: 30rem) {
+  .row,
+  .group-top {
+    flex-wrap: wrap;
+  }
+
+  /* From nothing, so a step's box stays on its number's line however wide a text box would like to be. */
+  .box,
+  .heading-field {
+    flex-basis: 0;
+  }
+
+  .tools {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
 }

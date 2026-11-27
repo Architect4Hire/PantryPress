@@ -31,6 +31,15 @@
   font-size: var(--text-1);
 }
 
+/* Touch: a link that stands alone is a target's height; one inside a sentence (the footer) keeps the sentence's. */
+@media (pointer: coarse) {
+  .links a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--target-h);
+  }
+}
+
 .links a,
 .footer a {
   border-radius: var(--r-sm);

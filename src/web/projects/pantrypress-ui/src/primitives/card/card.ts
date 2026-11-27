@@ -12,7 +12,8 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     :host {
       display: block;
       box-sizing: border-box;
-      padding: clamp(var(--space-5), 3vw, var(--space-6));
+      /* Its own room shrinks on a phone, so the words inside keep theirs. */
+      padding: clamp(var(--space-4), 4vw, var(--space-6));
       border: 1px solid var(--line-subtle);
       border-radius: var(--r-lg);
       background: var(--surface);

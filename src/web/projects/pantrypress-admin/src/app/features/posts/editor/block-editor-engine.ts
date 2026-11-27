@@ -20,6 +20,7 @@ import type {
   TextStyle,
   ToolState,
 } from './block-editor-handle';
+import { COMPACT_TOOLBAR } from './block-editor-handle';
 import { postExtensions } from './post-schema';
 import { sameJson } from './same-json';
 
@@ -109,6 +110,15 @@ function calloutDepth(state: EditorState): number | null {
   return null;
 }
 
+/**
+ * How far from the window's edges the caret is kept as it moves (ProseMirror's `scrollMargin` and
+ * `scrollThreshold`). On a phone's width the formatting row stays at the top of the window while a long post scrolls,
+ * one row and a block's button at most, so the top allows for it: the line being written is never under it (2.4.11).
+ * Elsewhere the row scrolls away with the page, and ProseMirror's own room is kept.
+ */
+const CARET_ROOM_COMPACT = { top: 128, bottom: 24, left: 5, right: 5 } as const;
+const CARET_ROOM = 5;
+
 /** The editor and its handle. Only the specs reach the editor itself; the component gets the handle alone. */
 export function buildBlockEditor(options: BlockEditorOptions): {
   readonly editor: Editor;
@@ -118,6 +128,8 @@ export function buildBlockEditor(options: BlockEditorOptions): {
     ? (options.document.doc as unknown as JSONContent)
     : EMPTY_DOC;
   let contentError = false;
+  const compact = options.mount.ownerDocument.defaultView?.matchMedia?.(COMPACT_TOOLBAR).matches;
+  const caretRoom = compact ? CARET_ROOM_COMPACT : CARET_ROOM;
   let titles: ReadonlyMap<string, string> = new Map();
   const recipeViews = new Set<() => void>();
 
@@ -137,7 +149,11 @@ export function buildBlockEditor(options: BlockEditorOptions): {
     enableContentCheck: true,
     // Read-only text can still be reached by keyboard and read: the surface always has a tab stop.
     coreExtensionOptions: { tabindex: { value: '0' } },
-    editorProps: { attributes: { ...options.attributes } },
+    editorProps: {
+      attributes: { ...options.attributes },
+      scrollMargin: caretRoom,
+      scrollThreshold: caretRoom,
+    },
     onContentError: () => {
       contentError = true;
     },
@@ -370,7 +386,13 @@ export function buildBlockEditor(options: BlockEditorOptions): {
       options.onState(state());
     },
     setAttributes: (attributes) =>
-      editor.setOptions({ editorProps: { attributes: { ...attributes } } }),
+      editor.setOptions({
+        editorProps: {
+          attributes: { ...attributes },
+          scrollMargin: caretRoom,
+          scrollThreshold: caretRoom,
+        },
+      }),
     setRecipeTitles: (next) => {
       titles = next;
       recipeViews.forEach((draw) => draw());

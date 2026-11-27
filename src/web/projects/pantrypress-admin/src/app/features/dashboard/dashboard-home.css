@@ -42,10 +42,21 @@
     transform var(--dur-2) var(--ease-standard);
 }
 
-.site:hover {
+/* Lifted by a hovering pointer only: a finger's tap would leave it lifted after the screen has moved on. */
+@media (hover: hover) {
+  .site:hover {
+    border-color: var(--line);
+    box-shadow: var(--shadow-2);
+    transform: translateY(-2px);
+  }
+
+  .site:hover .name {
+    text-decoration: underline;
+  }
+}
+
+.site:active {
   border-color: var(--line);
-  box-shadow: var(--shadow-2);
-  transform: translateY(-2px);
 }
 
 .site:has(.name:focus-visible) {
@@ -89,10 +100,6 @@
 
 .name:focus-visible {
   outline: none;
-}
-
-.site:hover .name {
-  text-decoration: underline;
 }
 
 .host {

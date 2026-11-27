@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Locator, Page, Route, test } from '@playwright/test';
+import { PHONE, phoneProblems } from './phone';
 
 /*
  * The dashboard's shell and joining a site in a browser (PP3.9), with the gateway and the API stood in for at the
@@ -236,7 +237,7 @@ test('an invitation opened while signed out is accepted after signing in, and it
   expect(await page.evaluate(() => localStorage.getItem('pp-invitation'))).toBeNull();
 });
 
-test('reflows at 320 pixels wide with a long site name and both menus open, never scrolling sideways', async ({
+test('reflows at 320 pixels wide with a long site name, the switcher and the menu open, never scrolling sideways', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -250,9 +251,10 @@ test('reflows at 320 pixels wide with a long site name and both menus open, neve
   expect(await scrollsSideways()).toBe(false);
   await page.getByRole('button', { name: /^Site / }).click();
   expect(await scrollsSideways()).toBe(false);
-  // The open panel lies over the account button at this width, as a panel does, so it is closed first.
+  // At this width the account is in the menu, with the screens.
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
   expect(await scrollsSideways()).toBe(false);
   expect(await violations(page)).toEqual([]);
 });
@@ -297,3 +299,61 @@ for (const mode of MODES) {
     }
   });
 }
+
+test.describe('on a phone', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Device emulation is Chromium-only.');
+  test.use(PHONE);
+
+  test('keeps the screens and the account in a menu that opens from a Menu button', async ({
+    page,
+  }) => {
+    await standIn(page, { longName: true, joined: true });
+    await page.goto('/dashboard/sites/apple-pie');
+    await expect(page.locator('ppa-site-home h1')).toBeVisible();
+    // The bar says which site this is; the screens wait in the menu, out of the tab order until it opens.
+    await expect(page.getByRole('button', { name: /^Site / })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Dashboard' })).toHaveCount(0);
+    expect(await phoneProblems(page)).toEqual([]);
+
+    const button = page.getByRole('button', { name: 'Menu' });
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.tap();
+    const menu = page.getByRole('dialog', { name: 'Menu' });
+    await expect(menu).toBeVisible();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const nav = menu.getByRole('navigation', { name: 'Dashboard' });
+    await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(menu.getByText('Signed in as cook@example.test')).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    expect(await phoneProblems(page)).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+
+    // A link closes the menu, and focus goes on to the new screen's heading.
+    await nav.getByRole('link', { name: 'Your sites' }).tap();
+    await expect(menu).toBeHidden();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Your sites' })).toBeFocused();
+
+    // Escape closes it too, and focus goes back to the button.
+    await button.tap();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+  });
+
+  test('signs out from the menu', async ({ page }) => {
+    await standIn(page);
+    await page.goto('/dashboard');
+    await expect(page.getByRole('heading', { level: 1, name: 'Your sites' })).toBeVisible();
+    await page.getByRole('button', { name: 'Menu' }).tap();
+    await page
+      .getByRole('dialog', { name: 'Menu' })
+      .getByRole('button', { name: 'Sign out' })
+      .tap();
+    await expect(page).toHaveURL(/\/$/);
+  });
+});

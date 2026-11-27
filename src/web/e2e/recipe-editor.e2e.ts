@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, Route, test } from '@playwright/test';
+import { PHONE, phoneProblems } from './phone';
 
 /*
  * The recipe editor in a browser (PP4.13, PNFR-007, PP4.14), with the gateway and the API stood in for at the network:
@@ -930,3 +931,35 @@ for (const mode of ['light', 'dark'] as const) {
     expect(await violations(page)).toEqual([]);
   });
 }
+
+test.describe('on a phone', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Device emulation is Chromium-only.');
+  test.use(PHONE);
+
+  test('gives each line the whole width, its buttons beneath, and every control fits a finger', async ({
+    page,
+  }) => {
+    const api = await standIn(page);
+    withParts(api);
+    await page.goto(`${LIBRARY}/${PIE_ID}`);
+    await expect(status(page)).toHaveText('Saved');
+    expect(await phoneProblems(page)).toEqual([]);
+
+    const line = page.getByRole('textbox', { name: 'Ingredient 1', exact: true });
+    const up = page.getByRole('button', { name: 'Move ingredient 1 down' });
+    const lineBox = (await line.boundingBox())!;
+    const upBox = (await up.boundingBox())!;
+    expect(upBox.y).toBeGreaterThan(lineBox.y + lineBox.height - 1);
+    expect(lineBox.width).toBeGreaterThan(220);
+
+    const ingredients = page.locator('ppa-recipe-parts').filter({
+      has: page.getByRole('heading', { level: 2, name: 'Ingredients' }),
+    });
+    await ingredients.getByRole('button', { name: 'Paste a list' }).tap();
+    const dialog = page.getByRole('dialog', { name: 'Paste ingredients' });
+    await dialog.getByRole('textbox', { name: 'Your ingredients' }).fill('2 cups flour\n1 egg');
+    await dialog.getByRole('button', { name: 'Read the list' }).tap();
+    await expect(dialog.getByRole('heading', { name: 'Check what we read' })).toBeVisible();
+    expect(await phoneProblems(page)).toEqual([]);
+  });
+});

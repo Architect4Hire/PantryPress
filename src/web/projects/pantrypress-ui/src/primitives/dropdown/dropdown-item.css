@@ -4,7 +4,7 @@
   align-items: center;
   box-sizing: border-box;
   inline-size: 100%;
-  min-block-size: 2.5rem;
+  min-block-size: var(--target-h);
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border: 0;
@@ -25,10 +25,19 @@
   background: var(--surface-2);
 }
 
-:host([aria-current]:not([aria-current='false'])) {
+/* Where the reader is, or a toggle that is on (Bold in a Format menu): a bar, the tint, and weight, never color alone. */
+:host([aria-current]:not([aria-current='false'])),
+:host([aria-pressed='true']) {
   border-inline-start-color: var(--accent);
   background: var(--accent-soft);
   font-weight: 600;
+}
+
+/* Cannot be used here: its words dim, it answers no hover, and it keeps its place, so the list never shifts. */
+:host(:disabled) {
+  background: transparent;
+  color: var(--disabled-ink);
+  cursor: not-allowed;
 }
 
 :host(:focus-visible) {

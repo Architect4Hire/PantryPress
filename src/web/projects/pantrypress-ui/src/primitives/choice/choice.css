@@ -15,6 +15,14 @@
   cursor: pointer;
 }
 
+/* Touch: the whole line is the target, at least 44 px tall, the box and its words still on one row. */
+@media (pointer: coarse) {
+  .row {
+    display: flex;
+    padding-block: calc((var(--target-h) - 1.5rem) / 2);
+  }
+}
+
 .row:has(:disabled) {
   color: var(--disabled-ink);
   cursor: not-allowed;

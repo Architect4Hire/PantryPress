@@ -84,36 +84,61 @@ export const STATUS_WORDS: Readonly<Record<PostStatus, string>> = {
     </pp-list>
   `,
   styles: `
+    /* One panel of rows split by hairlines, as the recipe library draws its own. */
     .rows {
+      display: grid;
       margin: 0;
       padding: 0;
+      overflow: hidden;
       list-style: none;
-      border: 1px solid var(--line);
-      border-radius: var(--r);
+      border: 1px solid var(--line-subtle);
+      border-radius: var(--r-lg);
       background: var(--surface);
+      box-shadow: var(--shadow-1);
     }
+    /* The whole row answers a press, through the title link's box stretched over it; still one tab stop. */
     .post {
+      position: relative;
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-3);
+      gap: var(--space-2) var(--space-4);
       align-items: center;
       justify-content: space-between;
-      padding: var(--space-3) var(--space-4);
+      padding: var(--space-4) var(--space-5);
+      transition: background-color var(--dur-1) var(--ease-standard);
     }
     .post + .post {
       border-block-start: 1px solid var(--line-subtle);
     }
+    @media (hover: hover) {
+      .post:hover {
+        background: var(--surface-2);
+      }
+    }
+    .post:active {
+      background: var(--surface-2);
+    }
+    .post:has(.title:focus-visible) {
+      outline: 2px solid var(--focus);
+      outline-offset: -2px;
+    }
     .about {
       display: grid;
       gap: var(--space-1);
+      min-inline-size: 0;
     }
     .title {
       color: var(--accent-text);
       font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .title::after {
+      position: absolute;
+      inset: 0;
+      content: '';
     }
     .title:focus-visible {
-      outline: 2px solid var(--focus);
-      outline-offset: 2px;
+      outline: none;
     }
     .meta {
       color: var(--muted);

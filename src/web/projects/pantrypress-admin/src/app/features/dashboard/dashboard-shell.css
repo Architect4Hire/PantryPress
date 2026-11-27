@@ -9,6 +9,10 @@
   inset-block-start: var(--space-2);
   inset-inline-start: var(--space-2);
   z-index: 20;
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-h);
+  box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--r-sm);
   background: var(--surface);
@@ -24,36 +28,23 @@
   outline-offset: 2px;
 }
 
-/* Narrow first: the side bar is a band across the top, and the main area follows it. */
+/* Narrow: the bar across the top, then the main area. Wide: a side bar of its own beside the main area. */
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
 
-.sidebar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'top top'
-    'nav account';
-  gap: var(--space-2) var(--space-3);
-  align-items: center;
-  padding: var(--space-3) var(--space-4);
-  border-block-end: 1px solid var(--line-subtle);
-  background: var(--surface);
+.layout.wide {
+  grid-template-columns: 17rem minmax(0, 1fr);
 }
 
-.top {
-  grid-area: top;
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  min-inline-size: 0;
-}
-
+/* The logo is small in the narrow bar and large in the side bar, and the link around it is always a full target. */
 .brand {
   flex: none;
-  display: block;
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--control-h);
+  min-block-size: var(--control-h);
   border-radius: var(--r);
   line-height: 0;
 }
@@ -64,7 +55,7 @@
 }
 
 .logo {
-  inline-size: 3.25rem;
+  inline-size: 2.5rem;
   block-size: auto;
 }
 
@@ -73,28 +64,84 @@
   min-inline-size: 0;
 }
 
-.nav {
-  grid-area: nav;
-  min-inline-size: 0;
+/* Narrow: the Menu button, the logo, and the site switcher, in one row that never scrolls with anything fixed. */
+.bar {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-2);
   align-items: center;
-  overflow-x: auto;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  border-block-end: 1px solid var(--line-subtle);
+  background: var(--surface);
 }
 
-/* On a narrow screen the groups run on as one row of links; their labels return on a wide one. */
+/* Wide: it stays in view as the page scrolls, beside the main area, never over it. */
+.sidebar {
+  position: sticky;
+  inset-block-start: 0;
+  box-sizing: border-box;
+  block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-4) var(--space-4);
+  border-inline-end: 1px solid var(--line-subtle);
+  background: var(--surface);
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
+.sidebar .brand {
+  align-self: center;
+}
+
+.sidebar .logo {
+  inline-size: 8.5rem;
+}
+
+.sidebar .nav {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+}
+
+.sidebar .account {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line-subtle);
+}
+
+/* The navigation, the same in the side bar and in the menu: labelled groups of links, one under another. */
+.nav {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
 .label {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  margin: var(--space-5) 0 var(--space-2);
+  padding-inline: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-0);
+  font-weight: 700;
+  letter-spacing: var(--track-label);
+  line-height: var(--leading-1);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.label:first-child {
+  margin-block-start: 0;
 }
 
 .links {
   display: flex;
-  gap: var(--space-1);
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -105,20 +152,26 @@
   display: flex;
   gap: var(--space-3);
   align-items: center;
-  min-block-size: 2.5rem;
+  min-block-size: var(--target-h);
   padding: 0 var(--space-3);
   border-radius: var(--r);
   color: var(--muted);
-  font-size: var(--text-1);
+  font-size: var(--text-2);
   font-weight: 500;
   text-decoration: none;
-  white-space: nowrap;
   transition:
     background-color var(--dur-1) var(--ease-standard),
     color var(--dur-1) var(--ease-standard);
 }
 
-.links a:hover {
+@media (hover: hover) {
+  .links a:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+}
+
+.links a:active {
   background: var(--surface-2);
   color: var(--ink);
 }
@@ -145,9 +198,16 @@
   outline-offset: 2px;
 }
 
-.account {
-  grid-area: account;
-  min-inline-size: 0;
+/* In the menu, the active bar sits inside the link, where the drawer's edge would cut one beside it short. */
+pp-drawer .links a.active::before {
+  inset-inline-start: 0;
+}
+
+/* The account, under the navigation in the menu. */
+.drawer-account {
+  margin-block-start: var(--space-5);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line-subtle);
 }
 
 .main {
@@ -159,104 +219,12 @@
   padding: var(--space-6) var(--space-4) var(--space-8);
 }
 
+.layout.wide .main {
+  padding: var(--space-7) var(--space-7) var(--space-8);
+}
+
 .main:focus {
   outline: none;
-}
-
-/* The narrow band's active bar sits under the link rather than beside it, where the row has no room. */
-@media (max-width: 63.99rem) {
-  .links a.active::before {
-    inset-block: auto 0;
-    inset-inline: var(--space-3);
-    inline-size: auto;
-    block-size: 2px;
-  }
-}
-
-/* Wide: a side bar of its own that stays in view beside the main area, never over it. */
-@media (min-width: 64rem) {
-  .layout {
-    grid-template-columns: 17rem minmax(0, 1fr);
-  }
-
-  .sidebar {
-    position: sticky;
-    inset-block-start: 0;
-    box-sizing: border-box;
-    block-size: 100dvh;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    align-items: stretch;
-    padding: var(--space-6) var(--space-4) var(--space-4);
-    border-block-end: 0;
-    border-inline-end: 1px solid var(--line-subtle);
-  }
-
-  .top {
-    flex-direction: column;
-    gap: var(--space-5);
-    align-items: stretch;
-  }
-
-  .brand {
-    align-self: center;
-  }
-
-  .logo {
-    inline-size: 8.5rem;
-  }
-
-  .nav {
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 0;
-    align-items: stretch;
-    overflow-x: visible;
-    overflow-y: auto;
-    margin-inline: calc(-1 * var(--space-2));
-    padding-inline: var(--space-2);
-  }
-
-  .label {
-    position: static;
-    inline-size: auto;
-    block-size: auto;
-    overflow: visible;
-    clip-path: none;
-    margin: var(--space-5) 0 var(--space-2);
-    padding-inline: var(--space-3);
-    color: var(--muted);
-    font-size: var(--text-0);
-    font-weight: 700;
-    letter-spacing: var(--track-label);
-    line-height: var(--leading-1);
-    text-transform: uppercase;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .label:first-child {
-    margin-block-start: 0;
-  }
-
-  .links {
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .links a {
-    font-size: var(--text-2);
-  }
-
-  .account {
-    padding-block-start: var(--space-4);
-    border-block-start: 1px solid var(--line-subtle);
-  }
-
-  .main {
-    padding: var(--space-7) var(--space-7) var(--space-8);
-  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, Route, test } from '@playwright/test';
+import { PHONE, phoneProblems } from './phone';
 
 /*
  * The post editor in a browser (PP5.8 to PP5.11, POST-003, POST-004, PNFR-007), with the gateway and the API stood in
@@ -290,4 +291,73 @@ test.describe('axe, contrast included', () => {
       ).toEqual([]);
     });
   }
+});
+
+test.describe('on a phone', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Device emulation is Chromium-only.');
+  test.use(PHONE);
+
+  test('formats from a Format menu, keeps the row in reach, and every control fits a finger', async ({
+    page,
+  }) => {
+    const api = await standIn(page);
+    await page.goto('/dashboard/sites/apple-pie/posts');
+    await expect(page.getByRole('heading', { level: 1, name: 'Posts' })).toBeVisible();
+    expect(await phoneProblems(page)).toEqual([]);
+    await page.getByRole('link', { name: 'New post' }).first().tap();
+    await expect(page.getByRole('heading', { level: 1, name: 'New post' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Apple pie');
+    await expect(page).toHaveURL(new RegExp(`/posts/${POST_ID}$`));
+    expect(await phoneProblems(page)).toEqual([]);
+
+    // The formatting is a Format menu, not a row of buttons; Undo and Redo stay in reach. The hint speaks of taps.
+    await expect(page.getByRole('toolbar', { name: 'Formatting' })).toHaveCount(0);
+    await expect(page.getByRole('toolbar', { name: 'Undo and redo' })).toBeVisible();
+    await expect(page.getByText('tap it, and its own button appears beside Insert')).toBeVisible();
+    await expect(page.getByText('Alt+F10 goes to the formatting buttons')).toBeHidden();
+
+    // Bold from the menu: the words stay selected and the box keeps focus, so the keyboard stays up.
+    const box = page.getByRole('textbox', { name: 'Post' });
+    await box.tap();
+    await page.keyboard.type('Chill the dough');
+    await page.keyboard.press('Shift+Home');
+    const format = page.getByRole('button', { name: 'Format' });
+    await format.tap();
+    const bold = page.getByRole('button', { name: 'Bold' });
+    await expect(bold).toHaveAttribute('aria-pressed', 'false');
+    expect(await phoneProblems(page)).toEqual([]);
+    await bold.tap();
+    await expect(box.locator('strong')).toHaveText('Chill the dough');
+    await expect(box).toBeFocused();
+    await format.tap();
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Heading', exact: true }).tap();
+    await expect(box.locator('h2')).toHaveText('Chill the dough');
+    await expect.poll(() => lastBody(api.saves).map((block) => block.type)).toEqual(['heading']);
+
+    // Insert opens toward the screen, never past its edge.
+    await box.press('End');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Insert' }).tap();
+    await expect(page.getByRole('button', { name: 'Recipe card', exact: true })).toBeVisible();
+    expect(await phoneProblems(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Recipe card', exact: true }).tap();
+    const recipes = page.getByRole('dialog', { name: 'Add a recipe card' });
+    await recipes.getByRole('radio', { name: 'Apple pie' }).check();
+    expect(await phoneProblems(page)).toEqual([]);
+    await recipes.getByRole('button', { name: 'Add card' }).tap();
+    await expect(recipes).toBeHidden();
+
+    // A tap on a card is how a finger chooses it; its own button then appears.
+    await box.locator('[data-block="recipeCard"]').tap();
+    await expect(page.getByRole('button', { name: 'Change recipe card' })).toBeVisible();
+
+    // Scrolled down a long post, the row stays at the top of the screen.
+    const row = page.locator('ppa-block-editor-toolbar');
+    await box.evaluate((surface) => (surface.style.minHeight = '3000px'));
+    await page.mouse.wheel(0, 1200);
+    await expect
+      .poll(() => row.evaluate((bar) => Math.round(bar.getBoundingClientRect().top)))
+      .toBeLessThan(10);
+  });
 });

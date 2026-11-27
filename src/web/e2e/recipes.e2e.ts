@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, Route, test } from '@playwright/test';
+import { PHONE, phoneProblems } from './phone';
 
 /*
  * The recipe library in a browser (PP4.12b), with the gateway and the API stood in for at the network: searching and
@@ -188,3 +189,23 @@ for (const mode of ['light', 'dark'] as const) {
     expect(await violations(page)).toEqual([]);
   });
 }
+
+test.describe('on a phone', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Device emulation is Chromium-only.');
+  test.use(PHONE);
+
+  test('opens a recipe from anywhere on its row, and every control fits a finger', async ({
+    page,
+  }) => {
+    await standIn(page);
+    await page.goto('/dashboard/sites/apple-pie/recipes');
+    await expect(rows(page)).toHaveText(['Apple pie', 'Plum tart', 'Rye bread']);
+    expect(await phoneProblems(page)).toEqual([]);
+    // The row's far end, away from the title and from Archive.
+    const row = page.locator('.recipe').filter({ hasText: 'Plum tart' });
+    await row.scrollIntoViewIfNeeded();
+    const box = (await row.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 6);
+    await expect(page).toHaveURL(/\/recipes\/r2$/);
+  });
+});

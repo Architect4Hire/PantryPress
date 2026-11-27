@@ -10,12 +10,28 @@
   border-inline-end: 0;
 }
 
+/*
+ * From the start edge: a menu, against the side its button is on. Narrower than a task's panel, so a strip of the page
+ * stays in sight beside it, and a press there closes it when it is dismissible.
+ */
+.drawer[data-side='start'] {
+  inset-inline: 0 auto;
+  inline-size: min(calc(100% - 3.5rem), 20rem);
+  border-inline-start: 0;
+  border-inline-end: 1px solid var(--line-subtle);
+}
+
 .drawer[open] {
   animation: pp-drawer-in var(--dur-3) var(--ease-enter);
 }
 
-:host(:dir(rtl)) .drawer[open] {
+:host(:dir(rtl)) .drawer[open],
+.drawer[data-side='start'][open] {
   animation-name: pp-drawer-in-rtl;
+}
+
+:host(:dir(rtl)) .drawer[data-side='start'][open] {
+  animation-name: pp-drawer-in;
 }
 
 @keyframes pp-drawer-in {

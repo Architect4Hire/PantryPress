@@ -1,6 +1,8 @@
 /* The projected icon brings its own width and height (20 by 20); a projected element takes none of these styles. */
 
+/* It never gives up width in a flex row (a notice's Dismiss), so it stays as wide as it is tall. */
 :host {
+  flex: none;
   inline-size: var(--control-h);
   padding: 0;
 }

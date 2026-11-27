@@ -2,6 +2,7 @@ import {
   booleanAttribute,
   ChangeDetectionStrategy,
   Component,
+  computed,
   ElementRef,
   inject,
   input,
@@ -15,6 +16,8 @@ import { nextId } from '../field/field-context';
 
 /** Room the panel needs below the button before `auto` keeps it there: its tallest, 24rem, at 16px. */
 const ROOM_BELOW = 384;
+/** Room the panel needs past the button's start before `auto` lines it up there: its narrowest, 14rem, and a margin. */
+const ROOM_AFTER = 240;
 
 /**
  * A button that shows and hides a short panel of links and buttons (PP3.9): a site switcher, an account menu. It is
@@ -74,7 +77,7 @@ const ROOM_BELOW = 384;
     <div
       class="popup"
       [id]="panelId"
-      [attr.data-align]="align()"
+      [attr.data-align]="alignment()"
       [attr.data-side]="placement()"
       [hidden]="!open()"
       (click)="chosen($event)"
@@ -106,8 +109,12 @@ export class PpDropdown {
    * describes the button instead, and is heard with it.
    */
   readonly caption = input<string>();
-  /** Which edge of the button the panel lines up with: `start` under the button's start, `end` under its end. */
-  readonly align = input<'start' | 'end'>('start');
+  /**
+   * Which edge of the button the panel lines up with: `start` under the button's start, `end` under its end, or `auto`,
+   * which lines it up with the end only when the button sits too near the window's far edge for the panel to fit (a
+   * button at the end of a row on a phone).
+   */
+  readonly align = input<'start' | 'end' | 'auto'>('start');
   /**
    * Which way the panel opens: `below` the button, `above` it, or `auto`, which opens it above only when the button sits
    * too near the foot of the window for the panel to fit below and there is more room above (a side bar's last item).
@@ -121,6 +128,13 @@ export class PpDropdown {
 
   /** The way the panel opened, decided as it opens. */
   protected readonly placement = signal<'below' | 'above'>('below');
+  /** The edge `auto` chose, measured as the panel opens. */
+  private readonly measuredEdge = signal<'start' | 'end'>('start');
+  /** The edge the panel lines up with. */
+  protected readonly alignment = computed(() => {
+    const align = this.align();
+    return align === 'auto' ? this.measuredEdge() : align;
+  });
   protected readonly panelId = nextId('dropdown');
   protected readonly captionId = `${this.panelId}-caption`;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -141,6 +155,7 @@ export class PpDropdown {
   protected toggle(): void {
     if (!this.open()) {
       this.placement.set(this.sideToOpen());
+      this.measuredEdge.set(this.edgeToAlign());
     }
     this.open.update((open) => !open);
   }
@@ -157,6 +172,21 @@ export class PpDropdown {
     }
     const below = view.innerHeight - button.bottom;
     return below < ROOM_BELOW && button.top > below ? 'above' : 'below';
+  }
+
+  private edgeToAlign(): 'start' | 'end' {
+    if (this.align() !== 'auto') {
+      return 'start';
+    }
+    const view = this.host.ownerDocument.defaultView;
+    const button = (this.trigger().nativeElement as HTMLElement).getBoundingClientRect();
+    if (!view || button.width === 0) {
+      return 'start';
+    }
+    const rtl = view.getComputedStyle(this.host).direction === 'rtl';
+    const after = rtl ? button.right : view.innerWidth - button.left;
+    const before = rtl ? view.innerWidth - button.left : button.right;
+    return after < ROOM_AFTER && before > after ? 'end' : 'start';
   }
 
   protected escape(event: Event): void {

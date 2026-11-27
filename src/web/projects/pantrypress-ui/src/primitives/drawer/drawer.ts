@@ -1,13 +1,14 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { PpModalBase } from '../dialog/modal-base';
 import { PpIconButton } from '../icon-button/icon-button';
 import { PpCloseIcon } from '../status/tone';
 import { PpAnnouncer } from '../toast/announcer';
 
 /**
- * A panel that slides in from the page's end edge for a side task, such as filters or details (PP3.4). It behaves as
- * a dialog does: modal, Escape closes it, and focus goes back to where it was. It arrives at once when the reader
- * asks for reduced motion.
+ * A panel that slides in from the page's end edge for a side task, such as filters or details (PP3.4), or from its
+ * start edge (`side="start"`) for a narrow screen's menu, where a menu button sits. It behaves as a dialog does:
+ * modal, Escape closes it, and focus goes back to where it was. It arrives at once when the reader asks for reduced
+ * motion.
  */
 @Component({
   selector: 'pp-drawer',
@@ -18,6 +19,7 @@ import { PpAnnouncer } from '../toast/announcer';
     <dialog
       #dialog
       class="drawer"
+      [attr.data-side]="side()"
       [attr.aria-labelledby]="headingId"
       (close)="closed()"
       (pointerdown)="pressed($event)"
@@ -38,4 +40,7 @@ import { PpAnnouncer } from '../toast/announcer';
   `,
   styleUrls: ['../dialog/modal.css', './drawer.css'],
 })
-export class PpDrawer extends PpModalBase {}
+export class PpDrawer extends PpModalBase {
+  /** The edge it slides in from: `end` for a side task, `start` for a menu. */
+  readonly side = input<'start' | 'end'>('end');
+}

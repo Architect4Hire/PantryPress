@@ -158,3 +158,48 @@ describe('PpDropdown', () => {
     expect(await axeViolations(root)).toEqual([]);
   });
 });
+
+@Component({
+  imports: [PpDropdown, PpDropdownItem],
+  template: `
+    <pp-dropdown label="Insert" [align]="align()">
+      <button pp-dropdown-item>Photo</button>
+    </pp-dropdown>
+  `,
+})
+class AlignHost {
+  readonly align = signal<'start' | 'end' | 'auto'>('auto');
+}
+
+describe('PpDropdown alignment', () => {
+  async function openAt(left: number, align: 'start' | 'end' | 'auto' = 'auto') {
+    const fixture = TestBed.createComponent(AlignHost);
+    fixture.componentInstance.align.set(align);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(root);
+    const trigger = root.querySelector<HTMLButtonElement>('pp-dropdown > button')!;
+    // The button, 90 px wide, measured where a phone's row would put it.
+    trigger.getBoundingClientRect = () => new DOMRect(left, 100, 90, 44);
+    trigger.click();
+    await fixture.whenStable();
+    return root.querySelector<HTMLElement>('.popup')!.getAttribute('data-align');
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('lines up with the button start where the panel fits after it', async () => {
+    expect(await openAt(16)).toBe('start');
+  });
+
+  it('lines up with the button end near the window far edge', async () => {
+    expect(await openAt(window.innerWidth - 106)).toBe('end');
+  });
+
+  it('keeps a fixed edge wherever the button is', async () => {
+    expect(await openAt(window.innerWidth - 106, 'start')).toBe('start');
+    expect(await openAt(16, 'end')).toBe('end');
+  });
+});

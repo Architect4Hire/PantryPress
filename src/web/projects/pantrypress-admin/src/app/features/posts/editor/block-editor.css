@@ -30,6 +30,20 @@ ppa-block-editor {
     font-size: var(--text-1);
   }
 
+  & .ppa-block-editor__touch {
+    display: none;
+  }
+
+  @media (pointer: coarse) {
+    & .ppa-block-editor__keys {
+      display: none;
+    }
+
+    & .ppa-block-editor__touch {
+      display: inline;
+    }
+  }
+
   /* The surface: a text box like the library's controls, holding the post's blocks. */
   & .ppa-block-editor__surface {
     box-sizing: border-box;

@@ -226,6 +226,23 @@ describe('PpDialog and PpDrawer', () => {
     expect(plain.hasAttribute('open')).toBe(true);
   });
 
+  it('leaves focus where the page put it between the close and its event', async () => {
+    const { root, host, drawer, settle } = await render();
+    const opener = root.querySelector<HTMLButtonElement>('#filters')!;
+    opener.focus();
+    host.filtering.set(true);
+    await settle();
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    // A browser closes at once and sends its close event later; a menu's link moves focus to its new screen between.
+    drawer.removeAttribute('open');
+    const heading = root.querySelector<HTMLButtonElement>('#opener')!;
+    heading.focus();
+    drawer.dispatchEvent(new Event('close'));
+    await settle();
+    expect(host.filtering()).toBe(false);
+    expect(document.activeElement).toBe(heading);
+  });
+
   it('sends focus back when it is removed while open', async () => {
     const { root, host, settle } = await render();
     const opener = root.querySelector<HTMLButtonElement>('#filters')!;

@@ -120,6 +120,8 @@
   /* Controls: one height for every button, field, and select in a row, so they line up */
   --control-h: 2.75rem;
   --control-h-sm: 2.25rem;
+  /* The least height of a row that is pressed whole: a menu item, a tab, a navigation link */
+  --target-h: 2.5rem;
 
   /* Motion */
   --dur-1: 100ms;
@@ -261,6 +263,18 @@
     --on-scrim: var(--D-on-scrim);
     --scrim: var(--D-scrim);
     --on-scrim: var(--D-on-scrim);
+  }
+}
+
+/*
+ * Touch: where the main pointer is a finger, everything pressed is at least 44 by 44 CSS pixels (WCAG 2.5.5), so a
+ * small button is as tall as any other control. Decided by the pointer, not the width: a narrow window with a mouse
+ * keeps the compact sizes, and a tablet gets the touch ones.
+ */
+@media (pointer: coarse) {
+  :root {
+    --control-h-sm: var(--control-h);
+    --target-h: 2.75rem;
   }
 }
 
