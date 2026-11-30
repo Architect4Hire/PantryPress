@@ -57,6 +57,7 @@ public static class SitesServiceCollectionExtensions
         services.AddScoped<IValidator<SlugAvailabilityQuery>, SlugAvailabilityQueryValidator>();
         services.AddScoped<ISiteMembershipFacade, SiteMembershipFacade>();
         services.AddScoped<ISiteReviewPolicy, SiteReviewPolicyReader>();
+        services.AddScoped<ISiteActiveMembers, SiteActiveMembers>();
         services.AddScoped<ISiteTimeZone, SiteTimeZoneFacade>();
         services.AddScoped<ISitesFacade, SitesFacade>();
         services.AddScoped<IValidator<SetReviewPolicyRequest>, SetReviewPolicyRequestValidator>();

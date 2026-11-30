@@ -16,8 +16,14 @@ internal static class DevelopmentSeedData
     /// <summary>The account that owns the seeded sites, and the one a developer signs in as.</summary>
     public const string OwnerEmail = "owner@pantrypress.test";
 
+    /// <summary>What the owner is called on what they write (PP5.19a).</summary>
+    public const string OwnerName = "Robin Baker";
+
     /// <summary>A second account, a member of no site, for trying an invitation from the owner's side and the other.</summary>
     public const string EditorEmail = "editor@pantrypress.test";
+
+    /// <summary>What the second account is called on what it writes (PP5.19a).</summary>
+    public const string EditorName = "Sam Crumb";
 
     /// <summary>Both accounts, in the order the seed makes them.</summary>
     public static IReadOnlyList<string> Emails { get; } = [OwnerEmail, EditorEmail];

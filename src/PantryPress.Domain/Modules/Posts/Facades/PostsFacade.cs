@@ -26,6 +26,7 @@ internal sealed class PostsFacade(
     PostRecipeCards cards,
     ISiteMembershipFacade memberships,
     PostCaller caller,
+    PostDetailReader details,
     IClock clock) : IPostsFacade
 {
     public async Task<Result<PostDetail>> CreateAsync(
@@ -119,7 +120,7 @@ internal sealed class PostsFacade(
             return PostErrors.PostNotFound;
         }
 
-        return await ReadDetailAsync(row, cancellationToken);
+        return await details.ReadAsync(row, revision: null, cancellationToken);
     }
 
     public async Task<Result<PostSummaryPage>> ListAsync(
@@ -161,7 +162,7 @@ internal sealed class PostsFacade(
         var next = more
             ? PostListCursor.After(new PostListPosition(page[^1].UpdatedAt, page[^1].Id), filter)
             : null;
-        return new PostSummaryPage([.. page.Select(PostDetails.Summary)], next);
+        return new PostSummaryPage(await details.SummariesAsync(page, cancellationToken), next);
     }
 
     public async Task<Result<PostDetail>> UpdateAsync(
@@ -331,30 +332,11 @@ internal sealed class PostsFacade(
             cancellationToken);
     }
 
-    /// <summary>The post as a caller reads it; see <see cref="DetailAsync(Result{PostSaved}, CancellationToken)"/>.</summary>
-    private Task<Result<PostDetail>> ReadDetailAsync(Post post, CancellationToken cancellationToken) =>
-        DetailAsync(new PostSaved(post, null), cancellationToken);
-
-    /// <summary>
-    /// The post as a caller reads it, with the words it is filed under. Built once the save has committed, so the version
-    /// is the one the database gave the row. The filing is read after the lock is gone, so it is the filing as it stands,
-    /// which is this save's unless another request refiled the post in between - the same thing a read a moment later
-    /// would say.
-    /// </summary>
-    private async Task<Result<PostDetail>> DetailAsync(Result<PostSaved> saved, CancellationToken cancellationToken)
-    {
-        if (!saved.IsSuccess)
-        {
-            return saved.Error;
-        }
-
-        var post = saved.Value.Post;
-        return PostDetails.From(
-            post,
-            await data.FiledUnderAsync(post.Id, PostTermKind.Category, cancellationToken),
-            await data.FiledUnderAsync(post.Id, PostTermKind.Tag, cancellationToken),
-            saved.Value.Revision);
-    }
+    /// <summary>What a save answers with: the post as its caller now reads it, or the refusal.</summary>
+    private async Task<Result<PostDetail>> DetailAsync(Result<PostSaved> saved, CancellationToken cancellationToken) =>
+        saved.IsSuccess
+            ? await details.ReadAsync(saved.Value.Post, saved.Value.Revision, cancellationToken)
+            : saved.Error;
 
     /// <summary>
     /// What an attempt answers about history when it saved nothing: the revision it would have written, if an earlier

@@ -13,6 +13,14 @@ the same commit, and the rule file only when an invariant itself changes.
   code works once; the same right code sent again is refused (`code-already-used`) without counting toward lockout.
 - Lockout after 5 wrong passwords or codes, for 15 minutes; its 429 carries `Retry-After` (PP1.12).
 - Disposable-email blocking at signup (ACCT-003 default yes).
+- An account's display name (`ApplicationUser.DisplayName`, PP5.19a) is what the person is called on what they write:
+  nullable, up to 100 UTF-16 units on one line, kept exactly as typed, the same on every blog. `DisplayNameRules` refuses
+  a name with nothing to see, a control character, a line or paragraph separator, half a surrogate pair, and the nine marks
+  that reorder right-to-left text; `CK_AspNetUsers_DisplayName` refuses a blank one. `GET`/`PUT /api/v1/account/profile`
+  read and replace the caller's own, on the signed-in allowance. The security stamp stays, so no session ends; a repeat
+  saves nothing; a lost race is `changed-elsewhere`. The name is never logged or audited. `IAccountNames` answers other
+  modules by id alone (at most 100, no search, no address) and checks no caller, so its readers are declared in
+  `DomainBoundaryTests`; only `AddAccounts` registers it. A seeded local account is named when it is made and never after.
 
 ## Browser boundary (BFF)
 
@@ -68,6 +76,10 @@ the same commit, and the rule file only when an invariant itself changes.
   (`RateLimits:SiteLookupsPerAccountPerMinute`, 600 since PP4.11), so a refused lookup - a database read whatever it answers - is
   bounded too; each route's own allowance counts only what the policy lets in (PP2.14).
 - Membership lookups are cached for one request only, keyed by account and slug, and never across requests.
+- An Editor is offered the site's active members to name on a post, and an Author themself, as ids and names alone
+  (`post-authors`, PP5.19). Posts decides that, and asks Sites through `ISiteActiveMembers`, which takes no site, throws when
+  none was entered, checks no caller (its readers are declared in `DomainBoundaryTests`), and says nothing of a member but
+  the id, in id order: join order, and the members list's cursor, would say when each joined.
 - Only an Owner lists, re-roles, and removes members (PP2.11b), naming a member by their account id within the route's site;
   an id that is not a member there is 404 `member-not-found`, alike for another site's member. A change takes effect at the
   member's next request, since roles are read from `SiteMembers` every time; no security stamp rotates. A change that would

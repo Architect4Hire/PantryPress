@@ -86,6 +86,11 @@ export interface PostDetail {
   readonly excerpt: string | null;
   readonly body: BlockDocument;
   readonly authorId: string | null;
+  /**
+   * What its author is called now, whether or not they still write here (PP5.19); null for no byline, no name set, or a
+   * closed account. Never sent back: a name is its account's to set.
+   */
+  readonly authorName: string | null;
   readonly seoTitle: string | null;
   readonly metaDescription: string | null;
   readonly canonicalUrl: string | null;
@@ -121,6 +126,7 @@ export interface PostSummary {
   readonly slug: string;
   readonly excerpt: string | null;
   readonly authorId: string | null;
+  readonly authorName: string | null;
   readonly status: PostStatus;
   readonly scheduledAt: string | null;
   readonly firstPublishedAt: string | null;
@@ -721,6 +727,7 @@ function readCommon(body: Readonly<Record<string, unknown>>) {
   }
   const excerpt = optional(body['excerpt'], isString);
   const authorId = optional(body['authorId'], isString);
+  const authorName = optional(body['authorName'], isString);
   const scheduledAt = optional(body['scheduledAt'], isTimestamp);
   const firstPublishedAt = optional(body['firstPublishedAt'], isTimestamp);
   const updatedOn = optional(body['updatedOn'], isTimestamp);
@@ -732,6 +739,7 @@ function readCommon(body: Readonly<Record<string, unknown>>) {
     reviewChangedAt === undefined ||
     excerpt === undefined ||
     authorId === undefined ||
+    authorName === undefined ||
     scheduledAt === undefined ||
     firstPublishedAt === undefined ||
     updatedOn === undefined ||
@@ -746,6 +754,7 @@ function readCommon(body: Readonly<Record<string, unknown>>) {
     slug: body['slug'],
     excerpt,
     authorId,
+    authorName,
     status: body['status'],
     scheduledAt,
     firstPublishedAt,

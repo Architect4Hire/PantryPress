@@ -56,6 +56,7 @@ function startingPost(changes: Record<string, unknown> = {}) {
       doc: { type: 'doc', content: [paragraph('Preheat the oven.'), paragraph('Add [[fruit]].')] },
     },
     authorId: VIEW.accountId,
+    authorName: 'Robin Baker',
     seoTitle: null,
     metaDescription: 'A pie from [[town]].',
     canonicalUrl: null,

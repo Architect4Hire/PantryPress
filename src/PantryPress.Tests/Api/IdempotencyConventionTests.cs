@@ -72,8 +72,8 @@ public sealed class IdempotencyConventionTests
     [Fact]
     public async Task Only_the_site_writes_opt_in()
     {
-        // The account routes either have no caller to scope a key to or answer with secrets that must not be stored
-        // (IdempotentAttribute). The first real opt-in is creating a site (PP2.10), so a double-clicked "Create" makes
+        // The account routes have no caller to scope a key to, answer with secrets that must not be stored
+        // (IdempotentAttribute), or - PP5.19a's profile - repeat to no effect and keep a name out of the store. The first real opt-in is creating a site (PP2.10), so a double-clicked "Create" makes
         // one site; inviting and accepting follow (PP2.11), then PP2.11b's member changes, PP4.11's recipe writes, and PP18's publishing API. This
         // pins the list so a change is deliberate. PP5.5's category and tag writes opt in too: a double-clicked "Add"
         // makes one category, and a retry gets the first answer rather than a second word at a changed address.

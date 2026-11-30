@@ -31,6 +31,7 @@ internal sealed class PostReviewFacade(
     PostCaller caller,
     PostChecklist checklist,
     PostPublisher publisher,
+    PostDetailReader details,
     IClock clock) : IPostReviewFacade
 {
     public async Task<Result<PostReviewed>> SubmitAsync(
@@ -69,7 +70,7 @@ internal sealed class PostReviewFacade(
         // whatever was edited since. The lock asks again.
         if (PostReview.IsWaiting(read))
         {
-            return new PostReviewed(await publisher.DetailAsync(read, cancellationToken), Changed: false);
+            return new PostReviewed(await details.ReadAsync(read, revision: null, cancellationToken), Changed: false);
         }
 
         if (!PostReview.CanSubmit(read.Status))
@@ -134,7 +135,9 @@ internal sealed class PostReviewFacade(
             cancellationToken);
 
         return outcome.IsSuccess
-            ? new PostReviewed(await publisher.DetailAsync(outcome.Value.Post, cancellationToken), outcome.Value.Changed)
+            ? new PostReviewed(
+                await details.ReadAsync(outcome.Value.Post, revision: null, cancellationToken),
+                outcome.Value.Changed)
             : outcome.Error;
     }
 
@@ -156,7 +159,7 @@ internal sealed class PostReviewFacade(
         }
 
         PostVersion.TryRead(request.Version, out var expected);
-        return await publisher.PublishAsync(
+        var published = await publisher.PublishAsync(
             new PostPublishCall(
                 request.PostId,
                 author => PostEditor.Reaches(role.Value, account, author),
@@ -165,6 +168,9 @@ internal sealed class PostReviewFacade(
                 Due: null,
                 Approving: true),
             cancellationToken);
+        return published.IsSuccess
+            ? await details.PublishedAsync(published.Value, cancellationToken)
+            : published.Error;
     }
 
     public async Task<Result<PostReviewed>> ReturnAsync(
@@ -224,7 +230,9 @@ internal sealed class PostReviewFacade(
             cancellationToken);
 
         return outcome.IsSuccess
-            ? new PostReviewed(await publisher.DetailAsync(outcome.Value.Post, cancellationToken), outcome.Value.Changed)
+            ? new PostReviewed(
+                await details.ReadAsync(outcome.Value.Post, revision: null, cancellationToken),
+                outcome.Value.Changed)
             : outcome.Error;
     }
 

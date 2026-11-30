@@ -194,8 +194,8 @@ public sealed class PostsApiContractTests
         Assert.Equal(["version", "content"], Properties(schemas, "UpdatePostRequest"));
         Assert.Equal(
             [
-                "id", "version", "title", "slug", "excerpt", "body", "authorId", "seoTitle", "metaDescription",
-                "canonicalUrl", "status", "scheduledAt", "firstPublishedAt", "updatedOn", "deletedAt", "review", "reviewNote",
+                "id", "version", "title", "slug", "excerpt", "body", "authorId", "authorName", "seoTitle",
+                "metaDescription", "canonicalUrl", "status", "scheduledAt", "firstPublishedAt", "updatedOn", "deletedAt", "review", "reviewNote",
                 "reviewChangedAt", "categories", "tags", "createdAt", "updatedAt", "revision",
             ],
             Properties(schemas, "PostDetail"));
@@ -212,8 +212,8 @@ public sealed class PostsApiContractTests
             StringComparison.Ordinal);
         Assert.Equal(
             [
-                "id", "version", "title", "slug", "excerpt", "authorId", "status", "scheduledAt", "firstPublishedAt",
-                "updatedOn", "deletedAt", "review", "reviewChangedAt", "createdAt", "updatedAt",
+                "id", "version", "title", "slug", "excerpt", "authorId", "authorName", "status", "scheduledAt",
+                "firstPublishedAt", "updatedOn", "deletedAt", "review", "reviewChangedAt", "createdAt", "updatedAt",
             ],
             Properties(schemas, "PostSummary"));
 

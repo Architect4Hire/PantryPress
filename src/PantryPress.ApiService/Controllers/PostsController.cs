@@ -50,8 +50,8 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
         + "break, a control character, or half of a surrogate pair; a web address that is not 1 to 100 lower-case letters, "
         + "digits, and single hyphens, or that is one the blog keeps for its own pages; a title with no letters or digits an "
         + "address could be made from, when none was sent; a canonical address that does not start https:// or http://; an "
-        + "authorId that is not an active member of this blog, or any authorId at all from an author, who cannot move a "
-        + "byline; more than 20 categories or 50 tags, an id that is not one of this blog's words of that kind, or the same "
+        + "authorId that is neither an active member of this blog nor who the post is already by, or one from an author that "
+        + "is not who the post is already by, since an author cannot move a byline and sends none on a new post; more than 20 categories or 50 tags, an id that is not one of this blog's words of that kind, or the same "
         + "word twice; a recipe card naming a recipe that is not this blog's own; and anything in the body the block schema "
         + "refuses - an unknown node, mark, or attribute, a block "
         + "where it may not stand, marks repeated or out of order, a link that is not https, http, or mailto, a video not on "
@@ -76,7 +76,7 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
     [EndpointDescription(
         "Send no web address and one is made from the title, counting up until a free one is found; an address that is sent "
         + "is never moved. Send no authorId and the post is the caller's own, because a post somebody writes is theirs; an "
-        + "owner or editor may name any member of the blog instead. If this answer is lost, a retry with the same "
+        + "owner or editor may name any active member of the blog instead, as post-authors lists them. If this answer is lost, a retry with the same "
         + "Idempotency-Key gets it again; a retry without one creates a second post, at the next free web address. List the "
         + "blog's posts to find the first. " + Binder)]
     [ProducesResponseType<PostDetail>(StatusCodes.Status201Created)]

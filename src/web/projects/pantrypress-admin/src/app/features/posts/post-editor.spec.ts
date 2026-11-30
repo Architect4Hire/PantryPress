@@ -1537,6 +1537,7 @@ describe("a reviewer's queue in the post list (PP5.17 hand-off)", () => {
     slug: 'apple-pie',
     excerpt: null,
     authorId: ACCOUNT,
+    authorName: 'Robin Baker',
     status: 'draft' as const,
     scheduledAt: null,
     firstPublishedAt: null,

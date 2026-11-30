@@ -50,6 +50,16 @@ internal sealed class RegisterAccountRequestValidator : AbstractValidator<Regist
     }
 }
 
+internal sealed class SetAccountProfileRequestValidator : AbstractValidator<SetAccountProfileRequest>
+{
+    public SetAccountProfileRequestValidator() =>
+        RuleFor(r => r.DisplayName!).Cascade(CascadeMode.Stop)
+            .MaximumLength(DisplayNameRules.MaxLength).WithMessage(DisplayNameRules.TooLong)
+            .Must(DisplayNameRules.IsSingleLine).WithMessage(DisplayNameRules.Unreadable)
+            .Must(DisplayNameRules.IsWritten).WithMessage(DisplayNameRules.Blank)
+            .When(r => r.DisplayName is not null);
+}
+
 internal sealed class VerifyEmailRequestValidator : AbstractValidator<VerifyEmailRequest>
 {
     public VerifyEmailRequestValidator()

@@ -45,6 +45,8 @@ describe('the post form (PP5.11)', () => {
         body: post.body,
       }),
     );
+    // The name is the writer's account's to set, so a save never carries one (PP5.19).
+    expect(contentOf(fields, post)).not.toHaveProperty('authorName');
   });
 
   it('sends no address for a blank box on a saved post, and trims an address and a link', () => {

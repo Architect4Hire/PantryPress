@@ -11,10 +11,14 @@ public interface IDevelopmentAccounts
 {
     /// <summary>
     /// The account that signs in with <paramref name="email"/>, created with that address already confirmed if it has
-    /// none. An account that exists is returned untouched - the same password, security stamp, roles, and confirmation
-    /// state - so a second run changes nothing.
+    /// none; a new account is called <paramref name="displayName"/>. An account that exists is returned untouched - the same password,
+    /// security stamp, roles, name, and confirmation state - so a second run changes nothing.
     /// </summary>
-    Task<DevelopmentAccount> EnsureAsync(string email, string password, CancellationToken cancellationToken);
+    Task<DevelopmentAccount> EnsureAsync(
+        string email,
+        string displayName,
+        string password,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>What <see cref="IDevelopmentAccounts.EnsureAsync"/> did.</summary>

@@ -98,7 +98,8 @@ public sealed class ApiRateLimitOptions
     public int PostTermChangesPerAccountPerMinute { get; set; } = 60;
 
     /// <summary>
-    /// Post reads - one post, or a page of the list - one signed-in account may make in a minute (PP5.6). The editor reads
+    /// Post reads - one post, a page of the list, or a page of the people a post may be by (PP5.19) - one signed-in account
+    /// may make in a minute (PP5.6). The editor reads
     /// a post once when it opens it, and the list once per page, so this leaves room for a few tabs.
     /// </summary>
     public int PostReadsPerAccountPerMinute { get; set; } = 120;
@@ -151,7 +152,7 @@ public sealed class ApiRateLimitOptions
     /// which it still clears. The history list and a restore spend the post read and save allowances. PP5.13's readiness checks
     /// (30) bring it to about 1,040, and PP5.14's publishes (30) to about 1,070, which it still clears. PP5.16's schedule
     /// and cancel spend the publishes' allowance, so the sum stays about 1,070, as do PP5.17's submit, approve, and return;
-    /// its review policy spends the member changes'.
+    /// its review policy spends the member changes'. PP5.19's list of people a post may be by spends the post reads'.
     /// </summary>
     public int SiteLookupsPerAccountPerMinute { get; set; } = 1_100;
 

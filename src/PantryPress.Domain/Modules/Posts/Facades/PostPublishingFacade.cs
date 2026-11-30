@@ -23,6 +23,7 @@ internal sealed class PostPublishingFacade(
     PostsDataLayer data,
     PostCaller caller,
     PostPublisher publisher,
+    PostDetailReader details,
     ISiteReviewPolicy reviewPolicy,
     IOutbox outbox) : IPostPublishingFacade
 {
@@ -44,7 +45,7 @@ internal sealed class PostPublishingFacade(
         }
 
         PostVersion.TryRead(request.Version, out var expected);
-        return await publisher.PublishAsync(
+        var published = await publisher.PublishAsync(
             new PostPublishCall(
                 request.PostId,
                 author => PostEditor.Reaches(role.Value, account, author),
@@ -54,6 +55,9 @@ internal sealed class PostPublishingFacade(
                 NeedsReview: PostReview.MayNeedReview(role.Value)
                     && PostReview.NeedsReview(role.Value, await reviewPolicy.RequiredForEnteredSiteAsync(cancellationToken))),
             cancellationToken);
+        return published.IsSuccess
+            ? await details.PublishedAsync(published.Value, cancellationToken)
+            : published.Error;
     }
 
     public async Task<Result<PostUnpublished>> UnpublishAsync(
@@ -123,6 +127,8 @@ internal sealed class PostPublishingFacade(
             return outcome.Error;
         }
 
-        return new PostUnpublished(await publisher.DetailAsync(outcome.Value.Post, cancellationToken), outcome.Value.Changed);
+        return new PostUnpublished(
+            await details.ReadAsync(outcome.Value.Post, revision: null, cancellationToken),
+            outcome.Value.Changed);
     }
 }

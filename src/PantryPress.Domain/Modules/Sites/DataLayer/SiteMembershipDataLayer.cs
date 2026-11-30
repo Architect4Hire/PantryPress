@@ -6,8 +6,9 @@ using PantryPress.Domain.Modules.Sites.Repositories;
 namespace PantryPress.Domain.Modules.Sites.DataLayer;
 
 /// <summary>
-/// Composes the site and membership repositories to answer one question: the caller's standing on the site a slug
-/// names (ARCH-002). The site's id is found first and handed back only together with an active membership.
+/// Composes the site and membership repositories to answer the caller's standing on the site a slug names (ARCH-002), and
+/// what another module may ask of the site a scope entered: somebody's standing there, its review policy, and who its active
+/// members are. A slug's site id is found first and handed back only together with an active membership.
 /// </summary>
 internal sealed class SiteMembershipDataLayer(SiteRepository sites, SiteMemberRepository members)
 {
@@ -41,6 +42,20 @@ internal sealed class SiteMembershipDataLayer(SiteRepository sites, SiteMemberRe
         await sites.FindAsync(site, cancellationToken) is null
             ? null
             : await members.FindActiveRoleAsync(site, account, cancellationToken);
+
+    /// <summary>
+    /// Up to <paramref name="take"/> of the active members of <paramref name="site"/>, which the scope has already entered,
+    /// after <paramref name="after"/> in id order (PP5.19). A deleted site has none, as <see cref="FindActiveRoleAsync"/>
+    /// answers.
+    /// </summary>
+    public async Task<IReadOnlyList<AccountId>> ListActiveAsync(
+        SiteId site,
+        AccountId? after,
+        int take,
+        CancellationToken cancellationToken) =>
+        await sites.FindAsync(site, cancellationToken) is null
+            ? []
+            : await members.ListActiveIdsAsync(site, after, take, cancellationToken);
 
     /// <summary>
     /// Whether <paramref name="site"/>, which the scope has already entered, asks for Authors' posts to be reviewed before

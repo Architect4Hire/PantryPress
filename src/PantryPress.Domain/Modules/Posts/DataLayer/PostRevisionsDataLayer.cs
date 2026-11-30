@@ -7,13 +7,12 @@ namespace PantryPress.Domain.Modules.Posts.DataLayer;
 /// <summary>
 /// Composes the post and revision repositories for a post's draft history (ARCH-002; PP5.4): the reads the facade decides
 /// by, the rows it stages, and the one transaction they run in. The reads a save decides by are made under the post's lock,
-/// inside <see cref="RunLockedAsync"/>; history and comparison read without one. The words a post is filed under are read
-/// only for the post a restore answers with (PP5.12).
+/// inside <see cref="RunLockedAsync"/>; history and comparison read without one. What a restore answers with beyond the row
+/// is <c>PostDetailReader</c>'s.
 /// </summary>
 internal sealed class PostRevisionsDataLayer(
     PostRepository posts,
     PostRevisionRepository revisions,
-    PostTermRepository terms,
     PostsUnitOfWork unitOfWork)
 {
     /// <inheritdoc cref="PostsUnitOfWork.RunLockedAsync"/>
@@ -58,10 +57,6 @@ internal sealed class PostRevisionsDataLayer(
     /// <inheritdoc cref="PostRevisionRepository.ListAsync"/>
     public Task<IReadOnlyList<PostRevisionListed>> ListAsync(PostId post, int take, int? before, CancellationToken cancellationToken) =>
         revisions.ListAsync(post, take, before, cancellationToken);
-
-    /// <inheritdoc cref="PostTermRepository.FiledUnderAsync"/>
-    public Task<IReadOnlyList<PostTermRef>> FiledUnderAsync(PostId post, PostTermKind kind, CancellationToken cancellationToken) =>
-        terms.FiledUnderAsync(post, kind, cancellationToken);
 
     /// <summary>Stages the post's row as changed, so its version moves with the restore that changed it.</summary>
     public void StageChangedPost(Post post) => posts.StageChanged(post);

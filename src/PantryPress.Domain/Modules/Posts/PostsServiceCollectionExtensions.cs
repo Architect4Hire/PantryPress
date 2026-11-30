@@ -25,7 +25,10 @@ public static class PostsServiceCollectionExtensions
     /// messages through the outbox, which the host registers; a publish that moves a post also leaves a redirect from the
     /// address readers were last shown (POST-007; PP5.15); scheduling (PP5.16) through <see cref="IPostScheduleFacade"/>; and
     /// the review workflow (POST-010; PP5.17) through <see cref="IPostReviewFacade"/>, which with publishing and scheduling
-    /// asks Sites whether the blog asks for review (<c>ISiteReviewPolicy</c>). ApiService is the first host to call this.
+    /// asks Sites whether the blog asks for review (<c>ISiteReviewPolicy</c>); and who a post may be by (PP5.19) through
+    /// <see cref="IPostAuthorsFacade"/>, which asks Sites for the members (<c>ISiteActiveMembers</c>) and Accounts for their
+    /// names (<c>IAccountNames</c>), as every post answered with does for its author. ApiService is the first host to call
+    /// this.
     /// <para>
     /// The host also registers the Recipes module: the categories a new blog is offered are that module's own vocabulary
     /// words, asked for through its contract rather than copied (PP5.5), and a post's save asks it which of the recipes
@@ -55,6 +58,9 @@ public static class PostsServiceCollectionExtensions
         services.AddScoped<IPostTermsFacade, PostTermsFacade>();
         services.AddScoped<PostRedirectRepository>();
         services.AddScoped<PostsDataLayer>();
+        services.AddScoped<PostDetailReader>();
+        services.AddScoped<IValidator<ListPostAuthorsQuery>, ListPostAuthorsQueryValidator>();
+        services.AddScoped<IPostAuthorsFacade, PostAuthorsFacade>();
         services.AddScoped<IValidator<PostContent>, PostContentValidator>();
         services.AddScoped<IValidator<UpdatePostRequest>, UpdatePostRequestValidator>();
         services.AddScoped<IValidator<ListPostsQuery>, ListPostsQueryValidator>();

@@ -88,6 +88,10 @@ public sealed class MigrationServiceTests
                 Assert.True(await users.CheckPasswordAsync(account, DevelopmentSeedPassword));
             }
 
+            // PP5.19a: each is named when it is made, so a local byline has a name to show.
+            Assert.Equal(DevelopmentSeedData.OwnerName, (await users.FindByEmailAsync(DevelopmentSeedData.OwnerEmail))!.DisplayName);
+            Assert.Equal(DevelopmentSeedData.EditorName, (await users.FindByEmailAsync(DevelopmentSeedData.EditorEmail))!.DisplayName);
+
             var hosts = await db.Set<SiteHost>().AsNoTracking().Select(h => h.Host).ToListAsync(timeout.Token);
             foreach (var request in DevelopmentSeedData.SiteRequests)
             {

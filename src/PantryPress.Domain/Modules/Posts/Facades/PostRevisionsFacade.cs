@@ -23,6 +23,7 @@ internal sealed class PostRevisionsFacade(
     PostRevisionsDataLayer data,
     PostCaller caller,
     PostRecipeCards cards,
+    PostDetailReader details,
     IClock clock) : IPostRevisionsFacade
 {
     public async Task<Result<PostRevisionSaved>> SaveDraftRevisionAsync(
@@ -302,11 +303,7 @@ internal sealed class PostRevisionsFacade(
         var revision = done.Changed
             ? new PostRevisionSaved(done.Revision.Value, done.Number, done.At, PostRevisionSaveOutcome.Created)
             : null;
-        var detail = PostDetails.From(
-            done.Post,
-            await data.FiledUnderAsync(post, PostTermKind.Category, cancellationToken),
-            await data.FiledUnderAsync(post, PostTermKind.Tag, cancellationToken),
-            revision);
+        var detail = await details.ReadAsync(done.Post, revision, cancellationToken);
         return new PostRevisionRestored(detail, done.Changed, done.Revision.Value, done.Number, done.At, done.Kept?.Value);
     }
 

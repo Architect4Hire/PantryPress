@@ -56,7 +56,7 @@ internal sealed class PostPublisher(
         "post-schedule-not-due",
         "This post is no longer set to publish at that time.");
 
-    public async Task<Result<PostPublished>> PublishAsync(PostPublishCall call, CancellationToken cancellationToken)
+    public async Task<Result<PostPublishOutcome>> PublishAsync(PostPublishCall call, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(call);
         var post = call.Post;
@@ -127,7 +127,7 @@ internal sealed class PostPublisher(
         // again unchanged writes no revision for that retry to find, so this is how it knows the move was its own.
         var staged = false;
 
-        var outcome = await data.RunLockedAsync<Result<Published>>(
+        return await data.RunLockedAsync<Result<PostPublishOutcome>>(
             async token =>
             {
                 if (await data.FindLockedAsync(post, token) is not { } row || !call.Reaches(row.AuthorAccountId))
@@ -138,7 +138,7 @@ internal sealed class PostPublisher(
                 if (await data.FindLandedRevisionAsync(revisionId, post, token) is { } landed)
                 {
                     // Its own earlier attempt landed: the revision, the move, and the message are all already committed.
-                    return new Published(row, Changed: true, revisionId, landed.Number, landed.CreatedAt);
+                    return new PostPublishOutcome(row, Changed: true, revisionId, landed.Number, landed.CreatedAt);
                 }
 
                 if (call.Due is { } dueAt && !PostScheduling.IsSetFor(row, dueAt))
@@ -150,7 +150,7 @@ internal sealed class PostPublisher(
                         return NotDue;
                     }
 
-                    return new Published(row, Changed: true, head.Id, head.Number, head.CreatedAt);
+                    return new PostPublishOutcome(row, Changed: true, head.Id, head.Number, head.CreatedAt);
                 }
 
                 if (row.DeletedAt is not null)
@@ -167,7 +167,7 @@ internal sealed class PostPublisher(
                         return PostErrors.PostNotSubmitted;
                     }
 
-                    return new Published(row, Changed: true, head.Id, head.Number, head.CreatedAt);
+                    return new PostPublishOutcome(row, Changed: true, head.Id, head.Number, head.CreatedAt);
                 }
 
                 var words = PostSnapshot.Of(row);
@@ -194,10 +194,10 @@ internal sealed class PostPublisher(
                         PostReview.Clear(row);
                         data.StageChangedPost(row);
                         staged = true;
-                        return new Published(row, Changed: true, latest!.Id, latest.Number, latest.CreatedAt);
+                        return new PostPublishOutcome(row, Changed: true, latest!.Id, latest.Number, latest.CreatedAt);
                     }
 
-                    return new Published(row, Changed: staged, latest!.Id, latest.Number, latest.CreatedAt);
+                    return new PostPublishOutcome(row, Changed: staged, latest!.Id, latest.Number, latest.CreatedAt);
                 }
 
                 if (call.Expected is { } current && !PostRevisionRules.IsCurrent(current, row.Version))
@@ -224,11 +224,11 @@ internal sealed class PostPublisher(
 
                 // A post taken down and published again with nothing changed shows the revision it was published with: its
                 // address and its words are the ones readers were last shown, so it leaves no redirect and moves no date.
-                Published answer;
+                PostPublishOutcome answer;
                 var material = false;
                 if (repeat)
                 {
-                    answer = new Published(row, Changed: true, latest!.Id, latest.Number, latest.CreatedAt);
+                    answer = new PostPublishOutcome(row, Changed: true, latest!.Id, latest.Number, latest.CreatedAt);
                 }
                 else
                 {
@@ -240,7 +240,7 @@ internal sealed class PostPublisher(
 
                     var number = PostRevisionRules.NextNumber(await data.FindLatestRevisionNumberAsync(post, token));
                     data.StageRevision(PostRevisionRules.NewPublishedRevision(revisionId, post, number, document, now));
-                    answer = new Published(row, Changed: true, revisionId, number, now);
+                    answer = new PostPublishOutcome(row, Changed: true, revisionId, number, now);
                 }
 
                 PostPublishing.Publish(row, now, material);
@@ -250,26 +250,7 @@ internal sealed class PostPublisher(
                 return answer;
             },
             cancellationToken);
-
-        if (!outcome.IsSuccess)
-        {
-            return outcome.Error;
-        }
-
-        var done = outcome.Value;
-        return new PostPublished(await DetailAsync(done.Post, cancellationToken), done.Changed, done.Revision.Value, done.Number, done.At);
     }
-
-    /// <summary>
-    /// The post as a caller reads it, built once the save has committed, so the version is the one the database gave the
-    /// row: the version the next save or publish sends. The filing is read after the lock is gone.
-    /// </summary>
-    public async Task<PostDetail> DetailAsync(Post post, CancellationToken cancellationToken) =>
-        PostDetails.From(
-            post,
-            await data.FiledUnderAsync(post.Id, PostTermKind.Category, cancellationToken),
-            await data.FiledUnderAsync(post.Id, PostTermKind.Tag, cancellationToken),
-            revision: null);
 
     /// <summary>
     /// The whole of a published revision of <paramref name="post"/>. It is one the post's own history just named, so a
@@ -308,10 +289,14 @@ internal sealed class PostPublisher(
             data.StageRedirect(PostRedirects.NewRedirect(redirectId, left, post, now));
         }
     }
-
-    /// <summary>What a publish attempt ended with: the post, and the published revision readers will see.</summary>
-    private sealed record Published(Post Post, bool Changed, PostRevisionId Revision, int Number, DateTimeOffset At);
 }
+
+/// <summary>
+/// What a publish ended with: the post's row as it committed, and the published revision readers will see. Not yet an answer:
+/// a facade with a caller to answer reads the post as they see it (<see cref="PostDetailReader"/>), and the Worker, which has
+/// none, reads nothing more (PP5.19).
+/// </summary>
+internal sealed record PostPublishOutcome(Post Post, bool Changed, PostRevisionId Revision, int Number, DateTimeOffset At);
 
 /// <summary>Who is publishing which post, and on what terms.</summary>
 /// <param name="Post">The post, on the scope's site.</param>

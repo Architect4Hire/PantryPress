@@ -418,6 +418,85 @@ public sealed class DomainBoundaryTests
     public void The_directory_scan_catches_a_reader(string code, bool reads) =>
         Assert.Equal(reads, Regex.IsMatch(code, AccountDirectoryReference));
 
+    // PP5.19: names are handed out for whatever account ids are given, and a site's active members to whoever asks in its
+    // scope, neither with a check of its own on who asks. Posts' facades make that check, so they are the only readers; and
+    // no host but the API registers names.
+    private const string AccountNamesReference = @"\b(?:I|Add)?AccountNames\b";
+
+    private static readonly string[] AccountNamesReaders =
+    [
+        Path.Combine("PantryPress.Domain", "Modules", "Accounts"),
+
+        // The people a post may be by: the entered site's active members, or the caller alone.
+        Path.Combine("PantryPress.Domain", "Modules", "Posts", "Facades", "PostAuthorsFacade.cs"),
+
+        // A post's own author, for a post the caller already reached.
+        Path.Combine("PantryPress.Domain", "Modules", "Posts", "Facades", "PostDetailReader.cs"),
+
+        // Its own documentation of what the host registers.
+        Path.Combine("PantryPress.Domain", "Modules", "Posts", "PostsServiceCollectionExtensions.cs"),
+    ];
+
+    private const string ActiveMembersReference = @"\bI?SiteActiveMembers\b";
+
+    private static readonly string[] ActiveMembersReaders =
+    [
+        Path.Combine("PantryPress.Domain", "Modules", "Sites"),
+
+        // For an Owner or Editor alone, which the facade decides first; an Author's answer never asks.
+        Path.Combine("PantryPress.Domain", "Modules", "Posts", "Facades", "PostAuthorsFacade.cs"),
+
+        // Its own documentation of what the host registers.
+        Path.Combine("PantryPress.Domain", "Modules", "Posts", "PostsServiceCollectionExtensions.cs"),
+    ];
+
+    public static TheoryData<string, string[]> DeclaredReaders => new()
+    {
+        { AccountNamesReference, AccountNamesReaders },
+        { ActiveMembersReference, ActiveMembersReaders },
+    };
+
+    [Theory]
+    [MemberData(nameof(DeclaredReaders))]
+    public void Only_the_declared_readers_name_a_contract_that_checks_no_caller(string reference, string[] readers)
+    {
+        var source = DomainSource.Project.Parent!;
+        var allowed = readers.Select(r => Path.Combine(source.FullName, r)).ToList();
+
+        var scanned = 0;
+        foreach (var project in source.GetDirectories("PantryPress.*").Where(d => d.Name != "PantryPress.Tests"))
+        {
+            var generated = new[] { Path.Combine(project.FullName, "bin"), Path.Combine(project.FullName, "obj") };
+            foreach (var file in project.EnumerateFiles("*.cs", SearchOption.AllDirectories))
+            {
+                if (allowed.Any(a => file.FullName.Equals(a, StringComparison.OrdinalIgnoreCase))
+                    || allowed.Concat(generated).Any(a => file.FullName.StartsWith(a + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                scanned++;
+                Assert.False(
+                    Regex.IsMatch(File.ReadAllText(file.FullName), reference),
+                    $"{Path.GetRelativePath(source.FullName, file.FullName)} matches {reference}; only a declared reader may.");
+            }
+        }
+
+        Assert.True(scanned > 100, "The scan found too few source files to be looking in the right place.");
+        Assert.All(allowed, a => Assert.True(File.Exists(a) || Directory.Exists(a), $"{a} is listed as a reader but is not there."));
+    }
+
+    [Theory]
+    [InlineData(AccountNamesReference, "IAccountNames names", true)]
+    [InlineData(AccountNamesReference, "services.TryAddScoped<IAccountNames, AccountNames>()", true)]
+    [InlineData(AccountNamesReference, "builder.Services.AddAccountNames();", true)]
+    [InlineData(AccountNamesReference, "IAccountDirectory directory", false)]
+    [InlineData(ActiveMembersReference, "ISiteActiveMembers members", true)]
+    [InlineData(ActiveMembersReference, "services.AddScoped<ISiteActiveMembers, SiteActiveMembers>()", true)]
+    [InlineData(ActiveMembersReference, "ISiteMembersFacade members", false)]
+    public void The_reader_scan_catches_a_reader(string reference, string code, bool reads) =>
+        Assert.Equal(reads, Regex.IsMatch(code, reference));
+
     [Fact]
     public void Only_the_resolvers_set_the_site_context()
     {

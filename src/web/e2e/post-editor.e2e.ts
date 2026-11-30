@@ -64,6 +64,7 @@ async function standIn(page: Page) {
       excerpt: content['excerpt'] ?? null,
       body: content['body'],
       authorId: VIEW.accountId,
+      authorName: 'Robin Baker',
       seoTitle: content['seoTitle'] ?? null,
       metaDescription: content['metaDescription'] ?? null,
       canonicalUrl: content['canonicalUrl'] ?? null,

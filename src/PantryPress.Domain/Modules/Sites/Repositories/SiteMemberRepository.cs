@@ -8,8 +8,8 @@ using PantryPress.Domain.Modules.Sites.Contracts;
 namespace PantryPress.Domain.Modules.Sites.Repositories;
 
 /// <summary>
-/// Site memberships (PP2.3). Nothing filters this table, so every read is keyed by the site and the account together
-/// (tenancy.md, "Tenant root").
+/// Site memberships (PP2.3). Nothing filters this table, so every read is keyed by a site already resolved, by the caller's
+/// account, or by both (tenancy.md, "Tenant root").
 /// </summary>
 internal sealed class SiteMemberRepository(PantryPressDbContext db)
 {
@@ -63,6 +63,29 @@ internal sealed class SiteMemberRepository(PantryPressDbContext db)
             .AsNoTracking()
             .OrderBy(m => m.CreatedAt)
             .ThenBy(m => m.AccountId)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The ids of up to <paramref name="take"/> of the site's active members after <paramref name="after"/>, in SQL Server's
+    /// own uniqueidentifier order, the order of the table's key (PP5.19). Two columns decide it and one is read: no role, no
+    /// date.
+    /// </summary>
+    public Task<List<AccountId>> ListActiveIdsAsync(
+        SiteId site,
+        AccountId? after,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        var members = after is { } account
+            ? db.Set<SiteMember>().FromSql($"SELECT * FROM [SiteMembers] WHERE [SiteId] = {site.Value} AND [AccountId] > {account.Value}")
+            : db.Set<SiteMember>().Where(m => m.SiteId == site);
+        return members
+            .AsNoTracking()
+            .Where(m => m.Status == SiteMemberStatus.Active)
+            .OrderBy(m => m.AccountId)
+            .Select(m => m.AccountId)
             .Take(take)
             .ToListAsync(cancellationToken);
     }

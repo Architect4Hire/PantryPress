@@ -367,6 +367,10 @@ namespace PantryPress.MigrationService.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Email")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
@@ -420,7 +424,10 @@ namespace PantryPress.MigrationService.Migrations
                         .HasDatabaseName("UserNameIndex")
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
-                    b.ToTable("AspNetUsers", (string)null);
+                    b.ToTable("AspNetUsers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AspNetUsers_DisplayName", "[DisplayName] IS NULL OR LEN([DisplayName]) > 0");
+                        });
                 });
 
             modelBuilder.Entity("PantryPress.Domain.Modules.Accounts.RevokedSession", b =>

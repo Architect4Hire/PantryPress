@@ -25,6 +25,7 @@ const DETAIL = {
   excerpt: 'A pie.',
   body: { version: 1, doc: { type: 'doc', content: [{ type: 'paragraph' }] } },
   authorId: '7f1f5c9a-1d2b-4c3d-9e4f-5a6b7c8d9e0f',
+  authorName: 'Robin Baker',
   seoTitle: null,
   metaDescription: 'Pie, explained.',
   canonicalUrl: null,
@@ -202,6 +203,19 @@ describe('reading posts', () => {
     expect(readPostDetail(without)?.updatedOn).toBeNull();
   });
 
+  // PP5.19: whose post it is, by name when they have set one, and as none when they have not.
+  it('reads an author with a name, with none, and no author at all', () => {
+    expect(readPostDetail(DETAIL)?.authorName).toBe('Robin Baker');
+    expect(readPostDetail({ ...DETAIL, authorName: null })).toMatchObject({
+      authorId: DETAIL.authorId,
+      authorName: null,
+    });
+    expect(readPostDetail({ ...DETAIL, authorId: null, authorName: null })).toMatchObject({
+      authorId: null,
+      authorName: null,
+    });
+  });
+
   it.each([
     ['a status there is none of', { status: 'live' }],
     ['a body that is not a document', { body: { version: 2, doc: { type: 'doc' } } }],
@@ -218,6 +232,7 @@ describe('reading posts', () => {
     ],
     ['an excerpt that is not words', { excerpt: 7 }],
     ['an updated-on date that is not one', { updatedOn: 'last week' }],
+    ['an author name that is not words', { authorName: { first: 'Robin' } }],
   ])('refuses %s', (_, change) => {
     expect(readPostDetail({ ...DETAIL, ...change })).toBeNull();
   });
@@ -240,6 +255,13 @@ describe('reading posts', () => {
       'Apple pie',
     );
     expect(readPostSummaryPage({ items: [{ ...summary, id: 3 }], nextCursor: null })).toBeNull();
+    // PP5.19: a summary names its author as a detail does.
+    expect(readPostSummaryPage({ items: [summary], nextCursor: null })?.items[0].authorName).toBe(
+      'Robin Baker',
+    );
+    expect(
+      readPostSummaryPage({ items: [{ ...summary, authorName: 4 }], nextCursor: null }),
+    ).toBeNull();
     // PP5.15: a summary reads its "Updated on" date as a detail does, and refuses one that is not a date.
     expect(
       readPostSummaryPage({

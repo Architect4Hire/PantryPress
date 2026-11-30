@@ -56,6 +56,11 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
   a post they are the author of - and for them anyone else's is `post-not-found`, the same answer an id that never existed
   gets, because an Author sees only their own. (Recipes answers a 403 `recipe-not-yours` instead, because every member sees
   every recipe; one rule for both would be a decision of its own.)
+- Who a post may be by (PP5.19): `GET …/post-authors` gives an Owner or Editor the site's active members, and an Author
+  themself alone, each as an id and a name; the members list stays the Owner's. A post answers `authorName`, its author's
+  name **now**, by its own `authorId` - someone suspended or gone included - built in `PostDetailReader` alone, after reach
+  is decided. A byline only ever moves to an active member, which is what keeps a save from naming a stranger. No name is
+  in a revision, and the Worker reads none.
 - A reference a body holds is checked where the save is made: a recipe card names one of the site's own recipes, asked of
   Recipes through its contract, and a save that names anything else is refused at that card's own JSON path. A photo's id
   waits for the media library (PP6.1), which is the first prompt with a row to check it against.

@@ -116,11 +116,12 @@ public interface IPostsFacade
 /// the block schema, and stored in its one canonical form, so what comes back is not always byte for byte what was sent.
 /// </param>
 /// <param name="AuthorId">
-/// Who the post is by, and whose post it is (SITE-010): the id of an active member of this blog, as the members list gives
-/// it. On a <b>new</b> post, none means the caller, because a post somebody writes is theirs; on a <b>save</b>, none means
-/// the post carries no byline, so send back what the post was read with unless the byline is being changed on purpose. An
-/// Owner or Editor may name any member; an Author may only leave it as it stands, so a save of theirs that would move it
-/// is refused at this field.
+/// Who the post is by, and whose post it is (SITE-010): the id of an active member of this blog, as <c>post-authors</c>
+/// gives it (PP5.19), or whoever the post is already by, member or not. On a <b>new</b> post, none means the caller, because
+/// a post somebody writes is theirs; on a <b>save</b>, none means the post carries no byline, so send back what the post was
+/// read with unless the byline is being changed on purpose. An Owner or Editor may name any active member; an Author sends
+/// none on a new post and may only leave it as it stands after, so a save of theirs that would move it is refused at this
+/// field.
 /// </param>
 /// <param name="SeoTitle">The title for search results and shares when it differs from the post's, up to 100 characters.</param>
 /// <param name="MetaDescription">The description search results show, up to 320 characters.</param>
@@ -177,6 +178,10 @@ public sealed record ListPostsQuery(
 /// (POST-001), which is what the editor loads and what every revision's hash is taken of.
 /// </param>
 /// <param name="AuthorId">Who it is by; none for a post with no byline.</param>
+/// <param name="AuthorName">
+/// What that person is called now (PP5.19), whether or not they still write for this blog; null for a post with no byline,
+/// and for someone who has set no name or whose account is closed.
+/// </param>
 /// <param name="SeoTitle">Its search-result title; none when there is none.</param>
 /// <param name="MetaDescription">Its search-result description; none when there is none.</param>
 /// <param name="CanonicalUrl">The canonical address named instead of its own; none for its own.</param>
@@ -211,6 +216,7 @@ public sealed record PostDetail(
     string? Excerpt,
     JsonElement Body,
     Guid? AuthorId,
+    string? AuthorName,
     string? SeoTitle,
     string? MetaDescription,
     string? CanonicalUrl,
@@ -244,6 +250,7 @@ public sealed record PostTermRef(Guid Id, string Name, string Slug);
 /// <param name="Slug">Its web address on the blog.</param>
 /// <param name="Excerpt">Its summary; none when there is none.</param>
 /// <param name="AuthorId">Who it is by; none for a post with no byline.</param>
+/// <param name="AuthorName">What that person is called now, as <see cref="PostDetail.AuthorName"/>.</param>
 /// <param name="Status">Where it stands with its readers.</param>
 /// <param name="ScheduledAt">When it is set to publish (UTC); none unless it is scheduled.</param>
 /// <param name="FirstPublishedAt">When it first went live (UTC); none for a post that never has.</param>
@@ -260,6 +267,7 @@ public sealed record PostSummary(
     string Slug,
     string? Excerpt,
     Guid? AuthorId,
+    string? AuthorName,
     PostStatus Status,
     DateTimeOffset? ScheduledAt,
     DateTimeOffset? FirstPublishedAt,

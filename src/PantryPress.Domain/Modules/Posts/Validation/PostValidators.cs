@@ -75,6 +75,22 @@ internal sealed class ListPostsQueryValidator : AbstractValidator<ListPostsQuery
         && (query.Review is null || Enum.IsDefined(query.Review.Value));
 }
 
+/// <summary>A page of the people a post may be by: a size inside the contract's ceiling, and a cursor this server made.</summary>
+internal sealed class ListPostAuthorsQueryValidator : AbstractValidator<ListPostAuthorsQuery>
+{
+    public ListPostAuthorsQueryValidator()
+    {
+        RuleFor(q => q.Limit)
+            .InclusiveBetween(1, PostLimits.MaxAuthorPageSize)
+            .When(q => q.Limit is not null)
+            .WithMessage(PostMessages.AuthorPageSize);
+        RuleFor(q => q.Cursor)
+            .Must(cursor => PostAuthorCursor.TryRead(cursor, out _))
+            .When(q => q.Cursor is not null)
+            .WithMessage(PostMessages.StartAgain);
+    }
+}
+
 /// <summary>
 /// Every rule a post's fields are held to, at a JSON path under <paramref name="prefix"/> (PP5.6). One place, so a create
 /// and a save refuse the same things with the same sentences, and the OpenAPI document has one list to describe.

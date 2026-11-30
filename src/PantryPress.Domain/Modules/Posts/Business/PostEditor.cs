@@ -27,7 +27,7 @@ internal static class PostEditor
 
     /// <summary>
     /// Whether <paramref name="role"/> lets a save say who a post is by (POST-004): an Owner or Editor may give a post to
-    /// any member of the blog, an Author may not, because the byline is also who the post belongs to and an Author would
+    /// any active member of the blog, an Author may not, because the byline is also who the post belongs to and an Author would
     /// otherwise hand their own post away or take someone else's.
     /// </summary>
     public static bool MayNameAuthor(SiteRole role) => role is SiteRole.Owner or SiteRole.Editor;

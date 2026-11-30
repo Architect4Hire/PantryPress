@@ -32,7 +32,7 @@ internal sealed class PostScheduleFacade(
     PostsDataLayer data,
     PostCaller caller,
     PostChecklist checklist,
-    PostPublisher publisher,
+    PostDetailReader details,
     ISiteTimeZone siteZone,
     ISiteReviewPolicy reviewPolicy,
     ITimeZoneService zones,
@@ -156,7 +156,7 @@ internal sealed class PostScheduleFacade(
 
         var local = zones.ToLocal(at, zone);
         return new PostScheduled(
-            await publisher.DetailAsync(outcome.Value.Post, cancellationToken),
+            await details.ReadAsync(outcome.Value.Post, revision: null, cancellationToken),
             outcome.Value.Changed,
             at,
             zone,
@@ -223,6 +223,8 @@ internal sealed class PostScheduleFacade(
             return outcome.Error;
         }
 
-        return new PostUnscheduled(await publisher.DetailAsync(outcome.Value.Post, cancellationToken), outcome.Value.Changed);
+        return new PostUnscheduled(
+            await details.ReadAsync(outcome.Value.Post, revision: null, cancellationToken),
+            outcome.Value.Changed);
     }
 }

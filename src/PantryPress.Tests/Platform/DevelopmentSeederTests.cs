@@ -106,7 +106,7 @@ public sealed class DevelopmentSeederTests
 
     private sealed class FakeDevelopmentAccounts(DevelopmentAccountOutcome outcome) : IDevelopmentAccounts
     {
-        public Task<DevelopmentAccount> EnsureAsync(string email, string password, CancellationToken cancellationToken) =>
+        public Task<DevelopmentAccount> EnsureAsync(string email, string displayName, string password, CancellationToken cancellationToken) =>
             Task.FromResult(outcome == DevelopmentAccountOutcome.PasswordRefused
                 ? new DevelopmentAccount(null, outcome)
                 : new DevelopmentAccount(new AccountId(Guid.NewGuid()), outcome));

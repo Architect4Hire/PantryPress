@@ -8,6 +8,8 @@ Read it before changing sign-in, sessions, roles, or keys.
 - ASP.NET Core Identity in `Modules/Accounts`. Email verification before publishing (ACCT-001) and before owning more
   than one site. Optional TOTP, required for `PlatformAdmin`; a code works once. Lockout after 5 wrong attempts for
   15 minutes (429 with `Retry-After`). Disposable-email blocking at signup.
+- `DisplayName` (PP5.19a) is the account's own, one for every blog, set at `/api/v1/account/profile`; never taken from an
+  address, logged, or audited, and it ends no session. Other modules read it by id through `IAccountNames` (Posts alone).
 
 ## Browser boundary (BFF)
 

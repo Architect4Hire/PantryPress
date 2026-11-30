@@ -276,6 +276,7 @@ public sealed class PostContractTests
             "Sharp and silky.",
             PostDetails.Body("""{"version":1,"doc":{"type":"doc","content":[]}}"""),
             Word,
+            "Robin Baker",
             "Lemon tart",
             "How to make one.",
             "https://example.com/lemon-tart/",
@@ -297,7 +298,7 @@ public sealed class PostContractTests
 
         Assert.Equal(
             [
-                "authorId", "body", "canonicalUrl", "categories", "createdAt", "deletedAt", "excerpt", "firstPublishedAt",
+                "authorId", "authorName", "body", "canonicalUrl", "categories", "createdAt", "deletedAt", "excerpt", "firstPublishedAt",
                 "id", "metaDescription", "review", "reviewChangedAt", "reviewNote", "revision", "scheduledAt", "seoTitle",
                 "slug", "status", "tags", "title", "updatedAt", "updatedOn", "version",
             ],
@@ -322,6 +323,7 @@ public sealed class PostContractTests
             "lemon-tart",
             null,
             null,
+            null,
             PostStatus.Published,
             null,
             DateTimeOffset.UnixEpoch,
@@ -336,8 +338,8 @@ public sealed class PostContractTests
 
         Assert.Equal(
             [
-                "authorId", "createdAt", "deletedAt", "excerpt", "firstPublishedAt", "id", "review", "reviewChangedAt",
-                "scheduledAt", "slug", "status", "title", "updatedAt", "updatedOn", "version",
+                "authorId", "authorName", "createdAt", "deletedAt", "excerpt", "firstPublishedAt", "id", "review",
+                "reviewChangedAt", "scheduledAt", "slug", "status", "title", "updatedAt", "updatedOn", "version",
             ],
             written.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }

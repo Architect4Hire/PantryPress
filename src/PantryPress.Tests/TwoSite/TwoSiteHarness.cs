@@ -169,6 +169,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
         });
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(cacheConnection));
         services.AddSites();
+        services.AddAccountNames();
         services.AddRecipes();
         services.AddPosts();
         services.AddOutbox();

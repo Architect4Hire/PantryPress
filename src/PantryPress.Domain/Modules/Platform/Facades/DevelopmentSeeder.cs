@@ -45,8 +45,8 @@ internal sealed partial class DevelopmentSeeder(
 
         // The owner of the seeded sites, and a second account that joins none of them: an invitation needs someone to
         // send it to who is not a member yet.
-        if (await EnsureAsync(DevelopmentSeedData.OwnerEmail, cancellationToken) is not { } owner
-            || await EnsureAsync(DevelopmentSeedData.EditorEmail, cancellationToken) is not { } editor)
+        if (await EnsureAsync(DevelopmentSeedData.OwnerEmail, DevelopmentSeedData.OwnerName, cancellationToken) is not { } owner
+            || await EnsureAsync(DevelopmentSeedData.EditorEmail, DevelopmentSeedData.EditorName, cancellationToken) is not { } editor)
         {
             // The Accounts module has already said what to change about the password; nothing was written.
             return DevelopmentSeedReport.NotConfigured;
@@ -67,9 +67,9 @@ internal sealed partial class DevelopmentSeeder(
     }
 
     // One account, or null when the configured password is not one the platform allows.
-    private async Task<DevelopmentAccount?> EnsureAsync(string email, CancellationToken cancellationToken)
+    private async Task<DevelopmentAccount?> EnsureAsync(string email, string displayName, CancellationToken cancellationToken)
     {
-        var account = await accounts.EnsureAsync(email, options.Value.Password, cancellationToken);
+        var account = await accounts.EnsureAsync(email, displayName, options.Value.Password, cancellationToken);
         return account.Outcome == DevelopmentAccountOutcome.PasswordRefused ? null : account;
     }
 

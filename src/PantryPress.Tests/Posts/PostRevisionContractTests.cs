@@ -162,7 +162,7 @@ public sealed class PostRevisionContractTests
         Assert.Equal($"\"{id:D}\"", side.GetProperty("revision").GetRawText());
         Assert.Equal("null", Written(new PostRevisionSide(null, null, DateTimeOffset.UnixEpoch)).GetProperty("revision").GetRawText());
 
-        var restored = Written(new PostRevisionRestored(PostDetails.From(PostRows.NewPost(), [], [], null), true, id, 4, DateTimeOffset.UnixEpoch, id));
+        var restored = Written(new PostRevisionRestored(PostDetails.From(PostRows.NewPost(), null, [], [], null), true, id, 4, DateTimeOffset.UnixEpoch, id));
         Assert.Equal(["at", "changed", "current", "kept", "number", "revision"], Names(restored));
         Assert.Equal($"\"{id:D}\"", restored.GetProperty("revision").GetRawText());
         Assert.Equal($"\"{id:D}\"", restored.GetProperty("kept").GetRawText());

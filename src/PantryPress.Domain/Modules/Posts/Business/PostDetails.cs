@@ -10,10 +10,12 @@ namespace PantryPress.Domain.Modules.Posts.Business;
 internal static class PostDetails
 {
     /// <summary>
-    /// The whole post, with the words it is filed under and what the save that answered with it did to its history.
+    /// The whole post, with what its author is called, the words it is filed under, and what the save that answered with
+    /// it did to its history.
     /// </summary>
     public static PostDetail From(
         Post post,
+        string? authorName,
         IReadOnlyList<PostTermRef> categories,
         IReadOnlyList<PostTermRef> tags,
         PostRevisionSaved? revision)
@@ -27,6 +29,7 @@ internal static class PostDetails
             post.Excerpt,
             Body(post.Body),
             post.AuthorAccountId?.Value,
+            authorName,
             post.SeoTitle,
             post.MetaDescription,
             post.CanonicalUrl,
@@ -46,7 +49,7 @@ internal static class PostDetails
     }
 
     /// <summary>One post as the editor's list shows it: no body, and none of the words it is filed under.</summary>
-    public static PostSummary Summary(PostListed post)
+    public static PostSummary Summary(PostListed post, string? authorName)
     {
         ArgumentNullException.ThrowIfNull(post);
         return new PostSummary(
@@ -56,6 +59,7 @@ internal static class PostDetails
             post.Slug,
             post.Excerpt,
             post.AuthorAccountId?.Value,
+            authorName,
             post.Status,
             post.ScheduledAt,
             post.FirstPublishedAt,

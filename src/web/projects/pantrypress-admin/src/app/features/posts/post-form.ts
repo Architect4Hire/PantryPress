@@ -5,7 +5,7 @@ import { sameJson } from './editor/same-json';
 /**
  * A post's form as typed (POST-004): every field the editor screen shows. Text is kept as typed - a box left blank is
  * none - and the body is the editor's document. The byline is not a field here: a save sends back the one the post has
- * (PP5.6), and choosing another needs the members list only an Owner may read, which no screen offers yet.
+ * (PP5.6), and no screen offers another yet (PP5.20).
  */
 export interface PostFields {
   readonly title: string;

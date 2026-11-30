@@ -19,9 +19,14 @@ internal sealed partial class DevelopmentAccountsFacade(
     IAuditLog audit,
     ILogger<DevelopmentAccountsFacade> logger) : IDevelopmentAccounts
 {
-    public async Task<DevelopmentAccount> EnsureAsync(string email, string password, CancellationToken cancellationToken)
+    public async Task<DevelopmentAccount> EnsureAsync(
+        string email,
+        string displayName,
+        string password,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
 
         if (await data.FindByEmailAsync(email) is { } existing)
@@ -31,7 +36,7 @@ internal sealed partial class DevelopmentAccountsFacade(
         }
 
         // The email doubles as the Identity user name, as at sign-up.
-        var user = new ApplicationUser { UserName = email, Email = email };
+        var user = new ApplicationUser { UserName = email, Email = email, DisplayName = displayName };
         var created = await data.CreateAsync(user, password);
         if (!created.Succeeded)
         {

@@ -21,6 +21,7 @@ export function postDetail(changes: Partial<PostDetail> = {}): PostDetail {
     excerpt: null,
     body: body('A deep-dish pie.'),
     authorId: ACCOUNT,
+    authorName: 'Robin Baker',
     seoTitle: null,
     metaDescription: null,
     canonicalUrl: null,

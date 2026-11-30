@@ -13,8 +13,7 @@ using PantryPress.Domain.Managers.Results;
 
 namespace PantryPress.Tests.Api;
 
-// PP1.9: no route in ApiService opts into Idempotency-Key yet (the account routes either have no caller or answer with
-// secrets), so these stand-in controllers do, and are added only to the hosts that ask for them. Every action counts
+// PP1.9: stand-in controllers that opt into Idempotency-Key, added only to the hosts that ask for them. Every action counts
 // its runs in the ledger by the name in its body, so tests sharing one database never see each other's runs.
 
 public sealed record ProbeItem(string Name);

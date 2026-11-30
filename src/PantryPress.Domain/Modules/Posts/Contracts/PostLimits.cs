@@ -46,6 +46,12 @@ public static class PostLimits
     /// </summary>
     public const int MaxReviewNoteLength = 1_000;
 
+    /// <summary>How many of the people a post may be by one page names (PP5.19).</summary>
+    public const int DefaultAuthorPageSize = 50;
+
+    /// <summary>The most people one page names (api-contract.md: a page is at most a hundred).</summary>
+    public const int MaxAuthorPageSize = 100;
+
     /// <summary>A screen's worth of a post's history, with room to scroll (POST-003; PP5.4, PP5.12).</summary>
     public const int DefaultRevisionPageSize = 20;
 

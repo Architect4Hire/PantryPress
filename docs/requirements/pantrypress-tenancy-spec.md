@@ -138,6 +138,10 @@ only ever marked deleted, so its `SiteId` is kept true by the resolver-entered s
 - Every membership query is keyed by the caller's account, by a site already resolved, or by both; `SiteMembers` has an
   account-leading index for that, the written exception to `SiteId`-leading indexes. Every host query is keyed by a
   normalized host or by a site already resolved; `SiteHosts`' unique host index is the second written exception.
+- A site's active members are listed for Posts by id alone (`ISiteActiveMembers`, PP5.19), keyed by the site the scope
+  entered in both of its statements, the one after a cursor being raw SQL; a deleted site has none. Two answers are
+  deliberate, and not leaks: a post's author is named on its own site after they have left it, and one account's one name
+  shows on every site it writes for (owner-approved).
 - A site row is returned only for the slug or host resolution has authorized, or listed through the caller's own
   memberships. An operator-wide listing is a Sites contract that only `Modules/Platform/` may call, declared when it is
   added.

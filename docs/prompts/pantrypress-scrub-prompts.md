@@ -7475,7 +7475,22 @@ PP4.16's did, until the audit's blocker was fixed and its "previews" had an owne
 - **Not verified:** the walk-through under `aspire run`; OpenAPI diffed against the client; migrations read in full; the
   audit reviewers read code and ran nothing (the runs above are this prompt's).
 
-### PP5.19 Names of a blog's writers for bylines
+### PP5.19a An account's display name - done
+
+```text
+SCOPE: Give an account an optional display name - what the person is called on what they write - with account routes to read
+and replace it.
+CONSTRAINT: POST-004, ACCT-001; Template B; add-endpoint.
+RESTRICTION: The caller's own account only. Kept as typed; never taken from an address, logged, or audited. Ends no session.
+No screen here (PP5.19b).
+UTILIZATION: api-contract-checker.
+BEHAVIOR: Plan, wait for approval, implement with schema and route tests.
+```
+
+*Added at PP5.19 (owner-approved, 2026-11-30):* PP5.19 named people by a display name no account had. Its delivery note
+covers both.
+
+### PP5.19 Names of a blog's writers for bylines - done
 
 ```text
 SCOPE: Add a read that names the members of a site a post may be by - account id and display name, nothing else - for every
@@ -7486,6 +7501,70 @@ by an account no longer a member still names its author. The members list stays 
 UTILIZATION: site-isolation-auditor, api-contract-checker.
 BEHAVIOR: Plan, wait for approval, implement with role and two-site tests.
 ```
+
+*PP5.19a and PP5.19 delivery note (2026-11-30):* the plan found that no account had a display name and proposed a split; the
+owner approved it with both recommendations (a name per account; PP5.19a and PP5.19 built, PP5.19b written). Delivered as
+planned, plus the review fixes below. No screen changed.
+
+- **PP5.19a.**
+  - `ApplicationUser.DisplayName` (nullable, `nvarchar(100)`), `CK_AspNetUsers_DisplayName`, and the migration
+    `AccountDisplayName` (the twenty-third), whose rollback refuses while anyone has a name (`THROW 51028`).
+  - `GET`/`PUT /api/v1/account/profile` (`ProfileController`, `IAccountProfileFacade`, `DisplayNameRules`), on the
+    signed-in account allowance. No `Idempotency-Key`: a repeat saves nothing, and the name stays out of the store.
+  - The development seed names the two accounts it makes ("Robin Baker", "Sam Crumb"); one already there is left alone.
+- **PP5.19.**
+  - `GET /api/v1/sites/{siteSlug}/post-authors` (`PostAuthorsController`, `IPostAuthorsFacade`): an Owner or Editor the
+    active members, an Author themself. `{ id, name }`, paged by id (`PostAuthorCursor`).
+  - `authorName` on `PostDetail` and `PostSummary`, so on every answer that carries a post; the admin client reads it.
+  - `IAccountNames` (Accounts) and `ISiteActiveMembers` (Sites), each with declared readers in `DomainBoundaryTests`.
+  - `PostDetailReader` builds every `PostDetail`. `PostPublisher` answers with the committed row (`PostPublishOutcome`), so
+    the Worker's publish reads neither filing nor name after it commits.
+- **Reviewers.**
+  - `site-isolation-auditor`: no hole. Three minors and five test gaps, all taken: a byline moved by a save to anyone who does
+    not write here is refused alike and names nobody; foreign cursors checked against the exact order; a deleted site, the
+    crossing account, and a removed member over the route; `ISiteActiveMembers`' readers declared.
+  - `api-contract-checker`: the pinned route list lacked `post-authors` (fixed); stale OpenAPI and client text (fixed); the
+    400, the 409, and the default page tested. **Recorded, not changed:** an Author's *new* post is refused if it sends their
+    own `authorId` (PP5.6's rule); the route's text and PP5.20's hand-off say so.
+  - `architecture-reviewer`: no blockers or majors. Taken: the unreadable cursor throws, `AddAccountNames` is internal, the
+    boundary scan covers it, and the name rules also refuse reordering marks and names drawn as nothing.
+  - All three: a post write's stored idempotent answer holds `authorName` for up to 24 hours. Accepted in the plan; the
+    comments that said otherwise were corrected, and PP19.11a has the hand-off.
+- **Tests.** `Accounts/DisplayNameRulesTests`, `Api/ProfileApiTests`, `Api/PostAuthorsApiContractTests`,
+  `Persistence/AccountDisplayNameSchemaTests`, `Posts/PostAuthorCursorTests`, `TwoSite/PostAuthorsTwoSiteTests`,
+  `DomainBoundaryTests`, and the pinned inventories and contracts; in the admin app, `posts-client.spec.ts` and
+  `post-form.spec.ts`.
+- **Verification.**
+  - `dotnet build` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors. `dotnet format
+    --verify-no-changes`: clean.
+  - The whole C# test project: 5,829 of 5,829.
+  - Ten mutations, each caught (the raw statement's site condition, the active filter, the Author's answer, the page's extra row, an
+    address for a name, a deleted site, a byline moved to anyone, the list's names, the repeat, the reordering marks).
+  - `npm run lint` clean; `npm test`: ui 193, admin 865, site 1. Playwright `post-editor`, `post-history`, `post-publish`: 73
+    passed, 8 skipped (the phone tests outside Chromium).
+- **Not verified or left.**
+  - A walk-through under `aspire run` (the owner's run was not restarted; its migration job may apply `AccountDisplayName` to
+    the local database when it next starts).
+  - Until PP5.19b, a name can only be set through the API, and local accounts seeded earlier have none.
+  - Nothing stops a name posing as someone else's or as PantryPress; the operator's console (PP19) is where that is acted on.
+- **Hand-offs** (each written into its prompt): PP5.19b, PP5.20, PP7.11, PP10.3, PP19.11a.
+
+### PP5.19b Your name, in the admin app
+
+```text
+SCOPE: Add "Your name" to the account menu: a small screen where the signed-in person reads and changes the name on what
+they write.
+CONSTRAINT: POST-004, PNFR-007; Template H; add-admin-component.
+RESTRICTION: Says where the name shows - on every post they wrote, on every blog - before it is saved. Never suggests an
+address as a name. Account work, under /dashboard/account, never beside a site.
+UTILIZATION: design-review, api-contract-checker.
+BEHAVIOR: Plan, wait for approval, implement with component tests, a Playwright flow, and axe in both themes.
+```
+
+*Hand-off from PP5.19a:* `GET`/`PUT /api/v1/account/profile` with `{ displayName }`; null clears it; a 400 names
+`displayName`, and 409 `changed-elsewhere` is sent again. No `Idempotency-Key`, so it is an explicit save rather than an
+autosave, which would also rename the person mid-word everywhere. The allowance is the signed-in account's 30 a minute, shared
+with password and two-step changes. Build it before PP5.20, whose picker is nameless until people have names.
 
 ### PP5.20 Choosing a post's author
 
@@ -7501,6 +7580,13 @@ BEHAVIOR: Plan, wait for approval, implement with component tests and a Playwrig
 *Hand-off from PP5.18:* the panel's `targetOf` gives `authorId` no place today. The Worker's missed outcome is not on the post,
 so a missed schedule's reason is worded as likely; putting it there is a schema change that needs a prompt of its own if
 wanted.
+
+*Hand-off from PP5.19:* `GET …/post-authors` (`posts-read`, a page of up to 100 by `nextCursor`; read every page) gives
+`{ id, name }`, unsorted, and `name` is null until PP5.19b's box is used, so the picker words a nameless person without an
+address ("Someone with no name yet") and offers "Your name" to the caller. A post already by someone who left is not in the
+list: keep it selected, shown by `authorName`. An Author is offered themself, but a **new** post of theirs is refused if it
+sends any `authorId`, their own included (`PostEditor.TrySettleAuthor`, SITE-010's rule, left as it stands); an Author's
+editor sends none, or what it read. A save answers with the new `authorName`.
 
 ### PP5.21 Put back with a new address
 
@@ -7787,6 +7873,8 @@ BEHAVIOR: Show the state machine, wait for approval, implement with replay, rest
 ```
 
 *Hand-off from PP5.14:* handle `posts.published { postId, revisionId }` and `posts.unpublished { postId }` (Posts' `Contracts/`). Delivery is unordered: decide from the post as it stands - build its latest published revision only while it is `Publishing` or `Published`, remove its page only while it is `Unpublished` - and treat `revisionId` as a hint. Build only from the published revision (format 2: words, filing, pinned recipe revisions, photos), resolving each pinned id through the site filter and treating a miss as missing, never by id alone.
+
+*Hand-off from PP5.19:* resolve the byline when page data is built, from the post's `AuthorAccountId` through `IAccountNames` (add the build to its declared readers in `DomainBoundaryTests`, and make `AddAccountNames` public for the Worker); no revision holds a name or an author. A rename (`PUT /api/v1/account/profile`) stages no message today: decide whether it rebuilds the author's pages, and what a post whose author has no name shows.
 
 *Hand-off from PP5.15:* a publish that moves a post writes a PostRedirect (table Redirects, Posts) in the same commit as its revision, and posts.published says nothing of it, so the build decides from what stands: the post's page now lives at its latest published revision's slug, and the page data and cached copy at every address its Redirects rows lead from (the previous published revision's slug among them) owe removal and a purge, unless another post is live there. The build may read Redirects and Posts.UpdatedOn (the dateModified, and "Updated on" when set; datePublished is FirstPublishedAt): only a publish writes them, unlike the working copy. Serving the 301s is PP8.9's.
 
@@ -8278,6 +8366,8 @@ CONSTRAINT: SITE-006, PNFR-007; Template H.
 RESTRICTION: Saving rebuilds affected page data and purges the edge; the screen shows "updating your blog" progress.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*Hand-off from PP5.19a:* a person's name is their account's, one for every blog. If an author profile gives a blog a name of its own, decide here whether it wins over the account's on that blog, and keep it past the membership (a removed member's posts still name them).
 
 ### PP10.4 Settings update endpoint and refresh trigger
 
@@ -9388,6 +9478,8 @@ first). A cleared post is a post with no author, like one from the publishing AP
 freezes the author into an append-only revision, this paragraph must say how erasure reaches it; PP5.3 asks them not to.
 
 *Hand-off from PP5.15:* site erasure lists `Redirects` itself (no foreign key to `Sites`) and removes its rows before `Posts`, whose key it references with `Restrict`. It holds no account data.
+
+*Hand-off from PP5.19a:* erasing an account removes its `DisplayName` with its row, and `authorName` is then null wherever a post still holds its id; other callers' stored answers (`IdempotencyRecords.ResponseBody`) may hold the name until they expire, 24 hours at most. The export includes the name.
 
 *Hand-off from PP5.16:* a pending `posts.schedule-due` message carries the scheduler's account id in its payload until it is delivered (then the payload is cleared). Erasing an account owes those pending payloads too - or a decision that an id with no account behind it is harmless there, since the handler then answers the schedule as missed (`AccountNotFound` reads as unconfirmed).
 

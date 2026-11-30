@@ -87,6 +87,13 @@ internal sealed class AccountsDataLayer(
         }
     }
 
+    /// <summary>Stages the account's display name, or none (PP5.19a). The security stamp stays, so no session ends.</summary>
+    public async Task SetDisplayNameAsync(ApplicationUser user, string? displayName)
+    {
+        user.DisplayName = displayName;
+        Ensure(await users.UpdateAsync(user));
+    }
+
     /// <summary>Stages a new security stamp, which ends the account's existing sessions once PP1.6 validates it.</summary>
     public async Task RotateSecurityStampAsync(ApplicationUser user) => Ensure(await users.UpdateSecurityStampAsync(user));
 

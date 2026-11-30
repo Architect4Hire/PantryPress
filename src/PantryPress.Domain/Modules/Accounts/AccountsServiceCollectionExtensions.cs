@@ -156,6 +156,19 @@ public static class AccountsServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Accounts' display names by id (<see cref="IAccountNames"/>; PP5.19), and nothing else of the module: for a host that
+    /// names whose writing something is. Part of <see cref="AddAccounts"/>; on its own only for a test host, and then it needs
+    /// only <c>PantryPressDbContext</c>, and none of Identity.
+    /// </summary>
+    internal static IServiceCollection AddAccountNames(this IServiceCollection services)
+    {
+        services.TryAddScoped<AccountNameRepository>();
+        services.TryAddScoped<AccountNamesDataLayer>();
+        services.TryAddScoped<IAccountNames, AccountNames>();
+        return services;
+    }
+
+    /// <summary>
     /// The outbox handler that sends account email, and what it builds the email from (PP1.10b). Part of
     /// <see cref="AddAccountsWorker"/>; on its own only for a test host that already registered <see cref="AddAccounts"/>
     /// and delivers its own outbox.
@@ -203,6 +216,7 @@ public static class AccountsServiceCollectionExtensions
         services.AddScoped<IValidator<SignInRequest>, SignInRequestValidator>();
         services.AddScoped<IValidator<CurrentSessionRequest>, CurrentSessionRequestValidator>();
         services.AddScoped<IValidator<EndSessionRequest>, EndSessionRequestValidator>();
+        services.AddScoped<IValidator<SetAccountProfileRequest>, SetAccountProfileRequestValidator>();
 
         services.AddScoped<IAccountRegistrationFacade, AccountRegistrationFacade>();
         services.AddScoped<IPasswordFacade, PasswordFacade>();
@@ -212,6 +226,8 @@ public static class AccountsServiceCollectionExtensions
         services.AddScoped<IAccountEmailConfirmation, AccountEmailConfirmation>();
         services.AddScoped<IAccountAddressCheck, AccountAddressCheck>();
         services.AddScoped<IAccountDirectory, AccountDirectory>();
+        services.AddScoped<IAccountProfileFacade, AccountProfileFacade>();
+        services.AddAccountNames();
         return services;
     }
 

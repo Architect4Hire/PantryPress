@@ -63,6 +63,10 @@ internal static class PostMessages
     public static readonly string PageSize =
         $"Ask for 1 to {PostLimits.MaxPostPageSize.ToString("N0", CultureInfo.InvariantCulture)} posts at a time.";
 
+    /// <summary>A page of the people a post may be by, of a size no page has (PP5.19).</summary>
+    public static readonly string AuthorPageSize =
+        $"Ask for 1 to {PostLimits.MaxAuthorPageSize.ToString("N0", CultureInfo.InvariantCulture)} people at a time.";
+
     public const string SearchUnreadable = "This search has a character we can't use. Retype it and try again.";
 
     public static readonly string SearchTooLong =

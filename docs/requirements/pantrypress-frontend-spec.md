@@ -142,8 +142,9 @@ false`), and hydration runs without event replay or incremental hydration (on by
   reader's address once there is one), the excerpt, the byline as a sentence, categories and tags as chips (an Editor or
   Owner adds a word by name), and what search engines show (title and description with their character counts against
   what results show, and the original address behind "First published somewhere else?", opened by a value or an error and
-  closed only by the person). Featured and pinnable images wait for the photo library, and the byline is not chosen here:
-  the members list is an Owner's alone, so a save sends back the byline it read. `PostAutosave` is the recipe editor's
+  closed only by the person). Featured and pinnable images wait for the photo library, and the byline is not chosen here
+  until PP5.20: a save sends back the byline it read. A post and a list row read `authorName` (PP5.19), which is never sent
+  back. `PostAutosave` is the recipe editor's
   shape - 1.5 seconds after a pause, one save at a time, every edit kept at once in `PostDrafts` (local storage, filed by
   account, site slug, and post or `new`, forgotten on signing out), an unanswered save sent again exactly before anything
   newer, `post-changed` never overwritten unasked (Keep my changes, or Use the newer copy with Undo), a post in the trash

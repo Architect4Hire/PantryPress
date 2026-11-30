@@ -74,6 +74,7 @@ async function standIn(page: Page) {
     excerpt: state.words.excerpt,
     body: { version: 1, doc: { type: 'doc', content: state.words.body.map(paragraph) } },
     authorId: VIEW.accountId,
+    authorName: 'Robin Baker',
     seoTitle: null,
     metaDescription: null,
     canonicalUrl: null,

@@ -28,7 +28,7 @@ public sealed class MigrationServiceRegistrationTests
         // vocabulary; PP4.3 the recipes; PP4.4 their revisions; PP4.11a the library's columns; PP5.3 the posts; PP5.4 their
         // revisions; PP5.5 the categories, tags, and how posts are filed under them; PP5.6 the day a post was deleted,
         // which releases its web address, and the list's own index; PP5.14 publishing; PP5.15 redirects; PP5.17 the review
-        // workflow's columns on posts and the review policy on sites.
+        // workflow's columns on posts and the review policy on sites; PP5.19a an account's display name.
         Assert.Collection(
             db.Database.GetMigrations(),
             first => Assert.EndsWith("_InitialIdentity", first, StringComparison.Ordinal),
@@ -52,7 +52,8 @@ public sealed class MigrationServiceRegistrationTests
             nineteenth => Assert.EndsWith("_PostDeletion", nineteenth, StringComparison.Ordinal),
             twentieth => Assert.EndsWith("_PostPublishing", twentieth, StringComparison.Ordinal),
             twentyFirst => Assert.EndsWith("_PostRedirects", twentyFirst, StringComparison.Ordinal),
-            twentySecond => Assert.EndsWith("_PostReview", twentySecond, StringComparison.Ordinal));
+            twentySecond => Assert.EndsWith("_PostReview", twentySecond, StringComparison.Ordinal),
+            twentyThird => Assert.EndsWith("_AccountDisplayName", twentyThird, StringComparison.Ordinal));
         Assert.False(db.Database.HasPendingModelChanges());
     }
 

@@ -11,7 +11,7 @@ Applies to admin API, public site API, and publishing API.
   sites at `/api/v1/sites`, checking an address at `/api/v1/slug-availability`, and joining a site through an
   invitation at `/api/v1/site-invitations/accept`, whose site comes only from the invitation's sealed link (PP2.11) -
   never a literal segment beside `{siteSlug}`, where a site could take the same word as its slug.
-  The signed-in person's own account (sign-up, password, two-factor) is account-scoped at `/api/v1/account/…` and
+  The signed-in person's own account (sign-up, password, two-factor, profile) is account-scoped at `/api/v1/account/…` and
   never takes a site (PP1.2).
 - The session itself is the exception to "admin routes live in ApiService": `/api/v1/account/session` (sign in, the
   second step, read, sign out) is answered by `PantryPress.Gateway`, because the gateway holds the cookie (PP1.6,
@@ -49,7 +49,9 @@ Applies to admin API, public site API, and publishing API.
   opted-in write runs to its end even when the caller goes away, so the retry of a lost answer gets it. A route whose
   answer carries a secret (an authenticator key, recovery codes, a publishing key shown once) is marked
   `[AnswersWithSecret]`, and the host refuses it `[Idempotent]`; so does a route that rotates the session
-  (`[RefreshesSession]`) or sits on the internal surface.
+  (`[RefreshesSession]`) or sits on the internal surface. `PUT /api/v1/account/profile` takes no key (PP5.19a): a repeat
+  changes nothing, and the name stays out of the store. A post write's stored answer does hold its `authorName`, beside the
+  post's own words, so a replay gives the name as it was at the first answer.
 - Dates are UTC ISO 8601; the site time zone is applied only for display and scheduling.
 - Enums serialize as kebab-case strings.
 - Breaking changes need a new version. Additive changes are fine.
