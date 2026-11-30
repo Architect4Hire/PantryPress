@@ -704,9 +704,9 @@ PantryPress:
 | **PP2** | Sites, membership, and tenancy | Site, slug, SiteHost, members and roles, site filters, two-site harness, public site API host | SITE-001–005, 008–010; ARCH-003, 015; PSEC-004, 007 |
 | **PP3** | Design system and admin shell | `@pantrypress/ui` foundation, admin primitives, admin app shell, site switcher | PP-D07; THM-003 (admin) |
 | **PP4** | Recipes and calculations | Recipe model, ingredient parsing, scaling, conversion, JSON-LD, recipe editor | RCP-001–009 |
-| **PP5** | Posts, editor, and publishing | Block document, editor, revisions, autosave, recipe block, taxonomy, publish, schedule, preview | POST-001–010; BIZ-001 |
+| **PP5** | Posts, editor, and publishing | Block document, editor, revisions, autosave, recipe block, taxonomy, publish, schedule | POST-001–007, 009–010; BIZ-001 |
 | **PP6** | Media library | Upload, scan, derivatives, alt text, focal point, usage, quota | MED-001–005; PSEC-006 |
-| **PP7** | Page data and SSR rendering | Page-data builder and API, Angular SSR site, token contract, base layout with the Market preset, recipe card, print, pointer switch | RND-001–008; ARCH-004–008, 012–014; THM-007; THM-001 (Market only) |
+| **PP7** | Page data and SSR rendering | Page-data builder and API, Angular SSR site, token contract, base layout with the Market preset, recipe card, print, pointer switch, post preview | RND-001–008; POST-008; ARCH-004–008, 012–014; THM-007; THM-001 (Market only) |
 | **PP8** | Site structure and SEO | Section library, home, archives, taxonomy pages, site pages with section and page blocks, page templates, menus, sitemaps, feeds, redirects, search | SEO-001–007; SITE-006–007, 011–012; POST-011 |
 | **PP9** | Edge delivery | Front Door Standard, wildcard TLS, caching, purge, WAF custom rules, origin lockdown, CSP, degraded mode | PSEC-001–003; PNFR-001–002; POST-009 |
 | **PP10** | Site settings and "Launch my blog" | Settings screens, preset picker with preview, onboarding flow | BIZ-002; THM-004; SITE-004, 006 |
@@ -727,7 +727,7 @@ PantryPress:
 | --- | --- |
 | **PP0** | `aspire run` shows SQL, Redis, blob, migrations, API, site API, gateway, worker, and the Angular apps healthy. |
 | **PP2** | Two sites with similar data cannot read, mutate, cache, or enumerate each other; `demo.localhost` resolves to its site. |
-| **PP5** | A blogger writes a post with a recipe card, autosaves, previews, and publishes it. |
+| **PP5** | A blogger writes a post with a recipe card, autosaves, and publishes it. |
 | **PP7** | The published post renders through Angular SSR with a valid recipe card, print view, and scaling, with SQL stopped. |
 | **PP9** | A staging site is live over HTTPS through Front Door and updates within 60 seconds of a publish. |
 | **PP10** | A new account completes "Launch my blog" and has a live post in under 30 minutes. |

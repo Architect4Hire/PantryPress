@@ -111,6 +111,11 @@ internal sealed class PostRepository(PantryPressDbContext db, ISiteContext siteC
             query = query.Where(p => p.Status == status);
         }
 
+        if (filter.Review is { } review)
+        {
+            query = query.Where(p => p.ReviewState == review);
+        }
+
         if (onlyAuthor is { } author)
         {
             query = query.Where(p => p.AuthorAccountId == author);
@@ -138,7 +143,10 @@ internal sealed class PostRepository(PantryPressDbContext db, ISiteContext siteC
                 p.Status,
                 p.ScheduledAt,
                 p.FirstPublishedAt,
+                p.UpdatedOn,
                 p.DeletedAt,
+                p.ReviewState,
+                p.ReviewChangedAt,
                 p.CreatedAt,
                 p.UpdatedAt,
                 p.Version))

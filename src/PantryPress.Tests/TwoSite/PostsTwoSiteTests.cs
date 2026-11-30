@@ -155,6 +155,67 @@ public sealed class PostsTwoSiteTests(MigratedDatabase database) : IAsyncLifetim
         });
     }
 
+    // PP5's audit: each way of narrowing the list is its own read path - a LIKE under a collation, and equality on the status,
+    // the review state, and the author - over the set and over the raw seek a cursor makes. B holds a look-alike post with
+    // the same id, title, status, review, and author, so every filter, alone and together, with a cursor and without, finds
+    // A's post and never B's.
+    [Theory]
+    [InlineData("lemon", null, null, false, false, false)]
+    [InlineData("LEMON TART", null, null, false, false, true)]
+    [InlineData(null, PostStatus.Published, null, false, false, false)]
+    [InlineData(null, PostStatus.Published, null, false, false, true)]
+    [InlineData(null, null, PostReviewState.Submitted, false, false, false)]
+    [InlineData(null, null, PostReviewState.Submitted, false, false, true)]
+    [InlineData(null, null, null, true, false, false)]
+    [InlineData(null, null, null, true, false, true)]
+    [InlineData(null, null, null, false, true, false)]
+    [InlineData(null, null, null, false, true, true)]
+    [InlineData("tart", PostStatus.Published, PostReviewState.Submitted, true, false, false)]
+    [InlineData("tart", PostStatus.Published, PostReviewState.Submitted, true, false, true)]
+    public async Task Each_list_filter_sees_only_the_entered_sites_posts(
+        string? search,
+        PostStatus? status,
+        PostReviewState? review,
+        bool onlyAuthor,
+        bool deleted,
+        bool withCursor)
+    {
+        var world = await _harness.SeedAsync("pst-filter");
+        var id = new PostId(Guid.NewGuid());
+        var author = new Domain.Modules.Accounts.Contracts.AccountId(Guid.NewGuid());
+        await TwoSiteChecks.AssertReadPathIsolatedAsync<Post>(
+            _harness.Services,
+            world.A.Id,
+            world.B.Id,
+            db =>
+            {
+                var post = deleted ? PostRows.NewDraft("pst-filter") : PostRows.NewPost(id, "pst-filter");
+                post.AuthorAccountId = author;
+                if (deleted)
+                {
+                    post.DeletedAt = PostRows.Published;
+                }
+                else
+                {
+                    post.ReviewState = PostReviewState.Submitted;
+                    post.ReviewChangedAt = PostRows.Published;
+                }
+
+                db.Add(post);
+                return Task.FromResult(post);
+            },
+            async services =>
+            {
+                var filter = PostListFilter.From(new ListPostsQuery(null, null, deleted, status, null, search, review));
+                PostListPosition? after = withCursor
+                    ? new(PostRows.Published.AddYears(1), new PostId(Guid.Empty))
+                    : null;
+                var page = await services.GetRequiredService<PostRepository>()
+                    .ListPageAsync(filter, onlyAuthor ? author : null, after, 100, default);
+                return [.. page.Select(ListedKey)];
+            });
+    }
+
     // An address is held per site, so B holding one never makes it taken for A, and the derived-address search answers
     // only about the entered site.
     [Fact]

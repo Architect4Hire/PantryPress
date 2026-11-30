@@ -94,9 +94,9 @@ BEHAVIOR:     inspect, plan, wait for approval, implement, test, and report
 | **PP2.14** | Two sites cannot see each other; `demo.localhost` resolves through the site API; members have the right powers |
 | **PP3.10** | The `@pantrypress/ui` showcase and the admin shell render in light and dark themes and pass an accessibility smoke test |
 | **PP4.16** | A blogger creates a structured recipe, pastes ingredients, scales and converts it deterministically, and sees valid JSON-LD |
-| **PP5.18** | A blogger writes a post with a recipe card, autosaves, restores a revision, previews, schedules, and publishes |
+| **PP5.18** | A blogger writes a post with a recipe card, autosaves, restores a revision, schedules, and publishes |
 | **PP6.10** | Images upload, scan, get alt text and focal points, and produce public derivatives without exposing originals |
-| **PP7.14** | The published post renders through Angular SSR at `demo.localhost` with recipe card, print view, and scaling, with SQL stopped |
+| **PP7.14** | The published post renders through Angular SSR at `demo.localhost` with recipe card, print view, and scaling, with SQL stopped; a blogger previews a draft before publishing it |
 | **PP8.14** | Home, archives, taxonomy pages, site pages with sections and page blocks, sitemaps, feeds, redirects, and search rebuild after a publish |
 | **PP9.10** | A staging site is live over HTTPS through Front Door, survives the API being stopped, and updates within 60 seconds |
 | **PP10.10** | A new account completes "Launch my blog" and has a live post in under 30 minutes |
@@ -5629,7 +5629,7 @@ BEHAVIOR: Plan, wait for approval, implement.
     - **It had one on 2026-11-26** (with PP4.13a): 252 of 252 in Chromium, Firefox, and WebKit, so the heading is marked.
   - `aspire run` was not restarted: the user's own run is up, and nothing here changes a resource or the schema.
 
-### PP4.16 Recipe audit
+### PP4.16 Recipe audit - done
 
 ```text
 SCOPE: Audit PP4 against RCP-001–009. Report only.
@@ -5646,6 +5646,18 @@ file and line, a test, or a run.
 
 - **Blocker.**
   - **`dotnet test` fails: `RecipeJsonLdCorpusTests.Every_approved_file_has_its_case`** (`RecipeJsonLdCorpusTests.cs:70`).
+    **Resolved 2026-11-30** (the owner chose to keep the live cases and port the orphans worth keeping; after PP5.18's audit).
+    Each orphan was read. Three were ported into `RecipeJsonLdCases`, their expectations written by hand in the live layout and
+    matched on the first run: `mixed-step-groups` (without its blank step), `partial-page`, and `unparsed-and-hostile`. Ten had
+    nothing a live case or a named unit test lacks, and were removed: `additional-time-only` and `prep-time-only`
+    (`additional-only`, `prep-only`), `no-bake` (`zero-times`), `unitless-yield` and `fraction-yield`
+    (`The_yield_is_written_as_the_recipe_card_writes_it`, `fractional-yield`), `long-total`
+    (`Zero_calories_entered_is_written_and_not_reported`, the times theory), `unmapped-diets`
+    (`A_diet_is_its_schema_org_member_and_one_without_is_left_out`), `minimal` (`bare`), `complete` (`full`, `sections`; its
+    `tool` and `@id` are what the generator decides against), and `blank-everything` (a blank title is a bug here). Their 13
+    `*.case.json`, the 2 `*.approved.jsonld` (the compact bytes are the theory's), and the README for the other layout went
+    too. 21 live cases. No existing approved file that a test read was changed. `Contracts/RecipeJsonLdGap.cs` is still
+    unused, and still its own cleanup.
     PP4.10 was built twice, in 8571003 and in 2514260, and merge 79f84d1 kept 8571003's generator and tests but not
     2514260's removal. `Corpus/json-ld/` holds 29 files no test reads: 13 extra `*.approved.txt`, 13 `*.case.json` beside
     them, 2 `*.approved.jsonld`, and `README.md`. PP4.15's note names the cause only in part.
@@ -6741,7 +6753,7 @@ that moves no address, byline, or filing). Delivered as planned, plus the review
     WebKit axe timeouts in `recipe-editor` and `showcase`, none of this prompt's code, which passed 6 of 6 alone.
   - Three mutations, each caught by the tests written for it (above).
 
-### PP5.13 Publish readiness check
+### PP5.13 Publish readiness check - done
 
 ```text
 SCOPE: Implement the POST-006 readiness check as a deterministic domain service and endpoint.
@@ -6750,7 +6762,113 @@ IAccountPublishingEligibility, which PP1.2c built for this).
 BEHAVIOR: Plan, wait for approval, implement with a test per item.
 ```
 
-### PP5.14 Publish, unpublish, and published revisions
+*PP5.13 delivery note (2026-11-28):* the plan was approved as written, with its three defaults: the featured-image item
+waits for PP6.1; the server writes each item's message; and the admin reader and placing an item on its block are PP5.18's.
+Delivered as planned, plus the review fixes below.
+
+- **Shipped (server).** One read, `GET /api/v1/sites/{siteSlug}/posts/{postId}/readiness`, in `PostReadinessController`.
+  - It needs `SiteAuthor` and has its own `posts-readiness` allowance of 30 a minute. The site-lookup ceiling of 1,100
+    still clears the sum, about 1,040.
+  - `IPostReadinessFacade` decides who reaches the post (SITE-010) through `PostCaller`, as a read of the post does: an
+    Author's answer for anyone else's post is `post-not-found`. A post in the trash is a 409 `post-deleted`, and only a
+    caller who reaches the post hears it.
+  - The facade asks `IAccountPublishingEligibility` about the **caller**. `email-not-verified` and `account-not-found`
+    block; any other refusal throws until it has a code of its own.
+  - `PostReadinessCheck` (Posts' Business) is pure. It answers `{ postId, version, ready, items }`, and an item is
+    `{ code, severity, message, path, recipeId, recipeIssue }`; the last three are null when they don't apply.
+    `IsReady` is the one rule for "nothing blocks". `BlockPlaceholders` finds `[[…]]`.
+  - **Blocking:** `email-not-verified`; `slug-reserved` (a slug `ReservedPostSlugs` has taken since it was saved);
+    `placeholder-left`, in the title, excerpt, SEO title, meta description, body text, headings, list items, quotes,
+    callouts, or alt text.
+  - **Warnings:**
+    - `meta-description-missing`;
+    - `author-missing`;
+    - `image-alt-missing` (MED-003), at the photo's own `alt`, including in a gallery and in a callout;
+    - `recipe-group-empty`, at the card;
+    - `recipe-search-gap`, at the card, for what the recipe itself supplies only.
+  - Items come blocking first, then in the codes' order, then in the order a reader meets them. The path names a place as
+    a new post's field errors do; a save's errors carry the same paths under `content.`. New codes may be added, and the
+    document says so.
+  - **Recipes:** `IRecipeReadiness` reads each named recipe's working copy on the entered site in one unit of work of its
+    own. It answers the preview's own issue list (`RecipePreviewer.Issues`, now shared with the preview) and
+    `RecipePreviewer.EmptyGroups`.
+  - `PostErrors.PostDeleted`'s title is now "This post is in the trash. Put it back first.", which fits a read and the
+    write routes alike.
+  - No migration, outbox, audit, or entitlement. It is additive to the admin document.
+- **What differs from the prompt.** `featured-image-missing` is not reported yet, because no post can hold a featured
+  image until PP6.1. The recipe's `image-missing` goes with it. `date-published-missing` is never an item, because
+  publishing gives the date.
+- **From review** (`api-contract-checker`, `site-isolation-auditor`, `architecture-reviewer`, `test-gap-analyzer`; no
+  blockers from any).
+  - **Architecture (major):** `IRecipeReadiness` opens its own locked unit of work, so it could never run under the
+    post's lock as the contract first promised. It now reads every recipe in one transaction rather than one each. The
+    contract says it is never called under another module's lock, and PP5.14 judges the recipe revisions it freezes with
+    the same issue list instead.
+  - **Rules moved into Business:** `ready` was decided in the facade, and the empty-group count in the Recipes facade.
+    They are now `PostReadinessCheck.IsReady` and `RecipePreviewer.EmptyGroups`.
+  - **Eligibility:** any refusal used to read as an unconfirmed address. It now branches on the code, as above.
+  - **The module boundary scan caught `RecipeReadiness.Recipe`** (Recipes' root type, named in Posts' Business). It is
+    now `Id`.
+  - **Contract wording:** `path`, `recipeId`, and `recipeIssue` are null, not missing; unknown codes are to be expected;
+    `recipeIssue` never carries the three issues the post supplies; and a path's form against a save's `content.`
+    prefix is spelled out.
+  - **The field names** are `PostMessages` constants, and the slug check is `PostSlugs.IsReserved`, the save's own.
+- **Tests added from review:**
+  - every item read from a stored row;
+  - outsiders over HTTP (a stranger, a member suspended on A, B's Owner and Author) against a site that is not there,
+    around `AssertTenantRootUnchangedAsync`;
+  - a post in the trash told apart from an unknown one only by a caller who reaches it (both sites, and an Author);
+  - a twin post with the same id;
+  - a twin recipe whose parts differ;
+  - a card naming the other site's recipe answered exactly as one naming nothing;
+  - `account-not-found` and an unknown refusal;
+  - a save moving the version;
+  - refused requests and post reads not spending the allowance;
+  - every reserved word;
+  - the field order, and lists inside a callout;
+  - a card inside a callout;
+  - a link's address not read;
+  - three cultures;
+  - the schema's nullability, `$ref`s, `Retry-After`, and that every path's field is one of `PostContent`'s.
+- **Mutations confirmed caught:**
+  - the trash checked before reach fails 2 tests;
+  - `account-not-found` read as confirmed fails 7;
+  - the post-supplied issues reported fails 3.
+- **Recorded, not changed.**
+  - A link's address is not looked through for placeholders: it is an address, checked as one when saved.
+  - A post with no cards asks Recipes nothing, but no counting fake proves it.
+  - The host refusing a zero allowance has no test for any limit (pre-existing).
+  - A GET takes `UPDLOCK` on up to ten recipe rows for as long as their reads take, as the preview does for one.
+- **Hand-offs.**
+  - PP5.14: decide a publish with `PostReadinessCheck` and `IsReady` under the post's lock. Feed it the frozen recipe
+    revisions' issues (`RecipePreviewer.Issues` over each snapshot), never `IRecipeReadiness`. The RCP-009 archive
+    decision may add a code.
+  - PP5.18: the admin reader for this route; placing an item on the block or field its path names (paths are relative
+    to the post's content); and the PP5.12 wording for a restored version, if a restore ever refuses on content.
+  - PP6.1: report `featured-image-missing` (and the recipe's `image-missing`) once a post can hold a featured image.
+  - PP18.7: the check needs an account. A key-authenticated caller has none, so the publishing API owes a key-scoped way
+    in and a recorded decision on whose confirmed address gates publishing, never a second copy of the check.
+- **Not verified.** A walk-through under `aspire run` (the owner's run was up and was not restarted). There is no UI in
+  this prompt.
+- **Tests.**
+  - `Posts/PostReadinessCheckTests`: each item alone; every place a placeholder can be; ordering; determinism; cultures;
+    severities; wording.
+  - `Posts/BlockPlaceholdersTests`.
+  - `Posts/PostReadinessFacadeTests`: reach by role; the trash; ACCT-001 by the caller; every item from a stored row;
+    nothing written.
+  - `Recipes/RecipeReadinessTests` and `Recipes/RecipeEmptyGroupsTests`.
+  - `TwoSite/PostReadinessTwoSiteTests`: the floor for the new read, twins, another site's recipe and post, and the slug
+    guard.
+  - `TwoSite/PostReadinessApiTwoSiteTests`: 10 cases over ApiService with the real account check.
+  - `Api/PostReadinessApiContractTests` and the route inventory in `ApiServiceHostTests`.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - The affected suites (Posts, Api, TwoSite, Modules, Persistence, Recipes): 4,002 of 4,003. The one failure is PP4.16's
+    recorded `RecipeJsonLdCorpusTests` blocker, untouched here.
+  - `dotnet format PantryPress.slnx --verify-no-changes` on every changed and new C# file: clean.
+  - Three mutations, each caught (above).
+
+### PP5.14 Publish, unpublish, and published revisions - done
 
 ```text
 SCOPE: Implement publish (immutable published revision of the post and referenced recipes), unpublish, and
@@ -6761,8 +6879,141 @@ RESTRICTION: Idempotent. Never deletes published revisions. Status becomes live 
 build confirms (PP7).
 BEHAVIOR: Plan, wait for approval, implement with replay and two-site tests.
 ```
+*PP5.14 delivery note (2026-11-28):* the plan was approved as written, with its five defaults:
+- `publishing` until the build confirms;
+- a card naming an archived recipe blocks the publish;
+- recipes published as they stand;
+- a post taken down may be deleted;
+- no audit for editor publishing.
 
-### PP5.15 Slug changes and automatic redirects
+Delivered as planned, plus the review fixes below.
+
+- **Shipped (server).** `POST /api/v1/sites/{siteSlug}/posts/{postId}/publish` and `/unpublish` in
+  `PostPublishingController`.
+  - Each takes `{ "version" }`, needs `SiteAuthor`, and is `[Idempotent]`. Both share the `posts-publish` allowance of 30
+    a minute; the site-lookup sum is now about 1,070 against the 1,100 ceiling.
+  - `IPostPublishingFacade` decides who reaches the post as a read does (SITE-010), so an Author publishes their own.
+  - **A publish runs in three steps,** because two modules' units of work never nest:
+    1. **Refusals, nothing locked, in order:** `post-not-found`, `post-deleted`, `email-not-verified` (the caller's own
+       address, through `PostChecklist`, which the readiness route now shares), `post-not-ready`, then `post-changed`
+       for a post not already published.
+    2. **The freeze.** Recipes freezes each card's recipe as a `Published` revision, as it stands, in its own unit of
+       work (`IRecipeRevisionsFacade.PublishForPostAsync`). It locks in id order, reuses an unchanged recipe's revision,
+       and answers the readiness of exactly what it froze.
+    3. **Under the post's lock,** everything is decided again:
+       - a landed attempt is recognized;
+       - a repeat (already publishing or live with exactly this) answers `changed: false`, whatever version was sent;
+       - a stale version is `post-changed`;
+       - a card the freeze did not answer for is refused at the card;
+       - the readiness check runs again over the frozen recipes;
+       - then the published revision, the post's move, and `posts.published { postId, revisionId }` (`SiteScope.Current`)
+         commit together.
+  - **Status.** A first publish, or one after a take-down, makes the post `Publishing` (4). A live post being updated
+    stays `Published`. Only PP7.12's confirmation moves `Publishing` to `Published`, so until PP7 exists every published
+    post reads `publishing`.
+    - `FirstPublishedAt` is set at the first publish and kept.
+    - A publish now clears any later time.
+    - Unpublish makes the post `Unpublished` and stages `posts.unpublished { postId }`.
+  - **Published snapshot, format 2.** The words exactly as format 1 writes them, then:
+    - the categories and tags, each with its id, name, and slug at the publish;
+    - the pinned recipe revisions, in card order;
+    - the photo ids.
+
+    Draft revisions stay format 1. `PostSnapshotJson.Read(2, …)` answers the words, so history, compare, and restore
+    read published revisions unchanged; `ReadPublished` answers the whole. Both formats have golden files.
+  - **Readiness** gains the blocking `recipe-archived` (RCP-009), and `RecipeReadiness` carries `Archived`. Recipe
+    readiness locks in id order too.
+  - **Delete** admits an `Unpublished` post. A `Publishing` or `Published` one is still `post-not-draft`, whose title now
+    reads "Readers see this post, or soon will…".
+  - New problem codes: `post-not-ready` and `post-not-published` (409). Both messages are records in Posts' `Contracts/`.
+  - **Migration `PostPublishing`:** `CK_Posts_Status`, `CK_Posts_FirstPublishedAt`, and `CK_Posts_DeletedAt` learn the
+    new status. `Down` refuses (`THROW 51022`, `51023`) while a post is publishing, a taken-down post is in the trash, or
+    a format-2 revision exists. It reached the owner's local database at once, under `aspire run`.
+- **Shipped (admin).** `posts-client.ts` reads `publishing`, and the post list shows "Publishing…". The publish panel is
+  PP5.18's.
+- **From review** (`site-isolation-auditor`, `architecture-reviewer`, `api-contract-checker`, `test-gap-analyzer`; no
+  blocker in the code).
+  - **Architecture (major):** a stale version froze recipes before being refused. It is now refused before the freeze,
+    except for a post already published or on its way, whose repeat only the freeze can decide.
+  - **Architecture (major):** both build messages now say delivery is unordered, and that the handler decides from the
+    post as it stands, treating `revisionId` as a hint (see PP7.11's hand-off).
+  - **Contract and architecture:** the retry of an attempt whose commit landed answered `changed: false` for a take-down,
+    and for a republish that wrote no revision. A `staged` flag kept across attempts now makes it `changed: true`.
+  - **Contract (blocker, test):** `PostsApiContractTests` still pinned four statuses. Updated, as were the other tests
+    that pinned this shape:
+    - the idempotent routes;
+    - the migration list;
+    - the status numbers and constraint text;
+    - the schema refusals: status 5 for an unknown status, and a publishing post with no first-published date;
+    - the trash refusals: a publishing post refused, a taken-down post admitted;
+    - the wire names;
+    - the readiness code lists.
+  - **Wording:**
+    - the route no longer claims a keyless retry can meet `post-changed`;
+    - the 403 and `post-not-ready` say a refusal is replayed for its key;
+    - the route says a post stays publishing until PP7;
+    - the readiness-code order comment is fixed;
+    - `content.md`'s delete rule and the snapshot comment are reconciled.
+- **Tests added from review:**
+  - a stale version with a card freezes nothing;
+  - a recipe archived between the first look and the lock is never published (through a hooked freeze);
+  - a save landing mid-freeze is `post-changed`;
+  - landed retries of a take-down and of an unchanged republish say they moved the post;
+  - the post's commit failing after Recipes' leaves a revision the next publish reuses;
+  - history, compare, and restore over a real published revision;
+  - the trigger refusing an update or delete of one;
+  - a twin post with the same id on both sites, both routes;
+  - a twin recipe frozen from the entered site's own copy;
+  - the shared account's own post on the other site answered as unknown;
+  - a card naming the other site's recipe answered exactly as one naming nothing;
+  - a replay that proves it replayed (`Idempotent-Replayed`, `changed: true`);
+  - the outbox messages read by site;
+  - the format-2 golden, its round trip, and six malformed snapshots;
+  - `$ref`, formats, and the optional key in the document.
+- **Mutations confirmed caught:**
+  - the re-check under the lock removed fails 1 test;
+  - the stale check before the freeze removed fails 1;
+  - a landed retry answering `false` fails 1;
+  - a first publish made live fails 11.
+- **Recorded, not changed.**
+  - Two publishes at once, and two freezes in opposite orders, have no test of their own. The post's lock serializes the
+    first and the id order the second. A reliable deadlock test needs a harness of its own.
+  - A restored published revision is not re-run through today's content limits (PP5.12's hand-off). Its words were valid
+    when published, and the content rules have not moved, only the snapshot format; the first tightened limit owes it.
+  - Photo ids are frozen unchecked: no media table exists until PP6.1, and a published revision is never rewritten (see
+    PP6.1's and PP7.11's hand-offs).
+  - Until PP7.11, the `posts.*` messages wait in the outbox, so `pantrypress.outbox.ready.age` climbs from the first
+    publish and says nothing about stalled email until then.
+  - `PostStatus` is not declared open-ended, so a new status is breaking. PP18 must decide before the publishing API
+    reports status, since that API is never pre-release.
+  - A keyless retry runs the checks again first, so in the rare case something became blocking since, it hears
+    `post-not-ready` rather than `changed: false`. The route says so.
+  - The post list's new label has no component test of its own; the client's reader is tested.
+- **Hand-offs** (each also written into its prompt): PP5.15, PP5.16, PP5.17, PP5.18, PP6.1, PP7.11, PP7.12, PP18.7.
+- **Tests.**
+  - `Posts/PostPublishingTests`: the status rules; the snapshot pins; the format-2 golden, round trip, and refusals.
+  - `Posts/PostPublishingFacadeTests`: every transition, the no-op, conflicts, the trash, ACCT-001, POST-006, archived
+    and unknown cards, the pins, Authors, deletion, rollback, landed retries, races at the lock, history, and the trigger.
+  - `Recipes/RecipePublishForPostTests`.
+  - `TwoSite/PostPublishingApiTwoSiteTests`: 9 cases over ApiService with the real account check.
+  - `Api/PostPublishingApiContractTests`, plus the updated pinned tests above.
+  - Admin: `posts-client.spec` reads every status.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - The affected suites (Posts, Api, TwoSite, Modules, Persistence, Recipes, Managers, Sites): 4,697 of 4,698. The one
+    failure is PP4.16's recorded `RecipeJsonLdCorpusTests` blocker, untouched here.
+  - `dotnet format --verify-no-changes` on every changed and new C# file: clean.
+  - Admin: ESLint and Prettier clean on the changed files; `ng test pantrypress-admin` 807 of 807.
+  - Four mutations, each caught (above).
+  - Not verified: a walk-through under `aspire run` (the owner's run was up and was not restarted), and an e2e run (no
+    screen changed beyond one label).
+
+
+*Hand-off from PP5.13:* decide a publish with `PostReadinessCheck` and `IsReady` under the post's lock, feeding it the
+frozen recipe revisions' issues (`RecipePreviewer.Issues` over each snapshot), never `IRecipeReadiness`, which runs its own
+unit of work.
+
+### PP5.15 Slug changes and automatic redirects - done
 
 ```text
 SCOPE: Create a redirect record automatically when a published post's slug changes, and track "Updated on" for
@@ -6772,7 +7023,107 @@ RESTRICTION: This is the minimal redirect table that PP8.9 extends.
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
 
-### PP5.16 Scheduling
+*Hand-off from PP5.14:* the last published slug is the published revision's (`PostSnapshotJson.ReadPublished(…).Words.Slug`, the latest `Published` revision), never the working copy's; a slug change creates its redirect at the publish that moves it.
+
+*PP5.15 delivery note (2026-11-28):* the plan was approved as written, with its five defaults:
+- material means the title, excerpt, body, or a pinned recipe revision changed;
+- a sent slug may take an address a redirect leads from, and a derived one passes over it;
+- a live post at an address beats a redirect from it;
+- deleting a post makes no redirect;
+- term, restore, panel, page-build, and erasure follow-ups are hand-offs.
+
+Delivered as planned, plus the review fixes below.
+
+- **Shipped (server).** No new route; the publish path and one table.
+  - **`Redirects`** (`PostRedirect`, Posts module root), site-owned: key `(SiteId, Id)`, `FromSlug` in a post address's
+    shape and binary collation, FK `(SiteId, PostId)` to `Posts` (`Restrict`), unique `UX_Redirects_Post`
+    `(SiteId, PostId, FromSlug)`, and `IX_Redirects_FromSlug` `(SiteId, FromSlug)`. A redirect names the **post**, so a
+    post moved a → b → c leaves a and b both leading to it, and no chain forms.
+  - **The publish** (`PostPublishingFacade`, in the branch that writes a new published revision, under the post's lock)
+    reads the latest `Published` revision's whole snapshot, then stages what `PostRedirects.Plan` says: a redirect from
+    the previous published slug when the post moves away from it, and the removal of the post's own redirect from the
+    address it takes back. A first publish, an unchanged repeat, a take-down, and a refusal write none. All of it commits
+    with the revision or not at all; a landed retry makes it once.
+  - **"Updated on"** is `Posts.UpdatedOn`, set to the publish's time when `PostPublishing.IsMaterial` says the new
+    revision differs from the previous published one in what readers read. It lives on the row (like `FirstPublishedAt`),
+    never in the hashed snapshot; `CK_Posts_UpdatedOn` keeps it empty, or on or after `FirstPublishedAt`.
+  - **Derived addresses:** `PostsDataLayer.HeldSlugsAsync` now also passes over addresses a redirect of the site leads
+    from. A sent address is checked against posts alone, as before.
+  - **Contract (additive):** `PostDetail` and `PostSummary` gain nullable `updatedOn`. The publish route's description says
+    what a move and a material change do.
+  - **Migration `PostRedirects`:** the column, the table, the check, two indexes. `Down` refuses while a redirect or a
+    date exists (`THROW 51024`, `51025`). Expect it to have reached the owner's local database under `aspire run` as soon
+    as it was on disk.
+- **Shipped (admin).** `posts-client.ts` reads `updatedOn` on details and summaries (absent reads as null, so replays
+  stored before this read too). Nothing on screen uses it yet.
+- **From review** (`architecture-reviewer`, `site-isolation-auditor`, `api-contract-checker`, `test-gap-analyzer`; no
+  isolation hole and no architecture blocker).
+  - **Pinned inventories** (raised by all four): `PostsApiContractTests` (both schemas), `SiteOwnershipModelTests`,
+    `MigrationServiceRegistrationTests`, `PostModelTests`, and `PostRevisionModelTests` (`UpdatedOn` is left out of the
+    snapshot on purpose) now name the new column, type, and migration.
+  - **`IdentityModelTests` had been failing since PP5.4.** Its entity list stopped at `Post`, and the Accounts suite was
+    not among the suites the earlier delivery notes ran. It now lists `PostRevision`, `PostTerm`, `PostTermLink`, and
+    `PostRedirect`.
+  - **Contract:** `updatedOn` is pinned as nullable `date-time` in both schemas. The list route's `status` text named four
+    statuses since PP5.14; it names five.
+  - **Architecture:** the comments no longer suggest a reader's request reads the table (PP8.9 serves from page data);
+    the redirect row is built in Business (`PostRedirects.NewRedirect`); PP7.11 has its own hand-off for the old path's
+    purge.
+  - **Isolation:** the read-path test gives each site its own old address, so `HeldFromSlugsAsync` is proven by site and
+    not by `Distinct()`.
+- **Tests added from review:**
+  - a publish refused after the recipe freeze (a card's recipe archived in between) leaves no redirect and no date;
+  - a twin taking back an address on B leaves A's redirect untouched;
+  - over the route, a moved twin's redirect and date stay on its own site, and B's route asked about A's post is the
+    unknown post;
+  - taken down and published again unchanged keeps the date and adds no redirect;
+  - coming back to an address after a take-down;
+  - moves made through the real save (with draft revisions): only the published address owes a redirect, and no save
+    moves the date;
+  - the `Restrict` delete and the rollback's operations;
+  - the summary reader's `updatedOn`.
+- **Mutations confirmed caught:**
+  - the removal path dropped fails 4 tests;
+  - the derived-address skip dropped fails 2;
+  - every republish treated as material fails 2.
+- **Recorded, not changed.**
+  - **The field's name.** `api-contract-checker` suggested `modifiedAt` or `contentUpdatedAt` beside `updatedAt` (every
+    other instant ends in `At`). Kept as approved; renaming is free until PP3.8/BIZ-009 and must happen before PP18
+    reports it.
+  - **A post still `Publishing`** (first publish not yet built) that is moved and published again gets a redirect from an
+    address no reader saw and an early date, because "last shown" is read as the latest published revision. The redirect
+    is harmless (a live post beats it); the date is handed to PP7.12.
+  - **The one race left:** post Q leaves address x and publishes its move after post P went live at x, leaving a redirect
+    from x to Q that P shadows. Settled by the serving rule (PP8.9).
+  - Not added: an Author's publish with a move (reach is PP5.14's, unchanged here), a restore of a revision with another
+    address (a restore keeps the address as it stands, so its publish is an ordinary one), a derived address exhausted by
+    redirects, and a sent address on a save rather than a create (the same `SettleSlugAsync` path).
+- **Hand-offs** (each written into its prompt): PP7.11 (the old path's removal and purge; the build may read
+  `Redirects` and `UpdatedOn`), PP7.12 (the early date), PP8.9 (the table, its serving rules, manual redirects),
+  PP19.11a (erasure lists `Redirects` before `Posts`). Not yet: renamed categories and tags (PP5.5's, now PP8.9's), a
+  restore that takes a new address (PP5.6's, now PP5.18's), and the panel saying "your old address now leads here"
+  (PP5.18).
+- **Tests.**
+  - `Posts/PostRedirectsTests`: the plan and the material rule, field by field.
+  - `Posts/PostRedirectsFacadeTests`: 18 cases, as above.
+  - `Persistence/PostRedirectSchemaTests`: the shape, the length, the indexes, the check, `Restrict`, the migration both
+    ways, and both rollback guards.
+  - `TwoSite/PostRedirectsTwoSiteTests`: the floor, both reads, the cross-site key, twins moving and taking back, and
+    derived addresses.
+  - `TwoSite/PostPublishingApiTwoSiteTests`: the route case above.
+  - The updated pinned tests above; admin `posts-client.spec`.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - The whole C# test project (every suite, Accounts included): 5,500 of 5,501. The one failure is PP4.16's recorded `RecipeJsonLdCorpusTests` blocker, untouched here.
+  - `dotnet format --verify-no-changes` on every changed and new C# file: clean.
+  - Admin: ESLint and Prettier clean on the changed files; `ng test pantrypress-admin` 809 of 809. One run had a single
+    `block-editor.spec` failure (Alt+F10), a file this prompt does not touch, while the C# suite ran alongside; it passed
+    on the run before and the run after.
+  - Three mutations, each caught (above).
+  - Not verified: a walk-through under `aspire run` (the owner's run was up and was not restarted; there is no screen in
+    this prompt), and an e2e run (two fixtures gained a null field).
+
+### PP5.16 Scheduling - done
 
 ```text
 SCOPE: Add scheduled publishing in the site time zone through a Worker job.
@@ -6781,7 +7132,120 @@ RESTRICTION: No guessed time zone. Cancel is idempotent.
 BEHAVIOR: Plan, wait for approval, implement with DST and replay tests.
 ```
 
-### PP5.17 Review workflow
+*Hand-off from PP5.14:* the job publishes through `IPostPublishingFacade` (or its rules) so the readiness check, the freeze, and the build message are the same; a publish now clears `ScheduledAt`, and unscheduling words its own answer (`post-not-draft` and `post-not-published` treat `Scheduled` as not yet shown).
+
+*PP5.16 delivery note (2026-11-28):* the plan was approved as written, with its six defaults:
+- routes and job in one prompt;
+- a missed schedule stays `Scheduled` for its passed time, with no new column;
+- the scheduler is re-checked for active membership and a confirmed address, not role;
+- a late Worker still publishes;
+- at most two years ahead;
+- the panel, review policy, erasure, and publishing API are hand-offs.
+
+Delivered as planned, plus the review fixes below.
+
+- **Shipped (kernel).** `IOutbox.Enqueue(message, site, availableAt)` holds a message until its time; a time already past is
+  due now. The outbox is the schedule: claim, lease, retry, and poison come with it, no Worker scans site data, and the
+  backlog gauge counts from when a message became due, so a message waiting weeks is not backlog.
+- **Shipped (server).** `POST …/posts/{postId}/schedule` (`{ version, date, time }`) and `/unschedule` (`{ version }`) in
+  `PostScheduleController`.
+  - Both need `SiteAuthor`, are `[Idempotent]`, and share the `posts-publish` allowance, so the site-lookup sum stays
+    about 1,070.
+  - `IPostScheduleFacade` reads the date and time in the **site's** zone, through a new narrow Sites contract,
+    `ISiteTimeZone`, for the entered site. Daylight saving resolves the PP0.5 way: 02:30 on a skipped hour is 03:30, and a
+    repeated one is its first occurrence. The answer is `{ current, changed, scheduledAt, timeZone, localDate, localTime }`.
+  - Refusals, in order: `post-not-found`, `post-deleted`, `email-not-verified`, `post-already-live` (new, 409),
+    `post-not-ready`, a field error at `time` (the time has come) or `date` (more than two years ahead), `post-changed`.
+  - The same time again, and a cancel of a post set for no time, answer `changed: false` whatever version they send. A
+    move stages a second message and leaves the first to find nothing. A cancel puts the post back to `Draft`, or
+    `Unpublished` if it was published before.
+  - The schedule commits the post's move with `posts.schedule-due { postId, scheduledAt, accountId }`
+    (`SiteScope.Current`), held until that instant.
+- **Shipped (Worker).** `PostScheduleDueHandler`, through `IPostScheduledPublishing`, publishes a post whose time has come.
+  - It uses `PostPublisher`, the publish-now steps extracted from `PostPublishingFacade` and now shared: readiness, the
+    freeze, the published revision, PP5.15's redirect and "Updated on", and the build's message. There is no version
+    check; the post goes out as it then stands.
+  - It acts only while the post is set for exactly that instant, asked before and under the lock, so a cancel, a move, a
+    publish now, or a second delivery is a no-op.
+  - The schedule is **missed** (completed, never retried, the post left `Scheduled`) when the scheduler is no longer an
+    active member of the entered site (or the site is deleted), their address is unconfirmed, or something now blocks the
+    post. A database failure retries with the outbox's backoff and is poisoned at its last attempt. A delivery with no
+    site is a permanent failure.
+  - **Narrow Worker registrations:** `AddPostsWorker`, `AddRecipePublishing`, `AddAccountPublishingEligibility`, and
+    `AddSiteMembership`, so the Worker carries no route's facade and needs no Redis or Sites zone setting.
+    `IPostScheduledPublishing` is registered by the Worker's alone.
+  - No migration: the `Scheduled` status, `ScheduledAt`, and their checks have been there since PP5.3.
+- **From review** (`architecture-reviewer`, `site-isolation-auditor`, `api-contract-checker`, `test-gap-analyzer`; no
+  isolation hole and no design blocker).
+  - **Major (isolation and architecture):** a due schedule never checked that the site still stands (tenancy rule 10).
+    `SiteMembershipDataLayer.IsActiveMemberAsync` now asks the site's row as well, so a deleted site has no members, as
+    its slug resolution already answers. The byline check shares it harmlessly.
+  - **Major (contract):** deleting a scheduled post said "Unpublish it first", and unpublishing a scheduled post is
+    refused. `post-not-draft` now reads "Unpublish it, or cancel its scheduled time, then delete it", with the DELETE
+    route and `IPostsFacade` worded to match. `post-already-live` now reads "…so it has no time to set or cancel. Publish
+    an update now instead."
+  - **The schedule route** says what a keyless retry gets, that the four date and time fields are wall-clock values beside
+    the zone and the instant (`api-contract.md` records this one exception to "UTC ISO 8601"), and that it shares the
+    publish allowance. The rate-limit comments say so too.
+  - **`IPostScheduledPublishing`** is no longer registered in ApiService, and a test pins that the API cannot resolve it,
+    so `post-schedule-not-due` (an internal answer) can never reach HTTP.
+  - **A landed retry** of a schedule's publish that wrote no revision (a post taken down, set to come back unchanged) now
+    answers `Published`, not `Stale`.
+  - **Cohesion:** the time zone is read by `SitesDataLayer`, not the membership data layer. The registration comments now
+    say the broad registration comes first.
+- **Tests added from review:**
+  - a cancel or a move landing while the due publish freezes its recipes does nothing (the lock's re-check);
+  - the cards' recipes frozen as they stand when the time comes, and one archived since is missed;
+  - the refusal order, with paired defects;
+  - an Author cancelling their own schedule and no one else's;
+  - a scheduled post cannot be deleted or taken down, and stays set;
+  - a site deleted since;
+  - a message delivered in the other site;
+  - the Worker stopped mid-publish hands the message back, and the next Worker publishes once;
+  - missed and stale schedules complete at their first attempt with no error;
+  - a delivery with no site fails permanently;
+  - a site's message publishes its own twin and never the other site's, with the build's message filed under it alone;
+  - each site reads the time in its own zone (Chicago against Kolkata);
+  - `post-already-live` as a caller reads it, and a key's replay;
+  - schedule and cancel spend the publish allowance across sites;
+  - the message's type and wire shape.
+- **Mutations confirmed caught:**
+  - the lock's re-check removed fails 2 tests;
+  - the deleted-site check removed fails 1;
+  - the outbox ignoring the held time fails 7.
+- **Recorded, not changed.**
+  - **Reach and role** are not asked again when the time comes: an Author whose post's byline moved still has their
+    schedule honoured, since the schedule is the post's (PP5.17 may tighten this).
+  - **The same time set again by another account** keeps the first scheduler's message. If that scheduler leaves the blog
+    before the time, the schedule is missed; the second asker heard `changed: false`.
+  - **A post still `Publishing`** that is moved and set again behaves as PP5.15 recorded.
+  - **A `ReadOnly`, `Suspended`, or `Offline` site's** pending schedules publish today; handed to PP14.11.
+  - **No test builds the Worker's own `Program`** and asserts the handler is registered. `ProjectHealthTests` proves the
+    Worker starts with Development's registration check, and `PostScheduleWorkerTests` builds the same narrow
+    registrations with every registration checked, but deleting `AddPostsWorker()` from `Program.cs` alone would go
+    unnoticed.
+  - **Not added:** a failed schedule commit (the unit of work's rollback is PP5.14's, tested there), a cancel's landed
+    retry, and the unknown-refusal branch of the due facade (it throws, as designed).
+- **Hand-offs** (each written into its prompt): PP5.17 (an Author's schedule under the review policy), PP5.18 (the panel:
+  schedule, cancel, a missed schedule's wording, the resolved local time), PP14.11 (closed sites' schedules), PP18 (the
+  publishing API's way in), PP19.11a (account ids in pending messages).
+- **Tests.**
+  - `Posts/PostSchedulingTests`: shapes, bounds, transitions, seven daylight saving cases in three zones, and the
+    message's wire shape.
+  - `Posts/PostScheduleFacadeTests`: scheduling, cancelling, and the due publish, as above.
+  - `Posts/PostScheduleWorkerTests`: the real Worker registrations and processor - held until its time, competing
+    Workers, a crash, a retry, poison, a stop, a missed schedule, no site, and the other site.
+  - `Persistence/OutboxTests`: a held message and an overdue one.
+  - `Api/PostScheduleApiContractTests`, `TwoSite/PostScheduleApiTwoSiteTests`, and the route and idempotency inventories.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - The whole C# test project: 5,605 of 5,606. The one failure is PP4.16's recorded `RecipeJsonLdCorpusTests` blocker, untouched here. `ProjectHealthTests` starts the real Worker healthy.
+  - `dotnet format --verify-no-changes` on every changed and new C# file: clean.
+  - Three mutations, each caught (above).
+  - Not verified: a walk-through under `aspire run` (the owner's run was up and was not restarted; there is no screen in
+    this prompt).
+
+### PP5.17 Review workflow - done
 
 ```text
 SCOPE: Add the optional "Authors submit for review" policy with submit, approve, and return actions.
@@ -6789,7 +7253,101 @@ CONSTRAINT: POST-010, SITE-010.
 BEHAVIOR: Plan, wait for approval, implement with role tests.
 ```
 
-### PP5.18 Publish panel and authoring audit
+*Hand-off from PP5.14:* an Author publishes their own posts today; the review policy refuses that in `PostPublishingFacade.PublishAsync`, before the freeze, with a readiness code or a problem code of its own.
+
+*Hand-off from PP5.16:* an Author also schedules their own posts (`IPostScheduleFacade`), and the Worker publishes them through `PostPublisher` with `Reaches: _ => true`, checking only that the scheduler is still an active member with a confirmed address. The review policy must refuse an Author's schedule as it refuses their publish, and decide what a schedule set before the policy was turned on does when it comes due (the handler's `PostScheduledPublishingFacade` is where the role would be asked again).
+
+*PP5.17 delivery note (2026-11-30):* the plan was approved as written, with its six defaults:
+- approve publishes now;
+- anyone who reaches a post may submit it, policy or none;
+- a post in review is still edited, and the version decides what is approved;
+- no email on submit, and no withdraw route;
+- turning the policy off leaves waiting posts waiting;
+- schema and routes in one prompt.
+
+Delivered as planned, plus the review fixes below. There is no screen: the panel is PP5.18's, the switch PP10.1's.
+
+- **Shipped (Sites).**
+  - `Sites.ReviewRequired` (off for a new site), set by `PUT /api/v1/sites/{siteSlug}/review-policy`
+    (`SiteReviewPolicyController`, `SiteOwner`, `[Idempotent]`, the `sites-member-change` allowance).
+  - The change is audited `site.review-policy-changed` (`review:off->on`); a repeat records nothing; a lost race is
+    409 `site-changed` (new) unless the site already holds the value asked for.
+  - `ISiteReviewPolicy` (Posts reads the entered site's policy), `ISiteMembershipFacade.ActiveRoleAsync` (another
+    account's role on the entered site, server-only, for the Worker), and `SiteDetail.reviewRequired`.
+  - `AddSiteMembership` now registers the policy reader too, so the Worker gets it from the same narrow registration.
+- **Shipped (Posts).**
+  - `ReviewState` (`none`, `submitted`, `returned`), `ReviewNote`, `ReviewChangedAt`, with `CK_Posts_ReviewState` and
+    `CK_Posts_Review`. A note is only on a returned post and never blank; a post set for later or in the trash is
+    never in review.
+  - `IPostReviewFacade` behind `POST …/posts/{postId}/submit` (`SiteAuthor`), `/approve` and `/return` (`SiteEditor`),
+    all `[Idempotent]` on `posts-publish`.
+  - New codes: `review-required` (403), `post-not-submitted` (409), `post-scheduled` (409).
+  - The post detail and list carry the review; the list takes `review=`.
+- **Shipped (publish, schedule, Worker).**
+  - An Author's publish and schedule under the policy are `review-required`, right after `post-not-found` and
+    `post-deleted`, before anything is frozen.
+  - Any publish (approval, an Editor's publish, a schedule's time come), a schedule, and deleting clear the review;
+    unpublishing does not.
+  - A due schedule asks the scheduler's role, reach, and the policy again on the entered site: `MissedNotTheirs` (an
+    Author whose byline moved) and `MissedReviewRequired` (new outcomes). It is never turned into a submission.
+- **Migration** `PostReview` (the twenty-second): four columns, two checks. Its rollback refuses while any post is in
+  review (`THROW 51026`) or any site asks for review (`THROW 51027`).
+- **From review** (`architecture-reviewer`, `site-isolation-auditor`, `api-contract-checker`, `test-gap-analyzer`; no
+  blocker, no isolation hole).
+  - **Contract (major):** a keyless re-submit of a waiting post could hear `post-not-ready` after an edit. "Already
+    waiting" is now answered right after the trash check, before the address and readiness are judged.
+  - **Architecture:** any publish of a post in review now clears it, even an unchanged update (`changed: true`, no
+    revision, no build message), so a plain Publish of a waiting post never leaves it in the queue.
+    - `PostReview.CanReview` and `MayNeedReview` hold the role rules.
+    - The policy is read only for an Author.
+    - The data layer stages the site change.
+    - One type per file.
+    - The site role cache is keyed by site and account.
+  - **Docs:** the publish, unpublish, schedule, and delete descriptions now say what happens to a review; a misplaced
+    `SiteErrors` doc comment was put back.
+  - **Two-site tests added:** the Worker's re-check reads the entered site's role and policy (the shared account
+    as Author on A and Owner on B), a message naming B's post in A is stale, and a role change on B changes nothing on A.
+    Also: the successful policy write inside `AssertTenantRootUnchangedAsync`, the shared account on the policy route,
+    and the shared account's queue.
+  - **Other tests added:** a lost policy save drops its audit entry; a stale approval of a live update; one build
+    message per approval and none for an unchanged one; turning the policy off; the policy answering before
+    `post-already-live`; `MissedReviewRequired` before an unconfirmed address or a blocked post; a note with line
+    breaks; an unknown `review` filter.
+- **Mutations confirmed caught:**
+  - the Author refusal removed fails 3 tests;
+  - publish no longer clearing a review fails 6;
+  - the Worker ignoring the policy fails 4;
+  - a re-submit judged again fails 1.
+- **Recorded, not changed.**
+  - **The policy is read before the post's lock:** an Owner turning it on in that moment lets one Author publish
+    through. A due schedule asks again.
+  - **No index on the review queue** (`(SiteId, ReviewState)`); fine at today's counts.
+  - **`?review=1` and `?status=1` bind as numbers** through MVC's enum binder, though the document declares names only
+    (pre-existing for `status`).
+  - **Not added:** a return landing while an approval freezes recipes (the lock re-checks); the missed-review outcome
+    delivered through the Worker's own outbox processor (the facade and its narrow registration are tested); a save or
+    history restore through the facade leaving the review alone (no save writes those columns).
+- **Hand-offs** (each written into its prompt):
+  - PP5.18: the panel's submit, approve, and return; the queue; the two new missed reasons.
+  - PP10.1: the Owner's switch.
+  - PP18.7: a key's publish under the policy.
+- **Tests.**
+  - `Posts/PostReviewFacadeTests`: roles, policy, refusal orders, approve, return, clearing, the list, the Worker
+    re-check, the Owner's facade and audit, and the lost race.
+  - `TwoSite/PostReviewApiTwoSiteTests` and `TwoSite/PostReviewDueTwoSiteTests`.
+  - `Api/PostReviewApiContractTests`.
+  - `Persistence/PostReviewSchemaTests`: the checks, the note's limit, and the rollback guard both ways.
+  - The pinned inventories, models, and contracts updated.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - The whole C# test project: 5,698 of 5,699. The one failure is PP4.16's recorded `RecipeJsonLdCorpusTests` blocker,
+    untouched here.
+  - `dotnet format --verify-no-changes` on every changed and new C# file: clean.
+  - Four mutations, each caught (above).
+  - Not verified: a walk-through under `aspire run` (no screen in this prompt; the owner's run was not restarted, and
+    its migration job may already have applied `PostReview` to the local database).
+
+### PP5.18 Publish panel and authoring audit - done
 
 ```text
 SCOPE: Add the publish panel (readiness list, publish now, schedule, live URL) and then audit PP5 against
@@ -6797,6 +7355,175 @@ POST-001–010 and BIZ-001. Report the audit only.
 CONSTRAINT: Template H for the panel; Template L for the audit.
 UTILIZATION: design-review, site-isolation-auditor.
 BEHAVIOR: Plan the panel, wait for approval, implement, then return audit findings and checkpoint evidence.
+```
+
+*Hand-off from PP5.14:* the panel calls `/publish` and `/unpublish` with the version the editor last saved, after `PostAutosave.settle`; shows `publishing` as on its way (it stays so until PP7.12); reads readiness again after a `post-not-ready`; and sends a new `Idempotency-Key` after any refusal, since refusals are replayed for their key.
+
+*Hand-off from PP5.16:* the panel's "schedule" calls `/schedule` with `{ version, date, time }` in the site's zone (the answer's `timeZone`, `localDate`, `localTime`: show the resolved local time, which differs from the one asked for on a daylight saving gap) and `/unschedule` to cancel. A post `scheduled` whose `scheduledAt` has passed by more than a minute or two was missed (the Worker logged why): say so plainly, show the readiness list, and offer publish now or a new time. Disable scheduling for `publishing`/`published` posts (`post-already-live`). Plus the PP5.15 hand-offs: "your old address now leads here" and a restore that takes a new address.
+
+*Hand-off from PP5.13:* the readiness list reads `GET …/posts/{postId}/readiness` (a client reader that accepts only the
+values it knows, showing an unknown code's message by its severity), and places each item on the field or block its path
+names; paths are relative to the post's content, so a body item is placed on its block, not under the editor (PP5.11's
+hand-off).
+
+*Hand-off from PP5.17:* the review workflow's actions belong in the panel. Read the site's `reviewRequired` (`GET …/sites/{siteSlug}`) and the caller's `role`: for an Author on a blog that asks for review, offer "Submit for review" (`POST …/posts/{postId}/submit`, `{ version }`) in place of publish and schedule, which answer 403 `review-required`; anyone may submit otherwise. An Editor or Owner sees a submitted post's "Approve" (`/approve`, `{ version }`, answers as publish does) and "Send back" (`/return`, `{ version, note }`, a note up to 1,000 characters with line breaks). Show the post's `review`, `reviewNote` (to its author, plainly, until they submit again), and `reviewChangedAt`; a reviewer's queue is the list's `review=submitted`. `post-not-submitted` means someone else already answered: reload. `post-scheduled` asks for the time to be cancelled first. Two new missed reasons for a passed schedule: the blog now asks for review (`MissedReviewRequired`) and an Author no longer the post's author (`MissedNotTheirs`); word them plainly and offer submit, or publish now for an Editor.
+
+*PP5.18 delivery note (2026-11-30):* the panel's plan was approved with its three recommendations: the old address is found
+through the history routes that exist (no contract change); a trash put-back that takes a new address is not built here;
+the review queue is a tab on the post list. The panel is delivered. The heading stayed unmarked, as
+PP4.16's did, until the audit's blocker was fixed and its "previews" had an owner ("After the audit", below). No server code, route, schema, or contract changed.
+
+- **Shipped.**
+  - `features/posts/publish/`: the drawer and its pure decisions (`publish-panel-state.ts`). The frontend spec has the detail.
+  - `PostAutosave.act` and `refresh`; History's restore now runs through `act`. `BlockEditor.goToBlock`.
+  - The client reads readiness, publish, schedule, and review answers, the post's review fields, and the site's
+    `reviewRequired`, and makes the eight calls.
+  - The editor's Publish button, status pills, missed and sent-back notices; the list's "Waiting for review" tab.
+- **Differs from the plan.** The missed reason is worded as likely, not stated; "Take it down" is for anyone who may
+  publish the post, in every mode; an Author who may publish can still ask for a review first; unexpected states gained
+  "Send the email again" and "Open the recipe".
+- **From review** (`design-review`, `api-contract-checker`, `site-isolation-auditor`). Fixed:
+  - **Design blocker:** a schedule that worked was announced as missed while its tab stayed open. The first fix was wrong
+    too (it took the read at load as the answer); a test that counts the re-read now holds it.
+  - **Contract majors:** a 2xx the client could not read was treated as a refusal; words typed during an action could be
+    dropped, or saved at a version about to move; one list's cursor was sent with the other after a failed try.
+  - **Design majors 1 to 9:** the live link used the address being edited; a refusal after the drawer closed was lost; the
+    missed reason; "Submit it again" for those who cannot; take-down missing; errors out of sight; a refused save worded as
+    a delay; items that led nowhere; the list calling a missed post "Scheduled".
+  - The minors on focus, announcements, wording, a 429's wait, the key kept when nothing was sent, the danger button, and
+    test titles that overclaimed.
+- **Recorded, not changed.**
+  - `author-missing` says "Choose who this post is by", which no screen offers (audit, high 2).
+  - An unread enum value (a new `PostStatus`) makes the whole answer unreadable, as the frontend spec says it does.
+  - `site-role-required` mid-session says to reload the page; the site is not read again in place.
+  - Text being saved at the moment the Worker publishes is a `post-changed` conflict, so the person is asked which copy to keep
+    although only the status moved. `act` and `refresh` tell the two apart; the save path (PP5.11) does not.
+  - A disclosure primitive, `.visually-hidden`, and section headings repeat local CSS.
+- **Hand-offs,** each placed since: a put-back that takes a new address (PP5.21); a byline choice for Editors (PP5.19, PP5.20);
+  the Worker's missed outcome on the post (noted under PP5.20).
+- **Verification.**
+  - `npm run lint`: clean. `ng build` and `check:admin-build`: 7 documents, no inline script. Prettier: clean but for nine
+    `@pantrypress/ui` files not touched here.
+  - `npm test`: ui 193, admin 863 (54 new), site 1, all passed.
+  - Playwright: the whole suite, 375 passed and 18 skipped (the phone tests outside Chromium), in Chromium, Firefox, and
+    WebKit; one unused import was removed after it, and `post-publish.e2e.ts` run again (41 passed, 4 skipped).
+  - Nine mutations of the panel, autosave, and list, each caught.
+  - `dotnet build`: 0 warnings, 0 errors. `dotnet test`: 5,698 of 5,699; the failure is the audit's blocker.
+  - **Not verified:** a walk-through under `aspire run` (the owner's run was not restarted); Safari itself; a screen reader.
+
+*PP5 audit (Template L, report only, 2026-11-30):* against POST-001 to POST-010 and BIZ-001. Nothing was fixed by it.
+
+*After the audit (2026-11-30):* the owner approved its three recommendations.
+- **The blocker is fixed** (PP4.16's note says how). The whole C# suite passes: 5,719 of 5,719.
+- **Medium 1 is closed:** `PostsTwoSiteTests.Each_list_filter_sees_only_the_entered_sites_posts` (search, status, review, author,
+  and the trash, with a cursor and without), and over the route
+  `PostsApiTwoSiteTests.A_search_or_filter_holds_only_the_sites_own_posts` and `A_filtered_list_tells_an_outsider_nothing`.
+  Dropping the site filter from any one of the four branches fails three of them.
+- **The unowned work has prompts:** PP5.19 to PP5.22 (the byline, a put-back that takes a new address, deleting and the
+  trash) and PP7.13b and PP7.13c (post preview, after the renderer). POST-008 moves to PP7 in the requirements, and
+  "previews" from PP5.18's checkpoint to PP7.14's. The featured image stays PP6.1's, "live" PP7.12's, and the missed outcome on
+  the post is a hand-off under PP5.20.
+
+- **Blocker.**
+  - **The C# suite is red:** `RecipeJsonLdCorpusTests.Every_approved_file_has_its_case` (`RecipeJsonLdCorpusTests.cs:73`), PP4.16's
+    blocker, still open after PP5.
+- **High.**
+  1. **POST-008 (preview) has no prompt and no code.** It is named only in `pantrypress-requirements.md:470` and ADR 0004; the
+     phase table gives PP5 "preview" and PP5.18's checkpoint row says "previews". PP10.6 and PP10.7 preview design settings,
+     not a post. It needs the renderer, so an owner prompt belongs after PP7.
+  2. **POST-004 is partly met.** There is no featured or pinnable image (PP6.1 owns them) and the author cannot be chosen
+     (`post-editor.html`, the byline sentence; no owner). The check still tells the blogger to choose one
+     (`PostReadinessCheck.cs:270`).
+  3. **BIZ-001's "live" is not met, by design until PP7.** Publishing is one confirmed action (`post-publish.e2e.ts`), and the
+     post stays `publishing`: nothing confirms a build (PP7.12).
+- **Medium.**
+  1. **The post list's search and filters have no two-site test** (tenancy.md's floor). `PostRepository.cs:88-154` reads correct;
+     `PostsTwoSiteTests.cs:139-155` runs only `PostListFilter.All`. Recipes has these tests
+     (`RecipesApiTwoSiteTests.cs:324, 345`).
+  2. **A post can be deleted only through the API.** No admin client call deletes, and no screen lists or searches the trash
+     (`post-list.ts:37`, "for a later prompt"); none is planned. A put-back whose address was taken still dead-ends (`RESTORE_TAKEN`).
+  3. **POST-006's "missing featured image" is not checked** (PP6.1 owns it).
+- **Low** (all test or record gaps from `site-isolation-auditor`; no hole found).
+  - Twin ids on post PUT with refile, DELETE, put-back, history restore, and unschedule.
+  - Outsiders on every CRUD route, list and create included (`PostsApiTwoSiteTests.cs:123-139, 287-293`).
+  - "No site throws" for the zone, review-policy, and role contracts and the revision and redirect reads.
+  - "Another slug throws" for the publish, schedule, review, post, and policy facades.
+  - A cross-site key on save, schedule, review, and policy; both sites' due messages through one `OutboxProcessor` batch;
+    `FindOwnedAsync`'s floor.
+  - Admin fakes that discard the slug, and no test of switching site with the editor open.
+  - `SaveDraftRevisionAsync` is public, uncalled outside tests, and takes no caller (`PostRevisionsFacade.cs:28`).
+  - PP19.11a's prompt does not list `PostRevisions`, `PostTerms`, and `PostTermLinks`.
+- **Traceability.**
+
+  | Requirement | Standing | Evidence |
+  | --- | --- | --- |
+  | POST-001 | Met | `BlockDocumentReaderTests`, `BlockDocumentJsonTests`, `BlockDocumentExampleTests` |
+  | POST-002 | Met in the editor; photos wait for PP6 | `block-editor-engine.spec.ts`, `block-editor.e2e.ts` |
+  | POST-003 | Met | `post-autosave.spec.ts`, `post-history.e2e.ts`, `PostRevisionsFacadeTests`, `PostRevisionDiffTests` |
+  | POST-004 | Partly (high 2) | `PostsFacadeTests`, `post-editor.e2e.ts` |
+  | POST-005 | Met to `publishing` (high 3) | `PostPublishingFacadeTests`, `PostScheduleFacadeTests`, `PostScheduleWorkerTests`, `post-publish.e2e.ts` |
+  | POST-006 | Met but for images (medium 3) | `PostReadinessCheckTests`, `PostReadinessFacadeTests`, `post-publish.e2e.ts` |
+  | POST-007 | Recorded; served by PP8.9 | `PostRedirectsTests`, `PostRedirectsFacadeTests` |
+  | POST-008 | **Not met** (high 1) | none |
+  | POST-009 | Not PP5's: PP7 and PP9 | none |
+  | POST-010 | Met; the Owner's switch is PP10.1's | `PostReviewFacadeTests`, `PostReviewApiTwoSiteTests`, `post-publish.e2e.ts` |
+  | BIZ-001 | Partly (high 3) | `post-publish.e2e.ts` |
+
+- **Checkpoint** ("writes a post with a recipe card, autosaves, restores a revision, previews, schedules, and publishes"): each
+  but "previews" is shown by a suite of its own (`block-editor`, `post-editor`, `post-history`, `post-publish`), against a stand-in
+  API, with the server side in the C# suite. No single run joins them, and none ran against the real API in a browser.
+- **Not verified:** the walk-through under `aspire run`; OpenAPI diffed against the client; migrations read in full; the
+  audit reviewers read code and ran nothing (the runs above are this prompt's).
+
+### PP5.19 Names of a blog's writers for bylines
+
+```text
+SCOPE: Add a read that names the members of a site a post may be by - account id and display name, nothing else - for every
+role that may set a byline, and name the author on the post's detail and list.
+CONSTRAINT: POST-004, SITE-010; Template B; add-endpoint.
+RESTRICTION: Never an email address, role, or status; suspended members are not offered. An Author sees only themself. A post
+by an account no longer a member still names its author. The members list stays the Owner's alone.
+UTILIZATION: site-isolation-auditor, api-contract-checker.
+BEHAVIOR: Plan, wait for approval, implement with role and two-site tests.
+```
+
+### PP5.20 Choosing a post's author
+
+```text
+SCOPE: Let an Editor or Owner choose a post's author in the editor, from PP5.19's names.
+CONSTRAINT: POST-004, POST-006; Template H; add-admin-component.
+RESTRICTION: An Author's byline stays a sentence. The readiness item "Choose who this post is by" (author-missing) must lead
+to this box from the publish panel, and not be shown to a person who cannot act on it without saying who can.
+UTILIZATION: design-review, api-contract-checker.
+BEHAVIOR: Plan, wait for approval, implement with component tests and a Playwright flow.
+```
+
+*Hand-off from PP5.18:* the panel's `targetOf` gives `authorId` no place today. The Worker's missed outcome is not on the post,
+so a missed schedule's reason is worded as likely; putting it there is a schema change that needs a prompt of its own if
+wanted.
+
+### PP5.21 Put back with a new address
+
+```text
+SCOPE: Let a post whose address was taken while it was in the trash be put back at another: the restore route takes an
+optional slug, and derives a free one when asked to.
+CONSTRAINT: POST-007, PP5.6, PP5.15; Template B; add-endpoint.
+RESTRICTION: One address, settled as a save settles one (reserved, taken, redirected-from). A post never published owes no
+redirect; one that was owes it only when it is next published. Additive: no body is today's behavior.
+UTILIZATION: site-isolation-auditor, api-contract-checker.
+BEHAVIOR: Plan, wait for approval, implement with two-site and twin-id tests.
+```
+
+### PP5.22 Deleting posts, and the trash
+
+```text
+SCOPE: Delete a post from its editor and from the list, and add the trash tab with put back - at a new address when the old
+one is taken (PP5.21) - and search by title on the list.
+CONSTRAINT: POST-004, SITE-010; Template H; add-admin-component.
+RESTRICTION: Deleting asks first and offers Undo; a post readers see, or are about to, says to take it down first. The trash is
+never emptied. No cursor crosses lists (PP5.18).
+UTILIZATION: design-review, api-contract-checker.
+BEHAVIOR: Plan, wait for approval, implement with component tests, a Playwright flow, and axe in both themes.
 ```
 
 ## PP6 — Media library
@@ -6809,6 +7536,11 @@ alt text, caption, credit, focal point, status).
 CONSTRAINT: MED-001, MED-003; Template C; add-media-feature.
 BEHAVIOR: Plan, wait for approval, migrate, test.
 ```
+
+*Hand-off from PP5.14:* published revisions freeze the photo ids their body names, unchecked. Check them as the site's own where a publish is made (beside the recipe-card backstop), and add the featured and pinnable images to the published snapshot under a new published format.
+
+*Hand-off from PP5.13:* once a post can hold a featured image, the readiness check reports `featured-image-missing` (and the
+recipe's `image-missing`, which the post's image supplies), a new code added to the end of `PostReadinessCode`.
 
 ### PP6.2 Upload to staging
 
@@ -7054,6 +7786,10 @@ switch in this prompt.
 BEHAVIOR: Show the state machine, wait for approval, implement with replay, restart, and isolation tests.
 ```
 
+*Hand-off from PP5.14:* handle `posts.published { postId, revisionId }` and `posts.unpublished { postId }` (Posts' `Contracts/`). Delivery is unordered: decide from the post as it stands - build its latest published revision only while it is `Publishing` or `Published`, remove its page only while it is `Unpublished` - and treat `revisionId` as a hint. Build only from the published revision (format 2: words, filing, pinned recipe revisions, photos), resolving each pinned id through the site filter and treating a miss as missing, never by id alone.
+
+*Hand-off from PP5.15:* a publish that moves a post writes a PostRedirect (table Redirects, Posts) in the same commit as its revision, and posts.published says nothing of it, so the build decides from what stands: the post's page now lives at its latest published revision's slug, and the page data and cached copy at every address its Redirects rows lead from (the previous published revision's slug among them) owe removal and a purge, unless another post is live there. The build may read Redirects and Posts.UpdatedOn (the dateModified, and "Updated on" when set; datePublished is FirstPublishedAt): only a publish writes them, unlike the working copy. Serving the 301s is PP8.9's.
+
 ### PP7.12 Atomic pointer switch, warm-up, and rollback
 
 ```text
@@ -7065,6 +7801,10 @@ RESTRICTION: Readers never see a mix of versions. Keep the last N versions (DECI
 Edge purge is added in PP9.5; until then, local caches only.
 BEHAVIOR: Plan, wait for approval, implement with concurrency tests.
 ```
+
+*Hand-off from PP5.14:* marking the post live moves `Publishing` (4) to `Published` (2), and nothing else does.
+
+*Hand-off from PP5.15:* a post published, moved, and published again before its first build confirms leaves a redirect from an address no reader saw and an "Updated on" date minutes after its first published one, because "last shown" is read as the latest published revision. The redirect is harmless (a live post beats it); if the early date matters, decide it here, where "live" first means something, for example by keeping `UpdatedOn` empty until a post has been `Published`.
 
 ### PP7.13 Page-data read endpoint
 
@@ -7102,10 +7842,35 @@ UTILIZATION: public-site-reviewer.
 BEHAVIOR: Plan, wait for approval, implement with tests per status and with the site API stopped.
 ```
 
+### PP7.13b Post preview token and page data
+
+```text
+SCOPE: Issue a signed, expiring, site-bound preview token for one post's working copy, and let the page-data endpoint build
+that route's page data from it, in memory, when the SSR server presents a valid token.
+CONSTRAINT: POST-008, PP-D04, PSEC-001; sites.md ("Preview"); Template B.
+RESTRICTION: Drafts never reach stored page data, the pointer, Redis, the LRU, or the edge: a preview is private, no-store, and
+noindex. A token names its site and post, reads nothing else, and is refused for another site's host. Issuing follows the
+post's own reach (SITE-010). No model call, no SQL from the SSR server.
+UTILIZATION: site-isolation-auditor, public-site-reviewer, api-contract-checker.
+BEHAVIOR: Plan, wait for approval, implement with expiry, tampering, and two-site tests including the host-header tricks.
+PP10.7 reuses the token for design drafts.
+```
+
+### PP7.13c Preview in the post editor
+
+```text
+SCOPE: Add Preview beside Publish in the post editor and in the publish panel: save first, then open the draft as readers
+would see it.
+CONSTRAINT: POST-008, BIZ-001; Template H; add-admin-component.
+RESTRICTION: Never the primary action. Says it is a preview only the blogger can open, and when its link stops working.
+UTILIZATION: design-review.
+BEHAVIOR: Plan, wait for approval, implement with a Playwright flow.
+```
+
 ### PP7.14 Renderer audit and golden-file policy
 
 ```text
-SCOPE: Audit PP7 against RND-001–008, ARCH-003–007, 012, 013, THM-001 (Market preset), and THM-007, and document the
+SCOPE: Audit PP7 against RND-001–008, POST-008, ARCH-003–007, 012, 013, THM-001 (Market preset), and THM-007, and document the
 golden-file update policy. Report only, except the policy document.
 CONSTRAINT: Template L.
 UTILIZATION: public-site-reviewer, architecture-reviewer, test-gap-analyzer.
@@ -7246,6 +8011,8 @@ CONSTRAINT: SEO-003; Template B; add-public-endpoint for serving.
 RESTRICTION: Redirects are site-scoped. Only same-site or https absolute targets.
 BEHAVIOR: Plan, wait for approval, implement with loop, chain, and isolation tests.
 ```
+
+*Hand-off from PP5.15:* the table is `Redirects` (`PostRedirect`, Posts module): `FromSlug` to a **post id**, never to an address, written only by that post's publishes under its lock, unique per `(SiteId, PostId, FromSlug)` and not per address, because two posts may each have left the same one. Serve by these rules: a post live at a path always beats a redirect from it (which also settles the one race PP5.15 leaves, a redirect from an address another post went live at first); among several redirects from one address to live posts, the newest wins; a redirect to a post that is not live serves nothing. Manual redirects (a path or an https target) need a target column and an "exactly one target" check, a move of the type out of Posts if the manager is a module of its own, and a reserved-word rule for `FromSlug` (PP8's routes come first). Renamed categories and tags leave no redirect yet (PP5.5's hand-off), nor does a site page (PP10). The page build owes the old path's purge when a redirect is made (PP7.11), and serves redirects from page data it builds from this table, never from SQL on a reader's request.
 
 ### PP8.10 Search index build
 
@@ -7490,6 +8257,8 @@ CONSTRAINT: Template H; frontend.md.
 RESTRICTION: No HttpClient in components.
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
+
+*Hand-off from PP5.17:* the Owner's review switch ("Authors' posts need a review before they go live") belongs in this area: `PUT /api/v1/sites/{siteSlug}/review-policy` with `{ reviewRequired }` (Owner only, `[Idempotent]`, `changed: false` on a repeat, 409 `site-changed` on a concurrent change), read back as the site's `reviewRequired`. Say plainly that turning it off leaves waiting posts waiting, and that an author's schedule set before it was turned on will not publish. PP10.4's settings update writes the same `Sites` row, so it should answer a lost race with the same `site-changed`.
 
 ### PP10.2 Site overview screen
 
@@ -8104,6 +8873,8 @@ RESTRICTION: Never delete content. Every transition is audited and notified.
 BEHAVIOR: Plan, wait for approval, implement with fixed-clock tests.
 ```
 
+*Hand-off from PP5.16:* a post set for later is published by the Worker when its time comes, from an outbox message that may have waited up to two years (`posts.schedule-due`, `PostScheduledPublishingFacade`). Today only a deleted site stops it (the entered site's membership check answers no). Decide what a `ReadOnly`, `Suspended`, or `Offline` site's pending schedule does when it comes due - missed, or held until the site is live again - and make the schedule route refuse as the other admin writes will.
+
 ### PP14.12 Operator overrides
 
 ```text
@@ -8418,6 +9189,15 @@ the editor.
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
 
+*Hand-off from PP5.14:* `IPostPublishingFacade` takes the signed-in account and a site slug; the publishing API needs a key-scoped way into the same facade, a decision on whose confirmed address gates publishing, its own audit, and a decision on whether `PostStatus` is open-ended before it reports status.
+
+*Hand-off from PP5.17:* a blog may ask for Authors' posts to be reviewed (`Sites.ReviewRequired`, read through `ISiteReviewPolicy`); decide whether a key's publish and schedule are an Author's under the policy (refused `review-required`, or submitted for review instead), an Editor's, or decided by the key's creator's role - and say so in the Publish Format's documentation.
+
+*Hand-off from PP5.16:* scheduling through the publishing API owes its own way into `IPostScheduleFacade` (which takes the signed-in account and reads the site's zone through `ISiteTimeZone`), a decision on whose confirmed address a key's schedule carries in `posts.schedule-due` (its `accountId`), and the same `post-already-live` answer.
+
+*Hand-off from PP5.13:* `IPostReadinessFacade` takes the signed-in account; a key-authenticated caller has none, so this
+prompt owes a key-scoped way into the same check and a recorded decision on whose confirmed address gates publishing.
+
 ### PP18.8 Media ingest
 
 ```text
@@ -8606,6 +9386,10 @@ the same way and for the same reasons: no foreign key, no account-led index, so 
 `// Cross-site:`) or a reviewed raw statement over a table scan, never found through memberships (the account's are gone
 first). A cleared post is a post with no author, like one from the publishing API or an import. If PP5.4 or PP5.14 ever
 freezes the author into an append-only revision, this paragraph must say how erasure reaches it; PP5.3 asks them not to.
+
+*Hand-off from PP5.15:* site erasure lists `Redirects` itself (no foreign key to `Sites`) and removes its rows before `Posts`, whose key it references with `Restrict`. It holds no account data.
+
+*Hand-off from PP5.16:* a pending `posts.schedule-due` message carries the scheduler's account id in its payload until it is delivered (then the payload is cleared). Erasing an account owes those pending payloads too - or a decision that an id with no account behind it is harmless there, since the handler then answers the schedule as missed (`AccountNotFound` reads as unconfirmed).
 
 ### PP19.12 Reader data requests
 

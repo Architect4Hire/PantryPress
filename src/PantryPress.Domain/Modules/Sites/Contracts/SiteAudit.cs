@@ -28,6 +28,12 @@ public static class SiteAudit
     /// <summary>An Owner removed a member, or left the site themselves (PP2.11b).</summary>
     public const string MemberRemoved = "site.member-removed";
 
+    /// <summary>
+    /// An Owner turned the review policy on or off (POST-010; PP5.17): who may publish on the site changed. The reason records
+    /// it in one fixed form, <c>review:{was}->{now}</c>, each <c>on</c> or <c>off</c>.
+    /// </summary>
+    public const string ReviewPolicyChanged = "site.review-policy-changed";
+
     /// <summary>The target kind for a site.</summary>
     public const string TargetKind = "site";
 
@@ -54,6 +60,10 @@ public static class SiteAudit
     public static AuditEvent RoleChanged(AccountId owner, AccountId member, SiteRole was, SiteRole now) =>
         new(MemberRoleChanged, AuditActor.Account(owner.Value), AccountAudit.Target(member), $"role:{RoleCode(was)}->{RoleCode(now)}");
 
+    /// <summary>An Owner turning the review policy from <paramref name="was"/> to <paramref name="now"/> on <paramref name="site"/>.</summary>
+    public static AuditEvent ReviewPolicySet(AccountId owner, SiteId site, bool was, bool now) =>
+        new(ReviewPolicyChanged, AuditActor.Account(owner.Value), Target(site), $"review:{OnOff(was)}->{OnOff(now)}");
+
     /// <summary>An Owner removing <paramref name="member"/>, who is the Owner themselves when they leave.</summary>
     public static AuditEvent Removed(AccountId owner, AccountId member) =>
         new(MemberRemoved, AuditActor.Account(owner.Value), AccountAudit.Target(member));
@@ -66,4 +76,6 @@ public static class SiteAudit
         SiteRole.Author => "author",
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Not a site role."),
     };
+
+    private static string OnOff(bool value) => value ? "on" : "off";
 }

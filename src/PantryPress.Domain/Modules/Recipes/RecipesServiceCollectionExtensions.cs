@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Modules.Recipes.Contracts;
 using PantryPress.Domain.Modules.Recipes.DataLayer;
@@ -18,7 +19,8 @@ public static class RecipesServiceCollectionExtensions
     /// site the request entered. It reads pasted ingredient and step lists for review (PP4.6) through
     /// <see cref="IRecipePasteFacade"/>, which touches no store, and creates, reads, lists, saves, archives, restores, and
     /// duplicates recipes (PP4.11) through <see cref="IRecipesFacade"/>, which asks Sites the caller's role, and previews a
-    /// recipe's sizes, unit systems, and search issues for the editor (PP4.15) through <see cref="IRecipePreviewFacade"/>.
+    /// recipe's sizes, unit systems, and search issues for the editor (PP4.15) through <see cref="IRecipePreviewFacade"/>, and
+    /// answers a post's readiness check about the recipes its cards name (PP5.13) through <see cref="IRecipeReadiness"/>.
     /// The host also registers <c>PantryPressDbContext</c>, the clock, and the Sites module. ApiService is the first host to call this
     /// (PP4.6); no route freezes a revision until PP5.14.
     /// </summary>
@@ -40,6 +42,27 @@ public static class RecipesServiceCollectionExtensions
         services.AddScoped<IRecipesFacade, RecipesFacade>();
         services.AddScoped<IValidator<RecipePreviewQuery>, RecipePreviewQueryValidator>();
         services.AddScoped<IRecipePreviewFacade, RecipePreviewFacade>();
+        services.AddScoped<IRecipeReadiness, RecipeReadinessFacade>();
+        return services;
+    }
+
+    /// <summary>
+    /// What a post's publish asks of Recipes and nothing more (PP5.16): the readiness of the recipes its cards name
+    /// (<see cref="IRecipeReadiness"/>) and their freeze as published revisions (<see cref="IRecipeRevisionsFacade"/>), on the
+    /// site the scope entered. For the Worker, which publishes a post whose time has come and has no recipe route. Each is a
+    /// TryAdd, so a host that also registers <see cref="AddRecipes"/> calls that first, and this then adds nothing.
+    /// </summary>
+    public static IServiceCollection AddRecipePublishing(this IServiceCollection services)
+    {
+        services.AddSiteContext();
+        services.TryAddScoped<RecipeRepository>();
+        services.TryAddScoped<RecipeRevisionRepository>();
+        services.TryAddScoped<RecipesUnitOfWork>();
+        services.TryAddScoped<RecipeRevisionsDataLayer>();
+        services.TryAddScoped<RecipesDataLayer>();
+        services.TryAddScoped<IValidator<CreateRecipeRevisionRequest>, CreateRecipeRevisionRequestValidator>();
+        services.TryAddScoped<IRecipeRevisionsFacade, RecipeRevisionsFacade>();
+        services.TryAddScoped<IRecipeReadiness, RecipeReadinessFacade>();
         return services;
     }
 }

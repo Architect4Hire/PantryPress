@@ -294,4 +294,33 @@ internal sealed class SitesUnitOfWork(PantryPressDbContext db, ISiteContext site
             IF @granted < 0 THROW 51011, 'The application lock was not granted.', 1;
             """,
             cancellationToken);
+
+    /// <summary>
+    /// Saves a change the facade staged to the site's own settings - with its audit entry - and answers whether the site now
+    /// holds <paramref name="settled"/> (PP5.17). A save from a stale read fails on the site's version and stages nothing
+    /// for a later save; the site is then read again, and holding the value asked for is a save - another request set the
+    /// same value, or this one's commit landed before a fault the context retried - while holding another is a refusal.
+    /// What nothing explains is thrown.
+    /// </summary>
+    /// <param name="site">The site the request entered.</param>
+    /// <param name="settled">Whether the site now asks for review: the one setting this saves today.</param>
+    public async Task<bool> SaveReviewPolicyAsync(SiteId site, bool settled, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception failure) when (failure is DbUpdateConcurrencyException or RetryLimitExceededException)
+        {
+            // Nothing staged may go out with a later save: not the change, and not its audit entry.
+            db.ChangeTracker.Clear();
+            var now = await db.Set<Site>()
+                .AsNoTracking()
+                .Where(s => s.Id == site && s.Status != SiteStatus.Deleted)
+                .Select(s => (bool?)s.ReviewRequired)
+                .SingleOrDefaultAsync(cancellationToken);
+            return now == settled;
+        }
+    }
 }

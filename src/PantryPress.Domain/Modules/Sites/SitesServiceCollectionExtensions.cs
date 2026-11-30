@@ -56,7 +56,11 @@ public static class SitesServiceCollectionExtensions
         services.AddScoped<IValidator<ListSitesQuery>, ListSitesQueryValidator>();
         services.AddScoped<IValidator<SlugAvailabilityQuery>, SlugAvailabilityQueryValidator>();
         services.AddScoped<ISiteMembershipFacade, SiteMembershipFacade>();
+        services.AddScoped<ISiteReviewPolicy, SiteReviewPolicyReader>();
+        services.AddScoped<ISiteTimeZone, SiteTimeZoneFacade>();
         services.AddScoped<ISitesFacade, SitesFacade>();
+        services.AddScoped<IValidator<SetReviewPolicyRequest>, SetReviewPolicyRequestValidator>();
+        services.AddScoped<ISiteReviewPolicyFacade, SiteReviewPolicyFacade>();
 
         services.AddScoped<SiteInvitationRepository>();
         services.AddScoped<SiteInvitationTokens>();
@@ -87,6 +91,24 @@ public static class SitesServiceCollectionExtensions
         services.TryAddScoped<SiteHostMapDataLayer>();
         services.AddScoped<IPublicSiteResolution, PublicSiteResolution>();
         services.AddScoped<IPublicSitesFacade, PublicSitesFacade>();
+        return services;
+    }
+
+    /// <summary>
+    /// Membership on the site a scope entered, and nothing else of the module (PP5.16): for the Worker, which publishes a
+    /// post whose time has come and asks whether the account that set it is still an active member of that site, with what
+    /// role (<see cref="ISiteMembershipFacade.ActiveRoleAsync"/>), and whether the site asks for Authors' posts to be
+    /// reviewed (<see cref="ISiteReviewPolicy"/>, PP5.17). No cache, no zone, no writes. Each is a TryAdd, so a host that
+    /// also registers <see cref="AddSites"/> calls that first, and this then adds nothing.
+    /// </summary>
+    public static IServiceCollection AddSiteMembership(this IServiceCollection services)
+    {
+        services.AddSiteContext();
+        services.TryAddScoped<SiteRepository>();
+        services.TryAddScoped<SiteMemberRepository>();
+        services.TryAddScoped<SiteMembershipDataLayer>();
+        services.TryAddScoped<ISiteMembershipFacade, SiteMembershipFacade>();
+        services.TryAddScoped<ISiteReviewPolicy, SiteReviewPolicyReader>();
         return services;
     }
 

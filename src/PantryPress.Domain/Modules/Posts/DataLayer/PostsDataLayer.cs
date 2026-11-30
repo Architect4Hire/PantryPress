@@ -15,6 +15,7 @@ internal sealed class PostsDataLayer(
     PostRepository posts,
     PostRevisionRepository revisions,
     PostTermRepository terms,
+    PostRedirectRepository redirects,
     PostsUnitOfWork unitOfWork)
 {
     /// <inheritdoc cref="PostsUnitOfWork.RunLockedAsync{T}(Func{CancellationToken, Task{T}}, CancellationToken)"/>
@@ -40,9 +41,18 @@ internal sealed class PostsDataLayer(
     public Task<bool> SlugHeldAsync(string slug, PostId? except, CancellationToken cancellationToken) =>
         posts.SlugHeldAsync(slug, except, cancellationToken);
 
-    /// <inheritdoc cref="PostRepository.HeldSlugsAsync"/>
-    public Task<IReadOnlyList<string>> HeldSlugsAsync(IReadOnlyCollection<string> slugs, CancellationToken cancellationToken) =>
-        posts.HeldSlugsAsync(slugs, cancellationToken);
+    /// <summary>
+    /// Which of <paramref name="slugs"/> a derived address must pass over: those a post of the site is at
+    /// (<see cref="PostRepository.HeldSlugsAsync"/>), and those a redirect still leads from
+    /// (<see cref="PostRedirectRepository.HeldFromSlugsAsync"/>, PP5.15), so a new post titled like an old one is never
+    /// put where the old one's readers are still sent. An address the blogger sends is checked against posts alone.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> HeldSlugsAsync(IReadOnlyCollection<string> slugs, CancellationToken cancellationToken)
+    {
+        var held = await posts.HeldSlugsAsync(slugs, cancellationToken);
+        var redirected = await redirects.HeldFromSlugsAsync(slugs, cancellationToken);
+        return [.. held.Union(redirected, StringComparer.Ordinal)];
+    }
 
     /// <inheritdoc cref="PostRepository.ListPageAsync"/>
     public async Task<IReadOnlyList<PostListed>> ListPageAsync(
@@ -97,4 +107,21 @@ internal sealed class PostsDataLayer(
 
     /// <summary>Stages a new revision, saved when the attempt it was staged in commits.</summary>
     public void StageRevision(PostRevision revision) => revisions.Add(revision);
+
+    /// <inheritdoc cref="PostRevisionRepository.FindContentAsync"/>
+    public Task<PostRevisionContent?> FindRevisionContentAsync(
+        PostRevisionId revision,
+        PostId post,
+        CancellationToken cancellationToken) =>
+        revisions.FindContentAsync(revision, post, cancellationToken);
+
+    /// <inheritdoc cref="PostRedirectRepository.ForPostAsync"/>
+    public Task<IReadOnlyList<PostRedirect>> RedirectsToAsync(PostId post, CancellationToken cancellationToken) =>
+        redirects.ForPostAsync(post, cancellationToken);
+
+    /// <summary>Stages a new redirect, saved when the attempt it was staged in commits.</summary>
+    public void StageRedirect(PostRedirect redirect) => redirects.Add(redirect);
+
+    /// <summary>Stages a redirect's removal, saved when the attempt it was staged in commits.</summary>
+    public void StageRedirectRemoved(PostRedirect redirect) => redirects.Remove(redirect);
 }

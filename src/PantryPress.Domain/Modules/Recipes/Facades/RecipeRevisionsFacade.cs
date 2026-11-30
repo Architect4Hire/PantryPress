@@ -62,4 +62,62 @@ internal sealed class RecipeRevisionsFacade(
             },
             cancellationToken);
     }
+
+    public async Task<IReadOnlyList<RecipePublishedForPost>> PublishForPostAsync(
+        IReadOnlyList<RecipeId> recipes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(recipes);
+        var asked = recipes.Distinct().ToList();
+        if (asked.Count == 0)
+        {
+            return [];
+        }
+
+        // One id per recipe, minted before any attempt, so a retry of a commit that landed meets its own revisions.
+        var ids = asked.ToDictionary(recipe => recipe, _ => new RecipeRevisionId(Guid.NewGuid()));
+        var now = clock.UtcNow;
+        const RecipeRevisionKind kind = RecipeRevisionKind.Published;
+
+        var frozen = await data.RunLockedAsync(
+            async token =>
+            {
+                var answers = new Dictionary<RecipeId, RecipePublishedForPost>();
+
+                // Locked in id order, as every call that locks more than one recipe does.
+                foreach (var recipeId in asked.OrderBy(id => id.Value))
+                {
+                    if (await data.FindLockedAsync(recipeId, token) is not { } recipe)
+                    {
+                        continue;
+                    }
+
+                    var copy = await data.ReadWorkingCopyAsync(recipe, token);
+                    var readiness = RecipePreviewer.Readiness(copy);
+                    var id = ids[recipeId];
+                    if (await data.FindNumberAsync(id, token) is { } landed)
+                    {
+                        answers[recipeId] = new(new RecipeRevisionCreated(id, landed, kind, Created: true), readiness);
+                        continue;
+                    }
+
+                    var document = RecipeSnapshotJson.Write(copy.ToSnapshot());
+                    if (await data.FindLatestAsync(recipeId, kind, token) is { } latest
+                        && RecipeRevisionRules.IsRepeat(latest.ContentHash, document.Hash))
+                    {
+                        answers[recipeId] = new(new RecipeRevisionCreated(latest.Id, latest.Number, kind, Created: false), readiness);
+                        continue;
+                    }
+
+                    var number = RecipeRevisionRules.NextNumber(await data.FindLatestNumberAsync(recipeId, token));
+                    data.StageRevision(RecipeRevisionRules.NewRevision(id, recipeId, number, kind, document, now));
+                    answers[recipeId] = new(new RecipeRevisionCreated(id, number, kind, Created: true), readiness);
+                }
+
+                return answers;
+            },
+            cancellationToken);
+
+        return [.. asked.Where(frozen.ContainsKey).Select(recipe => frozen[recipe])];
+    }
 }

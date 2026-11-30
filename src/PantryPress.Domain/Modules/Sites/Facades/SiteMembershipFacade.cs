@@ -17,8 +17,9 @@ internal sealed class SiteMembershipFacade(
     // "Pie" and "pie" are one lookup and no account ever reads another's answer.
     private readonly Dictionary<(AccountId Account, string Slug), SiteMembership?> _found = [];
 
-    // The same, for a question about somebody else's standing on the site this request entered.
-    private readonly Dictionary<AccountId, bool> _members = [];
+    // The same, for a question about somebody else's standing on the site this scope entered. Keyed by the site too, though
+    // a scope enters one site at most, so no answer could ever be read back for another.
+    private readonly Dictionary<(SiteId Site, AccountId Account), SiteRole?> _members = [];
 
     public async Task<SiteMembership?> FindAsync(AccountId account, string siteSlug, CancellationToken cancellationToken)
     {
@@ -64,17 +65,20 @@ internal sealed class SiteMembershipFacade(
         return membership;
     }
 
-    public async Task<bool> IsActiveMemberAsync(AccountId account, CancellationToken cancellationToken)
+    public async Task<bool> IsActiveMemberAsync(AccountId account, CancellationToken cancellationToken) =>
+        await ActiveRoleAsync(account, cancellationToken) is not null;
+
+    public async Task<SiteRole?> ActiveRoleAsync(AccountId account, CancellationToken cancellationToken)
     {
-        // Required, never optional: the site is the one the route's policy entered, so this cannot be asked before a
-        // request has a site and cannot be asked about any other.
+        // Required, never optional: the site is the one the route's policy or the outbox delivery entered, so this cannot be
+        // asked before a scope has a site and cannot be asked about any other.
         var entered = site.Required;
-        if (!_members.TryGetValue(account, out var member))
+        if (!_members.TryGetValue((entered, account), out var role))
         {
-            member = await data.IsActiveMemberAsync(entered, account, cancellationToken);
-            _members[account] = member;
+            role = await data.FindActiveRoleAsync(entered, account, cancellationToken);
+            _members[(entered, account)] = role;
         }
 
-        return member;
+        return role;
     }
 }

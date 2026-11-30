@@ -21,7 +21,9 @@ surfaces, pre-release policy, idempotency answers). Read it before changing a ro
 - Cursor pagination with `limit` (max 100).
 - Retryable writes opt into `Idempotency-Key` with `[Idempotent]` (signed-in callers only, never on reads, secrets
   `[AnswersWithSecret]`, session-rotating routes, or the internal surface).
-- Dates are UTC ISO 8601. Enums serialize as kebab-case strings.
+- Dates are UTC ISO 8601. Enums serialize as kebab-case strings. The one exception is a wall-clock value read in the
+  site's zone for scheduling (PP5.16: `date` `yyyy-MM-dd`, `time` `HH:mm`, and their `local…` echoes), always beside the
+  zone's IANA id and the UTC instant it resolved to.
 - Every route belongs to a declared surface (`ApiSurfaces`, `PublicSurface`); the host refuses to start otherwise. A new
   version adds a surface, never edits one. OpenAPI is generated for every surface; the publishing API document is
   published.

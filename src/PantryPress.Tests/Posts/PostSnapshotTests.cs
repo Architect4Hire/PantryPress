@@ -211,7 +211,7 @@ public sealed class PostSnapshotTests
     {
         var json = PostSnapshotJson.Write(Full()).Json;
 
-        Assert.Throws<NotSupportedException>(() => PostSnapshotJson.Read(PostSnapshotJson.CurrentVersion + 1, json));
+        Assert.Throws<NotSupportedException>(() => PostSnapshotJson.Read(PostSnapshotJson.PublishedVersion + 1, json));
         Assert.Throws<NotSupportedException>(() => PostSnapshotJson.Read(0, json));
     }
 

@@ -16,6 +16,7 @@ const DETAIL = {
   ...SUMMARY,
   tagline: 'Pies, mostly',
   timeZone: 'America/Chicago',
+  reviewRequired: false,
   locale: 'en-US',
   createdAt: '2026-10-01T12:00:00Z',
 };
@@ -123,6 +124,10 @@ describe('the site readers', () => {
   it('read a detail, and refuse one missing a field', () => {
     expect(readSiteDetail(DETAIL)).toEqual(DETAIL);
     expect(readSiteDetail({ ...DETAIL, timeZone: undefined })).toBeNull();
+    // Whether the blog asks for review decides what an Author's Publish offers (PP5.17, PP5.18): never guessed.
+    expect(readSiteDetail({ ...DETAIL, reviewRequired: true })?.reviewRequired).toBe(true);
+    expect(readSiteDetail({ ...DETAIL, reviewRequired: undefined })).toBeNull();
+    expect(readSiteDetail({ ...DETAIL, reviewRequired: 'yes' })).toBeNull();
   });
 
   it('read a page, its last page included, and refuse one with a bad item or cursor', () => {

@@ -22,6 +22,15 @@ public interface IOutbox
         where TMessage : IOutboxMessage;
 
     /// <summary>
+    /// Stages <paramref name="message"/> under a new id, due no sooner than <paramref name="availableAt"/>, and returns the
+    /// id (PP5.16): the outbox is then the schedule, so the message is held, claimed, retried, and poisoned exactly as any
+    /// other once it is due, and no Worker scans site data for work. A time already past is due now. A message waiting for
+    /// its time is not counted as backlog, which is measured from when a message became due.
+    /// </summary>
+    Guid Enqueue<TMessage>(TMessage message, SiteScope site, DateTimeOffset availableAt)
+        where TMessage : IOutboxMessage;
+
+    /// <summary>
     /// Stages <paramref name="message"/> under an id the caller chose - one that already names the effect, such as an
     /// email's id, so the handler and the provider can both recognize a redelivery. An id derived from site-local values
     /// (a slug, a route) includes the site, or two sites' messages collide.

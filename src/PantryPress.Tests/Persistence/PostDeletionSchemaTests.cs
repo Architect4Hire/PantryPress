@@ -48,7 +48,7 @@ public sealed class PostDeletionSchemaTests(MigratedDatabase database) : IAsyncL
     [InlineData("[DeletedAt] = '2026-11-25T09:00:00+00:00'")]
     [InlineData("[Status] = 2, [FirstPublishedAt] = '2026-11-26T11:00:00+00:00'")]
     [InlineData("[Status] = 1, [ScheduledAt] = '2026-11-27T11:00:00+00:00'")]
-    [InlineData("[Status] = 3, [FirstPublishedAt] = '2026-11-26T11:00:00+00:00'")]
+    [InlineData("[Status] = 4, [FirstPublishedAt] = '2026-11-26T11:00:00+00:00'")]
     public async Task The_table_refuses_a_deleted_post_that_is_not_a_draft_made_before_it(string set)
     {
         var world = await _harness.SeedAsync("pds-check");
@@ -60,6 +60,21 @@ public sealed class PostDeletionSchemaTests(MigratedDatabase database) : IAsyncL
 
         Assert.Equal(CheckViolation, error.Number);
         Assert.Contains(PostConfiguration.DeletedAtConstraintName, error.Message, StringComparison.Ordinal);
+    }
+
+    // A post taken down first is one no reader sees, so it may be in the trash (PP5.14).
+    [Fact]
+    public async Task The_table_keeps_a_deleted_post_that_was_taken_down_first()
+    {
+        var world = await _harness.SeedAsync("pds-down");
+        var post = PostRows.NewDraft("pds-down");
+        post.DeletedAt = PostRows.Published;
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
+
+        await UpdateAsync(world.A.Id, post, "[Status] = 3, [FirstPublishedAt] = '2026-11-26T11:00:00+00:00'");
+
+        await using var scope = _harness.In(world.A.Id);
+        Assert.Equal(PostStatus.Unpublished, (await Db(scope).Set<Post>().AsNoTracking().SingleAsync(p => p.Id == post.Id)).Status);
     }
 
     // Deleting a post releases its address: the whole point of the filtered index, so a blogger is never told an address

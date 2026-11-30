@@ -33,7 +33,11 @@ internal static class PostDetails
             post.Status,
             post.ScheduledAt,
             post.FirstPublishedAt,
+            post.UpdatedOn,
             post.DeletedAt,
+            post.ReviewState,
+            post.ReviewNote,
+            post.ReviewChangedAt,
             categories,
             tags,
             post.CreatedAt,
@@ -55,7 +59,10 @@ internal static class PostDetails
             post.Status,
             post.ScheduledAt,
             post.FirstPublishedAt,
+            post.UpdatedOn,
             post.DeletedAt,
+            post.Review,
+            post.ReviewChangedAt,
             post.CreatedAt,
             post.UpdatedAt);
     }

@@ -40,7 +40,8 @@ Controller → Facade → Business → DataLayer → Repository | Gateway
 - Money is `decimal` with currency; recipe quantities are exact rationals. Nullable on; warnings as errors.
 - **Outbox (PP1.10):** side effects that must survive a crash are staged with `IOutbox.Enqueue` before the save, carry
   ids not data (≤ 64 KiB), and are delivered only by the Worker through an idempotent handler. Site is
-  `SiteScope.Current` or `SiteScope.None`, never a value.
+  `SiteScope.Current` or `SiteScope.None`, never a value. Work due later is a message held until its time
+  (`Enqueue(…, availableAt)`, PP5.16), never a job that scans site data for what is due.
 - **Idempotency (PP1.9):** replay is host plumbing in ApiService; making the work safe to repeat is the facade's.
 - **Audit (PP1.11):** security and operator actions record an `AuditEvent` immediately before the save: ids and codes
   only, never PII or content, and never changed or removed.

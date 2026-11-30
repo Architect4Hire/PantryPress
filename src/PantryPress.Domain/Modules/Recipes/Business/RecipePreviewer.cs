@@ -73,12 +73,34 @@ internal static class RecipePreviewer
                     [.. g.Steps.Select(s => Step(s, units))]))]))
             .ToList();
 
-        var issues = RecipeJsonLd.Write(snapshot, RecipeJsonLdContext.None).Issues
-            .Select(i => new RecipePreviewIssue(i, RecipeJsonLdIssues.SeverityOf(i), RecipeJsonLdIssues.SourceOf(i)))
-            .OrderBy(i => i.Severity == RecipeJsonLdSeverity.Required ? 0 : 1)
-            .ToList();
+        return new RecipePreview(snapshot.Id.Value, version, offersServings, variants, steps, Issues(snapshot));
+    }
 
-        return new RecipePreview(snapshot.Id.Value, version, offersServings, variants, steps, issues);
+    /// <summary>
+    /// What <paramref name="snapshot"/>'s search result would lack, with no page context, required issues first and the rest
+    /// in the report's own order: the one list the preview and the publish readiness check (POST-006; PP5.13) both rank.
+    /// </summary>
+    public static IReadOnlyList<RecipePreviewIssue> Issues(RecipeSnapshot snapshot) =>
+        [.. RecipeJsonLd.Write(snapshot, RecipeJsonLdContext.None).Issues
+            .Select(i => new RecipePreviewIssue(i, RecipeJsonLdIssues.SeverityOf(i), RecipeJsonLdIssues.SourceOf(i)))
+            .OrderBy(i => i.Severity == RecipeJsonLdSeverity.Required ? 0 : 1)];
+
+    /// <summary>
+    /// How many of <paramref name="snapshot"/>'s ingredient and step groups hold nothing. An empty group is kept while a draft
+    /// is worked on (the PP4.6 hand-off), and the publish readiness check warns about it (POST-006; PP5.13).
+    /// </summary>
+    public static int EmptyGroups(RecipeSnapshot snapshot) =>
+        snapshot.IngredientGroups.Count(g => g.Lines.Count == 0) + snapshot.StepGroups.Count(g => g.Steps.Count == 0);
+
+    /// <summary>
+    /// A recipe's part in a post's readiness (POST-006; PP5.13, PP5.14): what its search result lacks, its empty groups, and
+    /// whether it is archived - read from the working copy, which is exactly what a publish freezes.
+    /// </summary>
+    public static RecipeReadiness Readiness(RecipeWorkingCopy copy)
+    {
+        ArgumentNullException.ThrowIfNull(copy);
+        var snapshot = copy.ToSnapshot();
+        return new RecipeReadiness(snapshot.Id, snapshot.Title, Issues(snapshot), EmptyGroups(snapshot), copy.Recipe.ArchivedAt is not null);
     }
 
     private static ScaledIngredientLine Variant(ScalableIngredientLine line, ScaleFactor factor, RecipePreviewUnits units) => units switch

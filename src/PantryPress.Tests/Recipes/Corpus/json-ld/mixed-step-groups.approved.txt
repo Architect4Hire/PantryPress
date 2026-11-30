@@ -1,6 +1,15 @@
-required: image
-recommended: author, date-published, description, times, recipe-yield, courses, cuisines, keywords, calories
----
+# issues
+required image-missing
+recommended author-missing
+recommended date-published-missing
+recommended description-missing
+recommended times-missing
+recommended yield-missing
+recommended category-missing
+recommended cuisine-missing
+recommended keywords-missing
+recommended calories-missing
+# json-ld
 {
   "@context": "https://schema.org",
   "@type": "Recipe",
@@ -8,7 +17,7 @@ recommended: author, date-published, description, times, recipe-yield, courses, 
   "recipeIngredient": [
     "1 cup warm milk",
     "1 packet yeast",
-    "½ cup brown sugar",
+    "\u00BD cup brown sugar",
     "1 tablespoon cinnamon"
   ],
   "recipeInstructions": [

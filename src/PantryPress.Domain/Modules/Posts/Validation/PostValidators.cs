@@ -52,6 +52,10 @@ internal sealed class ListPostsQueryValidator : AbstractValidator<ListPostsQuery
             .IsInEnum()
             .When(q => q.Status is not null)
             .WithMessage(PostMessages.StatusUnknown);
+        RuleFor(q => q.Review)
+            .IsInEnum()
+            .When(q => q.Review is not null)
+            .WithMessage(PostMessages.ReviewUnknown);
 
         // Read after the search and the status, because the cursor is bound to the list they make: a cursor refused for
         // naming a different list would otherwise be the only thing a caller heard about a search that was itself refused.
@@ -67,7 +71,8 @@ internal sealed class ListPostsQueryValidator : AbstractValidator<ListPostsQuery
     private static bool Asks(ListPostsQuery query) =>
         PostMessages.BeReadable(query.Search)
         && (PostListFilter.NormalizeSearch(query.Search)?.Length ?? 0) <= PostLimits.MaxSearchLength
-        && (query.Status is null || Enum.IsDefined(query.Status.Value));
+        && (query.Status is null || Enum.IsDefined(query.Status.Value))
+        && (query.Review is null || Enum.IsDefined(query.Review.Value));
 }
 
 /// <summary>

@@ -2,6 +2,7 @@ using Aspire.Hosting.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using PantryPress.Domain.Managers.Outbox;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Managers.Time;
@@ -134,6 +135,8 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
                 ["RateLimits:PostSavesPerAccountPerMinute"] = "100000",
                 ["RateLimits:PostCreatesPerAccountPerMinute"] = "100000",
                 ["RateLimits:PostComparesPerAccountPerMinute"] = "100000",
+                ["RateLimits:PostReadinessChecksPerAccountPerMinute"] = "100000",
+                ["RateLimits:PostPublishesPerAccountPerMinute"] = "100000",
                 ["Sites:UnconfirmedAccountSiteLimit"] = "100000",
             };
             foreach (var (key, value) in apiSettings ?? new Dictionary<string, string?>())
@@ -168,6 +171,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
         services.AddSites();
         services.AddRecipes();
         services.AddPosts();
+        services.AddOutbox();
         domainServices?.Invoke(services);
 
         SiteFactory? site = null;

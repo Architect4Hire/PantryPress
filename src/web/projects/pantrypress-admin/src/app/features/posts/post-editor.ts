@@ -5,9 +5,11 @@ import {
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Title } from '@angular/platform-browser';
@@ -25,6 +27,7 @@ import {
   PpPageHeader,
   PpProgress,
   PpSaveStatus,
+  PpStatusPill,
   PpTextarea,
   PpTextField,
   PpToaster,
@@ -48,6 +51,11 @@ import { BlockEditor } from './editor/block-editor';
 import { PostHistory, type VersionChoice } from './history/post-history';
 import { PostAutosave, type VersionRestore } from './post-autosave';
 import { EMPTY_FIELDS, type PostField, type PostFields, POST_LIMITS } from './post-form';
+import { PostPublishPanel } from './publish/post-publish-panel';
+import { isMissed, type ItemTarget, statusPill } from './publish/publish-panel-state';
+
+/** How often the screen looks at the time, so a schedule that passes while it is open is seen. */
+const CLOCK_MS = 30_000;
 
 /** A category's or tag's name, as long as the server takes (`PostTermLimits`). */
 const MAX_TERM_NAME = 60;
@@ -128,9 +136,11 @@ type Terms =
     PpPageHeader,
     PpProgress,
     PpSaveStatus,
+    PpStatusPill,
     PpTextarea,
     PpTextField,
     PostHistory,
+    PostPublishPanel,
     ReactiveFormsModule,
     RouterLink,
   ],
@@ -145,6 +155,8 @@ export class PostEditor {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly toaster = inject(PpToaster);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly editor = viewChild(BlockEditor);
 
   protected readonly limits = POST_LIMITS;
   protected readonly maxTermName = MAX_TERM_NAME;
@@ -181,6 +193,9 @@ export class PostEditor {
   protected readonly historySelection = signal<VersionChoice | null>(null);
   protected readonly confirming = signal<VersionChoice | null>(null);
   protected readonly restoringVersion = signal(false);
+  /** Publishing (PP5.18): the panel, and now, so a schedule that passes while the screen is open is seen. */
+  protected readonly publishOpen = signal(false);
+  protected readonly now = signal(Date.now());
   protected readonly versionError = signal<string | null>(null);
   /** The question's refusal is final: trying again would only be refused the same way, so its action is Close. */
   protected readonly versionFinal = signal(false);
@@ -233,6 +248,33 @@ export class PostEditor {
     () => this.stop() === 'deleted' || this.stop() === 'gone' || this.restoringVersion(),
   );
   protected readonly hasEdits = computed(() => this.autosave()?.hasEdits() ?? false);
+
+  /** Publishing is offered for a post the server has, while saving it has not stopped (a conflict is decided first). */
+  protected readonly canPublish = computed(
+    () => this.loading().kind === 'ready' && !this.isNew() && this.stop() === null,
+  );
+  protected readonly pill = computed(() => {
+    const base = this.base();
+    return base === null ? null : statusPill(base.status, this.missed());
+  });
+  /** An Author on a blog that asks for review: what a post is sent back for is to submit it again (POST-010). */
+  protected readonly submits = computed(
+    () => this.site()?.role === 'author' && this.site()?.reviewRequired === true,
+  );
+  /**
+   * A post still set for a time that has passed: nothing was published (PP5.16). Said only once the server, asked after
+   * the time, still says so: the copy on screen cannot know that its time came and it was published.
+   */
+  protected readonly missed = computed(() => {
+    const base = this.base();
+    return (
+      base !== null &&
+      isMissed(base, this.now()) &&
+      this.missedRead() === `${base.id} ${base.scheduledAt}`
+    );
+  });
+  private readonly missedRead = signal<string | null>(null);
+  private rechecking = false;
 
   /** Why a version cannot be put back now, in plain words; null when it can. */
   protected readonly restoreBlocked = computed(() => {
@@ -318,12 +360,14 @@ export class PostEditor {
     };
     view?.addEventListener('online', online);
     view?.addEventListener('beforeunload', unload);
+    const clock = setInterval(() => this.now.set(Date.now()), CLOCK_MS);
 
     inject(DestroyRef).onDestroy(() => {
       edits.unsubscribe();
       params.unsubscribe();
       view?.removeEventListener('online', online);
       view?.removeEventListener('beforeunload', unload);
+      clearInterval(clock);
       untracked(this.autosave)?.leave();
       this.answerLeave?.(true);
     });
@@ -332,6 +376,13 @@ export class PostEditor {
     effect(() => {
       const locked = this.locked();
       untracked(() => this.lock(locked));
+    });
+
+    effect(() => {
+      const base = this.base();
+      if (base !== null && isMissed(base, this.now()) && !this.missed()) {
+        untracked(() => void this.recheck());
+      }
     });
 
     effect(() => {
@@ -411,6 +462,64 @@ export class PostEditor {
       this.restoring.set(false);
     }
     this.sync();
+  }
+
+  protected openPublish(): void {
+    this.now.set(Date.now());
+    this.publishOpen.set(true);
+  }
+
+  /** A post whose time has passed is read again: it was published, or it truly was missed. Tried again on each tick. */
+  private async recheck(): Promise<void> {
+    const autosave = this.autosave();
+    if (autosave === null || this.rechecking) {
+      return;
+    }
+    const before = autosave.base()?.version;
+    this.rechecking = true;
+    try {
+      if (!(await autosave.refresh()) || autosave !== this.autosave()) {
+        return;
+      }
+    } finally {
+      this.rechecking = false;
+    }
+    const base = autosave.base();
+    this.missedRead.set(base === null ? null : `${base.id} ${base.scheduledAt}`);
+    if (base?.version !== before) {
+      this.sync();
+    }
+  }
+
+  /** The panel answered, or read the post again: the boxes show the post as it now stands. */
+  protected published(): void {
+    this.dismissUndo();
+    this.sync();
+  }
+
+  /**
+   * "Show me" on a readiness item: the box or block it names (PP5.13's hand-off). The drawer closes first and gives
+   * focus back to Publish; the place is focused after that close has run, as History's close is.
+   */
+  protected goTo(target: ItemTarget): void {
+    setTimeout(() => {
+      if (target.kind === 'block') {
+        // A block no longer there (the check was of an older save): the words all the same, never nowhere.
+        if (!this.editor()?.goToBlock(target.index)) {
+          this.editor()?.goToBlock(0);
+        }
+        return;
+      }
+      if (target.field === 'canonicalUrl') {
+        this.moreOpen.set(true);
+      }
+      // The disclosure opens on the next render; the box is found after it.
+      setTimeout(() =>
+        this.host.nativeElement
+          .querySelector<HTMLElement>(`[data-field="${target.field}"]`)
+          ?.focus(),
+      );
+    });
   }
 
   protected openHistory(): void {
@@ -498,6 +607,13 @@ export class PostEditor {
           tone: 'warning',
         });
         return;
+      case 'landed':
+        this.finishVersion();
+        this.toaster.show({
+          message: `Version ${choice.number} is back. To undo it, choose another version in History.`,
+          tone: 'success',
+        });
+        return;
       case 'stopped':
         // The screen's own notice says why: the trash, or a post no longer here.
         this.finishVersion();
@@ -551,7 +667,7 @@ export class PostEditor {
     if (outcome === null || outcome.kind === 'stopped') {
       return;
     }
-    if (outcome.kind === 'restored') {
+    if (outcome.kind === 'restored' || outcome.kind === 'landed') {
       this.toaster.show({ message: 'Your post is back as it was.', tone: 'success' });
     } else if (outcome.kind === 'failed' && outcome.problem.status === 401) {
       // Signing in again is under way; there is nothing to add.
@@ -768,6 +884,7 @@ export class PostEditor {
   private async open(id: string): Promise<void> {
     untracked(this.autosave)?.leave();
     this.historyOpen.set(false);
+    this.publishOpen.set(false);
     this.historySelection.set(null);
     const site = this.site();
     if (site === null) {
@@ -819,6 +936,11 @@ export class PostEditor {
       return;
     }
     autosave.startWith(result.value);
+    // Just read: a time already well past was missed. One still to come is asked about again when it has passed.
+    this.now.set(Date.now());
+    this.missedRead.set(
+      isMissed(result.value, this.now()) ? result.value.id + ' ' + result.value.scheduledAt : null,
+    );
     this.autosave.set(autosave);
     this.loading.set({ kind: 'ready' });
     this.sync();

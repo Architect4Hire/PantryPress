@@ -59,6 +59,28 @@ internal static class PostRevisionRules
         int number,
         PostRevisionKind kind,
         PostSnapshotDocument document,
+        DateTimeOffset now) =>
+        New(id, post, number, kind, PostSnapshotJson.CurrentVersion, document, now);
+
+    /// <summary>
+    /// The published revision that freezes <paramref name="document"/>, a <see cref="PostSnapshotJson.WritePublished"/>
+    /// snapshot, under its number (PP5.14).
+    /// </summary>
+    public static PostRevision NewPublishedRevision(
+        PostRevisionId id,
+        PostId post,
+        int number,
+        PostSnapshotDocument document,
+        DateTimeOffset now) =>
+        New(id, post, number, PostRevisionKind.Published, PostSnapshotJson.PublishedVersion, document, now);
+
+    private static PostRevision New(
+        PostRevisionId id,
+        PostId post,
+        int number,
+        PostRevisionKind kind,
+        int snapshotVersion,
+        PostSnapshotDocument document,
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -68,7 +90,7 @@ internal static class PostRevisionRules
             PostId = post,
             Number = number,
             Kind = kind,
-            SnapshotVersion = PostSnapshotJson.CurrentVersion,
+            SnapshotVersion = snapshotVersion,
             Snapshot = document.Json,
             ContentHash = document.Hash,
             CreatedAt = now,

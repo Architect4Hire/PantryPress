@@ -7,6 +7,8 @@ using PantryPress.Domain.Managers.Idempotency;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Time;
 using PantryPress.Domain.Modules.Accounts;
+using PantryPress.Domain.Modules.Posts;
+using PantryPress.Domain.Modules.Recipes;
 using PantryPress.Domain.Modules.Sites;
 using PantryPress.Worker.Outbox;
 
@@ -57,6 +59,14 @@ builder.Services.AddAccountsWorker(builder.Configuration.GetSection("Accounts"),
 // the same rule about where the Worker may send them from, and they open the one origin account links open,
 // Accounts:AppBaseUrl (auth.md; PP2.14).
 builder.Services.AddSitesWorker(builder.Configuration.GetSection("Accounts"), sendsEmail);
+
+// Posts' share: a post whose time has come is published from the outbox, which held its message until then (PP5.16), through
+// the same publisher a publish now takes. What that publish asks of other modules comes through their narrow registrations:
+// Recipes' freeze and readiness, Accounts' publishing eligibility (ACCT-001), and Sites' membership on the entered site.
+builder.Services.AddRecipePublishing();
+builder.Services.AddAccountPublishingEligibility();
+builder.Services.AddSiteMembership();
+builder.Services.AddPostsWorker();
 
 // The outbox dispatcher and the sweep that also purges expired idempotency keys and sign-outs (PP1.10, PP1.12).
 builder.Services.AddIdempotency(builder.Configuration.GetSection("Idempotency"));

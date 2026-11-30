@@ -60,7 +60,7 @@ public sealed class SitesApiTwoSiteTests(MigratedDatabase database) : IAsyncLife
             Assert.Equal($"/api/v1/sites/{slug}", response.Headers.Location?.OriginalString);
             var created = await response.Content.ReadFromJsonAsync<SiteDetail>(Json);
             Assert.Equal(
-                new SiteDetail(slug, "Pie Club", "Weeknight dinners", SiteStatus.Live, "America/Chicago", "en-US", created!.CreatedAt, SiteRole.Owner, $"{slug}.pantrypress.app"),
+                new SiteDetail(slug, "Pie Club", "Weeknight dinners", SiteStatus.Live, "America/Chicago", "en-US", created!.CreatedAt, SiteRole.Owner, $"{slug}.pantrypress.app", ReviewRequired: false),
                 created);
         }
 

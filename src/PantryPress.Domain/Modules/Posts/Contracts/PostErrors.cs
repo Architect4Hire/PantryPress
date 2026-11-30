@@ -40,16 +40,69 @@ public static class PostErrors
     public static readonly Error PostDeleted = new(
         ErrorKind.Conflict,
         "post-deleted",
-        "This post is in the trash. Put it back before editing it.");
+        "This post is in the trash. Put it back first.");
 
     /// <summary>
-    /// Only a post no reader has seen is deleted outright (PP5.6): one that has been published is unpublished first
-    /// (PP5.14), so taking a post away from its readers is always a decision of its own.
+    /// Only a post no reader sees is deleted (PP5.6, PP5.14): a draft, or one taken down. One readers see, or are about to -
+    /// published, on its way, or set for later - is taken down first, so taking a post away from its readers is always a
+    /// decision of its own. The title names both ways back, because a post set for later is cancelled, not unpublished
+    /// (PP5.16): unpublishing one answers <see cref="PostNotPublished"/>.
     /// </summary>
     public static readonly Error PostNotDraft = new(
         ErrorKind.Conflict,
         "post-not-draft",
-        "This post has been published. Unpublish it first, then delete it.");
+        "Readers see this post, or soon will. Unpublish it, or cancel its scheduled time, then delete it.");
+
+    /// <summary>
+    /// The readiness check found something that stops the post being published (POST-006; PP5.14): nothing was published.
+    /// What it found is the readiness route's answer, which a client reads again to show it.
+    /// </summary>
+    public static readonly Error PostNotReady = new(
+        ErrorKind.Conflict,
+        "post-not-ready",
+        "This post isn't ready to publish yet. Fix what the checklist shows, then publish.");
+
+    /// <summary>
+    /// A post readers are shown, or soon will be, is never set for later or has a schedule to cancel (PP5.16): scheduling
+    /// is for a post no reader sees yet - a draft, or one taken down - and an update to a live post is published now.
+    /// </summary>
+    public static readonly Error PostAlreadyLive = new(
+        ErrorKind.Conflict,
+        "post-already-live",
+        "Readers see this post, or soon will, so it has no time to set or cancel. Publish an update now instead.");
+
+    /// <summary>
+    /// The blog asks for Authors' posts to be reviewed before they go live (POST-010; PP5.17), and the caller is an Author:
+    /// nothing was published or set for later. The way on is to submit the post for review.
+    /// </summary>
+    public static readonly Error ReviewRequired = new(
+        ErrorKind.Forbidden,
+        "review-required",
+        "This blog asks for posts to be reviewed before they go live. Submit it for review instead.");
+
+    /// <summary>
+    /// The post is not waiting for review (PP5.17): it was never submitted, or was already approved, returned, published, set
+    /// for later, or deleted since. Nothing was done.
+    /// </summary>
+    public static readonly Error PostNotSubmitted = new(
+        ErrorKind.Conflict,
+        "post-not-submitted",
+        "This post isn't waiting for review. Reload it to see where it stands.");
+
+    /// <summary>
+    /// The post is set to publish later (PP5.17), so it is not submitted for review: its time is cancelled first, which a
+    /// blog that asks for review leaves to an Editor or Owner to choose again.
+    /// </summary>
+    public static readonly Error PostScheduled = new(
+        ErrorKind.Conflict,
+        "post-scheduled",
+        "This post is set to publish later. Cancel its scheduled time first, then submit it for review.");
+
+    /// <summary>A post no reader is shown cannot be taken down (PP5.14): a draft, or one already set to publish later.</summary>
+    public static readonly Error PostNotPublished = new(
+        ErrorKind.Conflict,
+        "post-not-published",
+        "This post isn't published, so there is nothing to take down.");
 
     /// <summary>
     /// No revision of that post has that id: unknown, another post's, or another site's - one answer again. History is

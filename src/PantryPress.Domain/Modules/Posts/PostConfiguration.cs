@@ -22,7 +22,10 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
     public const string ScheduledAtConstraintName = "CK_Posts_ScheduledAt";
     public const string FirstPublishedAtConstraintName = "CK_Posts_FirstPublishedAt";
     public const string UpdatedAtConstraintName = "CK_Posts_UpdatedAt";
+    public const string UpdatedOnConstraintName = "CK_Posts_UpdatedOn";
     public const string DeletedAtConstraintName = "CK_Posts_DeletedAt";
+    public const string ReviewStateConstraintName = "CK_Posts_ReviewState";
+    public const string ReviewConstraintName = "CK_Posts_Review";
 
     /// <summary>
     /// One post per address on a site, drafts included (POST-007), counting only the posts that are not deleted: a
@@ -56,11 +59,7 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
             // outside ASCII into the one it resembles (a full-width "a", "ā", and "ı" all became ASCII letters, proved
             // against the server in PP5.3), so only Unicode lets this check see, and refuse, the letter actually sent. The
             // save still checks a slug is ASCII first (PP5.6).
-            table.HasCheckConstraint(
-                SlugShapeConstraintName,
-                $"LEN([Slug]) BETWEEN 1 AND {PostLimits.MaxSlugLength} "
-                + $"AND [Slug] NOT LIKE '%[^a-z0-9-]%' COLLATE {BinaryCollation} "
-                + "AND [Slug] NOT LIKE '-%' AND [Slug] NOT LIKE '%-' AND [Slug] NOT LIKE '%--%'");
+            table.HasCheckConstraint(SlugShapeConstraintName, SlugShape(nameof(Post.Slug)));
 
             table.HasCheckConstraint(
                 TextConstraintName,
@@ -91,24 +90,48 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
                 $"([{nameof(Post.Status)}] = {(int)PostStatus.Scheduled} AND [{nameof(Post.ScheduledAt)}] IS NOT NULL) "
                 + $"OR ([{nameof(Post.Status)}] <> {(int)PostStatus.Scheduled} AND [{nameof(Post.ScheduledAt)}] IS NULL)");
 
-            // A draft has never been published; a published or unpublished post has. A scheduled one may be either: a first
-            // publish to come, or an unpublished post set to come back.
+            // A draft has never been published; a publishing, published, or unpublished post has (PP5.14 sets the date when
+            // a post is first published, before its page is built). A scheduled one may be either: a first publish to come,
+            // or an unpublished post set to come back.
             table.HasCheckConstraint(
                 FirstPublishedAtConstraintName,
                 $"([{nameof(Post.Status)}] = {(int)PostStatus.Draft} AND [{nameof(Post.FirstPublishedAt)}] IS NULL) "
-                + $"OR ([{nameof(Post.Status)}] IN ({(int)PostStatus.Published}, {(int)PostStatus.Unpublished}) "
+                + $"OR ([{nameof(Post.Status)}] IN ({(int)PostStatus.Publishing}, {(int)PostStatus.Published}, {(int)PostStatus.Unpublished}) "
                 + $"AND [{nameof(Post.FirstPublishedAt)}] IS NOT NULL) "
                 + $"OR [{nameof(Post.Status)}] = {(int)PostStatus.Scheduled}");
 
             table.HasCheckConstraint(UpdatedAtConstraintName, $"[{nameof(Post.UpdatedAt)}] >= [{nameof(Post.CreatedAt)}]");
 
-            // A post in the trash was deleted after it was made, and was a draft when it was: a post readers have seen is
-            // unpublished before it is deleted (PP5.6), and nothing here moves a status, so the two can never disagree.
+            // "Updated on" follows a republish of a post already published (PP5.15), so it is never before it first went
+            // live, and a post never published has none.
+            table.HasCheckConstraint(
+                UpdatedOnConstraintName,
+                $"[{nameof(Post.UpdatedOn)}] IS NULL "
+                + $"OR ([{nameof(Post.FirstPublishedAt)}] IS NOT NULL AND [{nameof(Post.UpdatedOn)}] >= [{nameof(Post.FirstPublishedAt)}])");
+
+            // A post in the trash was deleted after it was made, and no reader saw it then: it was a draft, or a post taken
+            // down first (PP5.6, PP5.14). Nothing moves the status of a post in the trash, so the two can never disagree.
             table.HasCheckConstraint(
                 DeletedAtConstraintName,
                 $"[{nameof(Post.DeletedAt)}] IS NULL "
                 + $"OR ([{nameof(Post.DeletedAt)}] >= [{nameof(Post.CreatedAt)}] "
-                + $"AND [{nameof(Post.Status)}] = {(int)PostStatus.Draft})");
+                + $"AND [{nameof(Post.Status)}] IN ({(int)PostStatus.Draft}, {(int)PostStatus.Unpublished}))");
+
+            // Listed one by one, as the status is, so a state no code knows fails closed (PP5.3's hand-off).
+            table.HasCheckConstraint(
+                ReviewStateConstraintName,
+                $"[{nameof(Post.ReviewState)}] IN ({string.Join(", ", Enum.GetValues<PostReviewState>().Select(s => (int)s))})");
+
+            // A post waiting for review, or sent back, says since when, and only such a post does; a note goes only with one
+            // sent back, and is never blank. A post set for later or in the trash waits for no one (PP5.17): scheduling and
+            // deleting take a post out of review.
+            table.HasCheckConstraint(
+                ReviewConstraintName,
+                $"(([{nameof(Post.ReviewState)}] = {(int)PostReviewState.None} AND [{nameof(Post.ReviewChangedAt)}] IS NULL) "
+                + $"OR ([{nameof(Post.ReviewState)}] <> {(int)PostReviewState.None} AND [{nameof(Post.ReviewChangedAt)}] IS NOT NULL "
+                + $"AND [{nameof(Post.Status)}] <> {(int)PostStatus.Scheduled} AND [{nameof(Post.DeletedAt)}] IS NULL)) "
+                + $"AND ([{nameof(Post.ReviewNote)}] IS NULL "
+                + $"OR ([{nameof(Post.ReviewState)}] = {(int)PostReviewState.Returned} AND LEN([{nameof(Post.ReviewNote)}]) > 0))");
         });
 
         builder.HasKey(p => new { p.SiteId, p.Id });
@@ -123,6 +146,7 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
         builder.Property(p => p.SeoTitle).HasMaxLength(PostLimits.MaxSeoTitleLength);
         builder.Property(p => p.MetaDescription).HasMaxLength(PostLimits.MaxMetaDescriptionLength);
         builder.Property(p => p.CanonicalUrl).HasMaxLength(PostLimits.MaxCanonicalUrlLength);
+        builder.Property(p => p.ReviewNote).HasMaxLength(PostLimits.MaxReviewNoteLength);
 
         builder.Property(p => p.AuthorAccountId)
             .HasConversion(id => id!.Value.Value, value => new AccountId(value));
@@ -140,6 +164,15 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
         // filtered: the trash is read through the same index, and the editor's filters narrow the page after the seek.
         builder.HasIndex(p => new { p.SiteId, p.UpdatedAt, p.Id }).HasDatabaseName(ListIndexName);
     }
+
+    /// <summary>
+    /// The shape a post's address has, checked by the table holding it: ASCII lower-case letters, digits, and single
+    /// hyphens inside, at a post address's length - the posts table's slug and a redirect's old address alike (PP5.15).
+    /// </summary>
+    internal static string SlugShape(string column) =>
+        $"LEN([{column}]) BETWEEN 1 AND {PostLimits.MaxSlugLength} "
+        + $"AND [{column}] NOT LIKE '%[^a-z0-9-]%' COLLATE {BinaryCollation} "
+        + $"AND [{column}] NOT LIKE '-%' AND [{column}] NOT LIKE '%-' AND [{column}] NOT LIKE '%--%'";
 
     /// <summary>
     /// Text that is not empty and not only spaces. <c>LEN</c> ignores trailing spaces, so a value of spaces alone fails.

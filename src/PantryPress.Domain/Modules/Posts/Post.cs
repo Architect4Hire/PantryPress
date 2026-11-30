@@ -81,13 +81,38 @@ public sealed class Post : ISiteOwned
     public DateTimeOffset? FirstPublishedAt { get; set; }
 
     /// <summary>
+    /// When readers were last shown a material change (POST-007; PP5.15): the post's "Updated on" date and its
+    /// <c>dateModified</c>. None until a publish of a post already published changes what a reader reads on its page - its
+    /// title, summary, body, or a recipe its cards show (<c>PostPublishing.IsMaterial</c>); a new address, search wording,
+    /// or filing alone does not move it. Kept on the row, like <see cref="FirstPublishedAt"/>, rather than in the published
+    /// snapshot, whose hash must depend on the words alone.
+    /// </summary>
+    public DateTimeOffset? UpdatedOn { get; set; }
+
+    /// <summary>
     /// When the blogger deleted it (PP5.6), or none for a post that is not in the trash. A post is never removed from the
     /// table: its history is append-only and never rewritten (PP-D04), so deleting one hides it and releases its address
     /// instead - <c>UX_Posts_Slug</c> counts only posts that are not deleted, so the address is free for another post and
-    /// putting this one back asks for it again. Only a <see cref="PostStatus.Draft"/> is deleted; a post readers have seen
-    /// is unpublished first (PP5.14).
+    /// putting this one back asks for it again. Only a post no reader sees is deleted, a <see cref="PostStatus.Draft"/> or
+    /// an <see cref="PostStatus.Unpublished"/> one; a post published or on its way is unpublished first (PP5.14).
     /// </summary>
     public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>
+    /// Where the post stands with the blog's reviewers (POST-010; PP5.17): its own column, never a status, so readers see
+    /// what <see cref="Status"/> says while it waits. Only submitting, approving, returning, and what takes a post out of
+    /// review - a publish, a schedule, deleting it - move it (<c>PostReview</c>); a save never does.
+    /// </summary>
+    public PostReviewState ReviewState { get; set; }
+
+    /// <summary>
+    /// What the reviewer wrote when they sent the post back, exactly as written, never trimmed; none unless the post is
+    /// <see cref="PostReviewState.Returned"/>, and none when they wrote nothing. Plain text, read only by the blog's members.
+    /// </summary>
+    public string? ReviewNote { get; set; }
+
+    /// <summary>When <see cref="ReviewState"/> last moved: set exactly while the post is submitted or returned.</summary>
+    public DateTimeOffset? ReviewChangedAt { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }
 

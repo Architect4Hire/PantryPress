@@ -163,7 +163,7 @@ public sealed class PostsApiContractTests
         var get = document.RootElement.GetProperty("paths").GetProperty(Posts).GetProperty("get");
 
         Assert.Equal(
-            ["cursor", "deleted", "limit", "mine", "search", "siteSlug", "status"],
+            ["cursor", "deleted", "limit", "mine", "review", "search", "siteSlug", "status"],
             get.GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString())
                 .Order(StringComparer.Ordinal));
         Assert.Contains(
@@ -195,8 +195,8 @@ public sealed class PostsApiContractTests
         Assert.Equal(
             [
                 "id", "version", "title", "slug", "excerpt", "body", "authorId", "seoTitle", "metaDescription",
-                "canonicalUrl", "status", "scheduledAt", "firstPublishedAt", "deletedAt", "categories", "tags",
-                "createdAt", "updatedAt", "revision",
+                "canonicalUrl", "status", "scheduledAt", "firstPublishedAt", "updatedOn", "deletedAt", "review", "reviewNote",
+                "reviewChangedAt", "categories", "tags", "createdAt", "updatedAt", "revision",
             ],
             Properties(schemas, "PostDetail"));
 
@@ -213,12 +213,21 @@ public sealed class PostsApiContractTests
         Assert.Equal(
             [
                 "id", "version", "title", "slug", "excerpt", "authorId", "status", "scheduledAt", "firstPublishedAt",
-                "deletedAt", "createdAt", "updatedAt",
+                "updatedOn", "deletedAt", "review", "reviewChangedAt", "createdAt", "updatedAt",
             ],
             Properties(schemas, "PostSummary"));
+
+        // PP5.15: "Updated on" is a UTC instant that is null until a material republish, in the detail and the list alike.
+        foreach (var schema in new[] { "PostDetail", "PostSummary" })
+        {
+            var updatedOn = schemas.GetProperty(schema).GetProperty("properties").GetProperty("updatedOn").GetRawText();
+            Assert.Contains("\"null\"", updatedOn, StringComparison.Ordinal);
+            Assert.Contains("\"date-time\"", updatedOn, StringComparison.Ordinal);
+        }
+
         Assert.Equal(["items", "nextCursor"], Properties(schemas, "PostSummaryPage"));
         Assert.Equal(["id", "name", "slug"], Properties(schemas, "PostTermRef"));
-        Assert.Equal(["draft", "scheduled", "published", "unpublished"], EnumValues(schemas, "PostStatus"));
+        Assert.Equal(["draft", "scheduled", "published", "unpublished", "publishing"], EnumValues(schemas, "PostStatus"));
     }
 
     // The block tree is described rather than left as the binder's loose shape (PP5.2's hand-off), and the bucket the

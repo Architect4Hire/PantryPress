@@ -149,11 +149,14 @@ public sealed class PostRevisionModelTests
 
     // The site is the stamp's; the author is account data a revision never freezes (PP5.3); the status, schedule, publish
     // time, and the day it was deleted (PP5.6) say where the post stands, not what it said - a restore brings back words,
-    // never a post from the trash; the times and version are the row's own bookkeeping.
+    // never a post from the trash; the times and version are the row's own bookkeeping. The "Updated on" date (PP5.15) is a
+    // publish's, set beside the revision rather than in it, because a snapshot's hash must depend on the words alone. Where
+    // the post stands with its reviewers, and a reviewer's note (PP5.17), are the workflow's, never the post's words: a
+    // restore never puts a post back into review, and a reviewer's note never reaches a reader.
     private static readonly string[] NotFrozen =
     [
         "SiteId", "AuthorAccountId", "Status", "ScheduledAt", "FirstPublishedAt", "DeletedAt", "CreatedAt", "UpdatedAt",
-        "Version",
+        "UpdatedOn", "Version", "ReviewState", "ReviewNote", "ReviewChangedAt",
     ];
 
     [Fact]

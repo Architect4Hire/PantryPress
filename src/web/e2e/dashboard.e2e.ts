@@ -35,6 +35,7 @@ const detail = (site: typeof APPLE) => ({
   ...site,
   tagline: '',
   timeZone: 'America/Chicago',
+  reviewRequired: false,
   locale: 'en-US',
   createdAt: '2026-10-01T12:00:00Z',
 });

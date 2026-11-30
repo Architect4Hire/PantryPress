@@ -50,7 +50,7 @@ the same commit, and the rule file only when an invariant itself changes.
 | --- | --- | --- |
 | Owner | site | Everything, including billing, members, domains, publishing keys |
 | Editor | site | All content, design, and moderation |
-| Author | site | Own posts and own recipes only (PP4.11); cannot publish when review is required (POST-010) |
+| Author | site | Own posts and own recipes only (PP4.11); when the Owner requires review (`Sites.ReviewRequired`), publish and schedule are `review-required` and the Author submits instead, which an Editor or Owner approves or returns (POST-010, PP5.17) |
 | PlatformAdmin | platform | Operator console only, audited; granted only to an account that confirmed its address (PP1.12) |
 
 - Policies are named (`SiteOwner`, `SiteEditor`, `SiteAuthor`, `PlatformAdmin`) and checked in controllers;

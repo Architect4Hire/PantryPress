@@ -51,7 +51,9 @@ export const SETTLE_WAIT_MS = 5000;
  * - `unsaved`: an edit here could not be saved first, so nothing was put back - still on its way, or refused until the
  *   person fixes it (`needsFixing`);
  * - `changed`: the post was changed somewhere else, so nothing was put back, and the newest copy is on screen now;
- * - `stopped`: saving has stopped (the trash, or a post no longer here), and the screen says why;
+ * - `stopped`: saving has stopped (the trash, a post no longer here, or a conflict the person decides), and the screen
+ *   says why;
+ * - `landed`: the server did it, but its answer could not be read; the post was read again and is shown as it now stands;
  * - `failed`: no final answer - the same request, with the same key, may be sent again (`again`) - or a refusal.
  */
 export type VersionRestore =
@@ -59,7 +61,24 @@ export type VersionRestore =
   | { readonly kind: 'unsaved'; readonly needsFixing: boolean }
   | { readonly kind: 'changed' }
   | { readonly kind: 'stopped' }
+  | { readonly kind: 'landed' }
   | { readonly kind: 'failed'; readonly problem: ApiProblem; readonly again: boolean };
+
+/** What a versioned action on the post ended with (`PostAutosave.act`): as `VersionRestore`, with the answer when `done`. */
+export type PostAction<T> =
+  | { readonly kind: 'done'; readonly value: T }
+  | Exclude<VersionRestore, { readonly kind: 'restored' }>;
+
+/** A refusal saving itself stops on: the post is in the trash, or is not on this site any more. */
+function stopsSaving(problem: ApiProblem): boolean {
+  return (
+    problem.status === 401 ||
+    problem.code === POST_DELETED_CODE ||
+    problem.code === POST_NOT_FOUND_CODE ||
+    problem.code === 'not-found' ||
+    problem.code === 'site-not-found'
+  );
+}
 
 /**
  * Why saving has stopped until the person decides: the post changed somewhere else (`changed`), it is in the trash
@@ -113,6 +132,10 @@ export class PostAutosave {
   private attempts = 0;
   private again = false;
   private closed = false;
+  /** A versioned action, or a read of the newest copy, is on its way: no save goes until it is answered for. */
+  private acting = false;
+  /** The last of them: each waits for the one before, so an older answer never lands over a newer one. */
+  private turn: Promise<unknown> = Promise.resolve();
 
   readonly fields = this.fieldsState.asReadonly();
   readonly base = this.baseState.asReadonly();
@@ -346,54 +369,100 @@ export class PostAutosave {
     revision: string,
     keyFor: (version: string) => string,
   ): Promise<VersionRestore> {
-    if (!(await this.settle())) {
-      return this.stopState() === null
-        ? { kind: 'unsaved', needsFixing: this.view().state === 'failed' }
-        : { kind: 'stopped' };
-    }
-    const base = this.baseState();
-    if (base === null) {
-      return { kind: 'unsaved', needsFixing: false };
-    }
-    const sent = this.fieldsState();
-    const result = await this.deps.posts.restoreRevision(
-      this.slug,
-      base.id,
-      revision,
-      base.version,
-      keyFor(base.version),
+    const outcome = await this.act(keyFor, (post, key) =>
+      this.deps.posts.restoreRevision(this.slug, post.id, revision, post.version, key),
     );
-    if (result.ok) {
-      const typed = changedFields(sent, this.fieldsState());
-      const mine = this.fieldsState();
-      this.adopt(result.value.current);
-      if (typed.length > 0) {
-        this.edited = new Set(typed);
-        this.fieldsState.set(withFields(this.fieldsState(), mine, this.edited));
-        this.keep();
-        this.schedule(SAVE_DELAY_MS);
+    return outcome.kind === 'done' ? { kind: 'restored', restored: outcome.value } : outcome;
+  }
+
+  /**
+   * One versioned action on the post as last saved - putting a version back, publishing, scheduling, taking it down,
+   * submitting, approving, or sending it back (PP5.12, PP5.14, PP5.16, PP5.17): first every edit here is saved, so the
+   * action is taken on what the person sees; then `call` is made at the version saving last read, under the key `keyFor`
+   * gives that version - the same key for a retry of the same request, a new one when the version moved. The answer's
+   * post becomes the one saving carries on from; anything typed while the request was on its way is kept over it and
+   * saved next, never dropped. A refusal other than the ones saving itself stops on is the caller's to word (`failed`).
+   */
+  act<T extends { readonly current: PostDetail }>(
+    keyFor: (version: string) => string,
+    call: (post: PostDetail, key: string) => Promise<ApiResult<T>>,
+  ): Promise<PostAction<T>> {
+    return this.inTurn(async () => {
+      if (!(await this.settle())) {
+        return this.stopState() === null
+          ? { kind: 'unsaved', needsFixing: this.view().state === 'failed' }
+          : { kind: 'stopped' };
       }
-      return { kind: 'restored', restored: result.value };
+      const base = this.baseState();
+      if (base === null) {
+        return { kind: 'unsaved', needsFixing: false };
+      }
+      return this.held(() => this.answerTo(base, keyFor, call));
+    });
+  }
+
+  /**
+   * Reads the post again after someone else may have answered for it - a reviewer approved or sent it back, its time
+   * came - and carries on from the newest copy. What is waiting is saved first; anything typed meanwhile is kept, and
+   * over another person's words only once this person says so. True when the post was read and is the one shown.
+   */
+  refresh(): Promise<boolean> {
+    return this.inTurn(async () => {
+      if (!(await this.settle())) {
+        return false;
+      }
+      const base = this.baseState();
+      if (base === null) {
+        return false;
+      }
+      return this.held(async () => {
+        const sent = this.fieldsState();
+        const latest = await this.deps.posts.get(this.slug, base.id);
+        if (!latest.ok) {
+          if (stopsSaving(latest.problem)) {
+            this.refused(latest.problem);
+          }
+          return false;
+        }
+        return this.carryOn(latest.value, sent, base);
+      });
+    });
+  }
+
+  private async answerTo<T extends { readonly current: PostDetail }>(
+    base: PostDetail,
+    keyFor: (version: string) => string,
+    call: (post: PostDetail, key: string) => Promise<ApiResult<T>>,
+  ): Promise<PostAction<T>> {
+    const sent = this.fieldsState();
+    const result = await call(base, keyFor(base.version));
+    if (result.ok) {
+      this.carryOver(result.value.current, sent);
+      return { kind: 'done', value: result.value };
     }
     const problem = result.problem;
     if (problem.status === 401) {
       this.deps.signedOut(problem);
       return { kind: 'failed', problem, again: false };
     }
-    if (problem.code === POST_CHANGED_CODE) {
-      // Nothing here is unsaved, so the newest copy can simply be shown: there is nothing of the person's to weigh.
-      const latest = await this.reread();
-      if (latest !== null) {
-        this.adopt(latest);
-        return { kind: 'changed' };
+    const unread =
+      problem.code === UNEXPECTED_CODE && problem.status >= 200 && problem.status < 300;
+    if (unread || problem.code === POST_CHANGED_CODE) {
+      const latest = await this.deps.posts.get(this.slug, base.id);
+      if (!latest.ok) {
+        if (stopsSaving(latest.problem)) {
+          this.refused(latest.problem);
+          return { kind: 'stopped' };
+        }
+        // The newest copy could not be read: the same request, under the same key, finds out the same thing again.
+        return { kind: 'failed', problem: latest.problem, again: true };
       }
-      return { kind: 'stopped' };
+      if (!this.carryOn(latest.value, sent, base)) {
+        return { kind: 'stopped' };
+      }
+      return { kind: unread ? 'landed' : 'changed' };
     }
-    if (
-      problem.code === POST_DELETED_CODE ||
-      problem.code === POST_NOT_FOUND_CODE ||
-      problem.code === 'site-not-found'
-    ) {
+    if (stopsSaving(problem)) {
       this.refused(problem);
       return { kind: 'stopped' };
     }
@@ -404,6 +473,72 @@ export class PostAutosave {
       problem.status === 429 ||
       (problem.status === 409 && problem.code === 'idempotency-key-in-use');
     return { kind: 'failed', problem, again };
+  }
+
+  /** Carries on from an answer to this person's own request, with anything typed since it was sent kept over it. */
+  private carryOver(post: PostDetail, sent: PostFields): void {
+    const mine = this.fieldsState();
+    const typed = changedFields(sent, mine);
+    this.adopt(post);
+    if (typed.length > 0) {
+      this.edited = new Set(typed);
+      this.fieldsState.set(withFields(this.fieldsState(), mine, this.edited));
+      this.keep();
+      if (this.closed) {
+        this.again = true;
+      } else {
+        this.schedule(SAVE_DELAY_MS);
+      }
+    }
+  }
+
+  /**
+   * Carries on from a copy of the post someone else may have moved. With nothing typed since `sent` it is simply shown.
+   * Anything typed is kept over a copy whose words are the same - only its status moved - and otherwise saving stops
+   * until the person chooses, since another person's words are never overwritten unasked. Says whether it carried on.
+   */
+  private carryOn(latest: PostDetail, sent: PostFields, base: PostDetail): boolean {
+    if (latest.deletedAt !== null) {
+      this.refused({ status: 409, code: POST_DELETED_CODE, title: '' });
+      return false;
+    }
+    const typed = changedFields(sent, this.fieldsState());
+    if (typed.length > 0 && changedFields(fieldsFrom(base), fieldsFrom(latest)).length > 0) {
+      this.clearTimer();
+      this.waiting.set(false);
+      this.again = false;
+      this.edited = new Set(typed);
+      // Kept against the version it was typed on, so a reload asks the same question.
+      this.keep();
+      this.stopState.set('changed');
+      return false;
+    }
+    this.carryOver(latest, sent);
+    return true;
+  }
+
+  /** Runs what reads or moves the post one at a time. */
+  private inTurn<R>(work: () => Promise<R>): Promise<R> {
+    const next = this.turn.then(work, work);
+    this.turn = next.catch(() => undefined);
+    return next;
+  }
+
+  /** No save goes while this runs: one sent meanwhile would name a version the answer is about to move. */
+  private async held<R>(work: () => Promise<R>): Promise<R> {
+    this.acting = true;
+    try {
+      return await work();
+    } finally {
+      this.acting = false;
+      if (this.again && this.stopState() === null) {
+        if (this.closed) {
+          void this.flush();
+        } else if (this.timer === null) {
+          this.schedule(0);
+        }
+      }
+    }
   }
 
   /** The screen is going: whatever is waiting is sent now, and no timer runs after this. */
@@ -438,7 +573,7 @@ export class PostAutosave {
   }
 
   private async flush(): Promise<void> {
-    if (this.inFlight()) {
+    if (this.inFlight() || this.acting) {
       this.again = true;
       return;
     }

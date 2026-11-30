@@ -38,6 +38,13 @@ public sealed class Site
     /// <summary>A BCP 47 language tag.</summary>
     public string Locale { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Whether the Owner asks for Authors' posts to be reviewed before they go live (POST-010; PP5.17). Off for a new site.
+    /// While it is on, an Author's publish and schedule are refused and the Author submits the post for review instead; an
+    /// Editor or Owner is never asked to. Posts reads it through <c>ISiteReviewPolicy</c>, for the site a scope entered.
+    /// </summary>
+    public bool ReviewRequired { get; set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     /// <summary>The concurrency token: the database moves it on every update, and a save from a stale read fails.</summary>

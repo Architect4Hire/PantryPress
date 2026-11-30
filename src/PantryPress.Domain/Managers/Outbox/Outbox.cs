@@ -20,7 +20,19 @@ internal sealed class Outbox(PantryPressDbContext db, IClock clock, ISiteContext
         return id;
     }
 
+    public Guid Enqueue<TMessage>(TMessage message, SiteScope site, DateTimeOffset availableAt)
+        where TMessage : IOutboxMessage
+    {
+        var id = Guid.NewGuid();
+        Add(id, message, site, availableAt);
+        return id;
+    }
+
     public void Enqueue<TMessage>(Guid messageId, TMessage message, SiteScope site)
+        where TMessage : IOutboxMessage =>
+        Add(messageId, message, site, availableAt: null);
+
+    private void Add<TMessage>(Guid messageId, TMessage message, SiteScope site, DateTimeOffset? availableAt)
         where TMessage : IOutboxMessage
     {
         // Every refusal here is a bug in the writer, never something a person did.
@@ -51,7 +63,9 @@ internal sealed class Outbox(PantryPressDbContext db, IClock clock, ISiteContext
             SiteId = siteId?.Value,
             State = OutboxState.Pending,
             CreatedAt = now,
-            AvailableAt = now,
+
+            // A message held for a later time (PP5.16) is due then; one held for a time already past is due now.
+            AvailableAt = availableAt is { } later && later > now ? later : now,
             TraceParent = Activity.Current is { IdFormat: ActivityIdFormat.W3C, Id: { Length: <= OutboxRules.MaxTraceParentLength } id }
                 ? id
                 : null,

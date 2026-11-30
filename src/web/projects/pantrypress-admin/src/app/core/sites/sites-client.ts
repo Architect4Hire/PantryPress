@@ -25,6 +25,11 @@ export interface SiteDetail extends SiteSummary {
   readonly timeZone: string;
   readonly locale: string;
   readonly createdAt: string;
+  /**
+   * Whether the Owner asks for Authors' posts to be reviewed before they go live (POST-010, PP5.17): an Author then submits
+   * a post instead of publishing or scheduling it.
+   */
+  readonly reviewRequired: boolean;
 }
 
 /** A page of the caller's sites, ordered by address; `nextCursor` is null on the last. */
@@ -151,7 +156,8 @@ export function readSiteDetail(body: unknown): SiteDetail | null {
     typeof body['tagline'] !== 'string' ||
     typeof body['timeZone'] !== 'string' ||
     typeof body['locale'] !== 'string' ||
-    typeof body['createdAt'] !== 'string'
+    typeof body['createdAt'] !== 'string' ||
+    typeof body['reviewRequired'] !== 'boolean'
   ) {
     return null;
   }
@@ -161,6 +167,7 @@ export function readSiteDetail(body: unknown): SiteDetail | null {
     timeZone: body['timeZone'],
     locale: body['locale'],
     createdAt: body['createdAt'],
+    reviewRequired: body['reviewRequired'],
   };
 }
 

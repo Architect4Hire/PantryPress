@@ -78,8 +78,9 @@ public interface IPostsFacade
     /// <summary>
     /// Puts the post in the trash and frees its web address for another post. Its words, its history, and the words it is
     /// filed under are all kept, and <see cref="RestoreAsync"/> brings it back. Deleting a post that is already in the
-    /// trash changes nothing. Only a post no reader has seen is deleted:
-    /// <see cref="PostErrors.PostNotDraft"/> for one that has been published, which is unpublished first (PP5.14).
+    /// trash changes nothing. Only a post no reader sees is deleted - a draft, or one taken down (PP5.14):
+    /// <see cref="PostErrors.PostNotDraft"/> for one that is published or on its way, which is unpublished first, or set for
+    /// later, whose time is cancelled first (PP5.16).
     /// </summary>
     Task<Result> DeleteAsync(AccountId account, string siteSlug, PostId post, CancellationToken cancellationToken);
 
@@ -162,7 +163,8 @@ public sealed record ListPostsQuery(
     bool? Deleted,
     PostStatus? Status,
     bool? Mine,
-    string? Search);
+    string? Search,
+    PostReviewState? Review = null);
 
 /// <summary>A post's working copy, whole (POST-004; PP5.6).</summary>
 /// <param name="Id">The post's id, which names it in this blog's post routes.</param>
@@ -181,7 +183,18 @@ public sealed record ListPostsQuery(
 /// <param name="Status">Where it stands with its readers; only publishing moves it (PP5.14, PP5.16).</param>
 /// <param name="ScheduledAt">When it is set to publish (UTC); none unless it is scheduled.</param>
 /// <param name="FirstPublishedAt">When it first went live (UTC); none for a post that never has.</param>
+/// <param name="UpdatedOn">
+/// Its "Updated on" date (UTC): when a publish last changed what readers read on its page - its title, summary, body, or a
+/// card's recipe (POST-007). None until the first such change after its first publish; a new address, search wording, or
+/// filing alone does not move it, and nor does saving the working copy.
+/// </param>
 /// <param name="DeletedAt">When it was put in the trash (UTC); none for a post that is not deleted.</param>
+/// <param name="Review">
+/// Where it stands with the blog's reviewers (POST-010; PP5.17): <c>none</c>, <c>submitted</c> (waiting for an Editor or
+/// Owner to approve or return it), or <c>returned</c>.
+/// </param>
+/// <param name="ReviewNote">What the reviewer wrote when they returned it, as written; none otherwise.</param>
+/// <param name="ReviewChangedAt">When it was submitted or returned (UTC); none unless it is one of those.</param>
 /// <param name="Categories">The categories it is filed under, in the blogger's order.</param>
 /// <param name="Tags">The tags it carries, in the blogger's order.</param>
 /// <param name="CreatedAt">When it was made (UTC).</param>
@@ -204,7 +217,11 @@ public sealed record PostDetail(
     PostStatus Status,
     DateTimeOffset? ScheduledAt,
     DateTimeOffset? FirstPublishedAt,
+    DateTimeOffset? UpdatedOn,
     DateTimeOffset? DeletedAt,
+    PostReviewState Review,
+    string? ReviewNote,
+    DateTimeOffset? ReviewChangedAt,
     IReadOnlyList<PostTermRef> Categories,
     IReadOnlyList<PostTermRef> Tags,
     DateTimeOffset CreatedAt,
@@ -230,7 +247,10 @@ public sealed record PostTermRef(Guid Id, string Name, string Slug);
 /// <param name="Status">Where it stands with its readers.</param>
 /// <param name="ScheduledAt">When it is set to publish (UTC); none unless it is scheduled.</param>
 /// <param name="FirstPublishedAt">When it first went live (UTC); none for a post that never has.</param>
+/// <param name="UpdatedOn">Its "Updated on" date (UTC), as <see cref="PostDetail.UpdatedOn"/>; none until one is owed.</param>
 /// <param name="DeletedAt">When it was put in the trash (UTC); none for a post that is not deleted.</param>
+/// <param name="Review">Where it stands with the blog's reviewers, as <see cref="PostDetail.Review"/>.</param>
+/// <param name="ReviewChangedAt">When it was submitted or returned (UTC); none unless it is one of those.</param>
 /// <param name="CreatedAt">When it was made (UTC).</param>
 /// <param name="UpdatedAt">When it was last saved (UTC), which is the order the list is in.</param>
 public sealed record PostSummary(
@@ -243,7 +263,10 @@ public sealed record PostSummary(
     PostStatus Status,
     DateTimeOffset? ScheduledAt,
     DateTimeOffset? FirstPublishedAt,
+    DateTimeOffset? UpdatedOn,
     DateTimeOffset? DeletedAt,
+    PostReviewState Review,
+    DateTimeOffset? ReviewChangedAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 

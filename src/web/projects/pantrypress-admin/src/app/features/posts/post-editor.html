@@ -5,8 +5,23 @@
         <pp-save-status [state]="view.state" [detail]="view.detail" />
       }
     }
+    @if (loading().kind === 'ready' && base(); as post) {
+      @if (pill(); as pill) {
+        <pp-status-pill [tone]="pill.tone">{{ pill.words }}</pp-status-pill>
+      }
+      @if (post.review === 'submitted') {
+        <pp-status-pill tone="info">Waiting for review</pp-status-pill>
+      } @else if (post.review === 'returned') {
+        <pp-status-pill tone="warning">Sent back</pp-status-pill>
+      }
+    }
     @if (loading().kind === 'ready' && !isNew()) {
       <button pp-button size="sm" (click)="openHistory()">History</button>
+    }
+    @if (canPublish()) {
+      <button pp-button size="sm" variant="primary" (click)="openPublish()">
+        {{ submits() ? 'Submit' : 'Publish' }}
+      </button>
     }
     <a class="back" [routerLink]="list()">All posts</a>
   </div>
@@ -88,6 +103,30 @@
           }
         </pp-notice>
       }
+      @if (canPublish() && base(); as post) {
+        @if (missed()) {
+          <pp-notice tone="warning" heading="This post didn't publish at its time" announce>
+            <p class="text">Nothing was published. See what you can do about it.</p>
+            <button pp-button size="sm" (click)="openPublish()">See what to do</button>
+          </pp-notice>
+        } @else if (post.review === 'returned') {
+          <pp-notice
+            [tone]="canAddWords() ? 'info' : 'warning'"
+            [heading]="canAddWords() ? 'Sent back to its writer' : 'A reviewer sent this post back'"
+          >
+            @if (post.reviewNote; as note) {
+              <p class="text note-text">{{ note }}</p>
+            } @else {
+              <p class="text">There's no note.</p>
+            }
+            @if (!canAddWords()) {
+              <button pp-button size="sm" (click)="openPublish()">
+                {{ submits() ? 'Submit it again' : 'See what to do' }}
+              </button>
+            }
+          </pp-notice>
+        }
+      }
       @if (resumed()) {
         <pp-notice tone="info" heading="We kept the post you started" announce>
           <p class="text">Carry on where you left off.</p>
@@ -107,6 +146,7 @@
             pp-text-field
             type="text"
             formControlName="title"
+            data-field="title"
             [attr.maxlength]="limits.title"
             [readonly]="locked()"
           />
@@ -139,6 +179,7 @@
                 pp-text-field
                 type="text"
                 formControlName="slug"
+                data-field="slug"
                 autocapitalize="off"
                 spellcheck="false"
                 [attr.maxlength]="limits.slug"
@@ -161,6 +202,7 @@
                 pp-textarea
                 rows="3"
                 formControlName="excerpt"
+                data-field="excerpt"
                 (keydown.enter)="$event.preventDefault()"
                 [attr.maxlength]="limits.excerpt"
                 [readonly]="locked()"
@@ -260,6 +302,7 @@
                 pp-text-field
                 type="text"
                 formControlName="seoTitle"
+                data-field="seoTitle"
                 [attr.maxlength]="limits.seoTitle"
                 [readonly]="locked()"
               />
@@ -274,6 +317,7 @@
                 pp-textarea
                 rows="3"
                 formControlName="metaDescription"
+                data-field="metaDescription"
                 (keydown.enter)="$event.preventDefault()"
                 [attr.maxlength]="limits.metaDescription"
                 [readonly]="locked()"
@@ -292,6 +336,7 @@
                   type="url"
                   inputmode="url"
                   formControlName="canonicalUrl"
+                  data-field="canonicalUrl"
                   [attr.maxlength]="limits.canonicalUrl"
                   [readonly]="locked()"
                 />
@@ -339,6 +384,20 @@
     }
   </div>
 </pp-drawer>
+
+@if (autosave(); as saving) {
+  @if (site(); as site) {
+    <ppa-post-publish-panel
+      [(open)]="publishOpen"
+      [autosave]="saving"
+      [site]="site"
+      [now]="now()"
+      [missed]="missed()"
+      (goTo)="goTo($event)"
+      (changed)="published()"
+    />
+  }
+}
 
 <pp-dialog
   [open]="confirming() !== null"

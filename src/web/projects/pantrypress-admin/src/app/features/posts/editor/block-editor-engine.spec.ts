@@ -1,4 +1,5 @@
 import { type Editor, getSchema, type JSONContent } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
 import { BLOCK_TYPES, MARK_TYPES, type BlockDocument } from '../../../core/posts/block-document';
 import { EVERY_BLOCK } from '../../../core/posts/block-document.examples';
 import type { BlockEditorHandle, BlockEditorOptions } from './block-editor-handle';
@@ -736,5 +737,43 @@ describe('pasting a video (PP5.9)', () => {
       { type: 'video', attrs: { provider: 'vimeo', videoId: '76979871' } },
     ]);
     expect(JSON.stringify(blocks(editor))).not.toContain('evil');
+  });
+});
+
+describe('going to a block (PP5.18)', () => {
+  // jsdom lays nothing out: scrolling text into view asks a range for rectangles it does not have.
+  const range = Range.prototype as unknown as Record<string, unknown>;
+  const had = { rects: range['getClientRects'], box: range['getBoundingClientRect'] };
+  beforeEach(() => {
+    range['getClientRects'] = () => [] as unknown as DOMRectList;
+    range['getBoundingClientRect'] = () => new DOMRect();
+  });
+  afterEach(() => {
+    range['getClientRects'] = had.rects;
+    range['getBoundingClientRect'] = had.box;
+  });
+
+  it('selects a photo or card whole, enters text at its start, and refuses a block that is not there', () => {
+    const { editor, handle } = open(
+      doc(
+        paragraph('Preheat the oven.'),
+        { type: 'recipeCard', attrs: { recipeId: '7c9e6679-7425-40de-944b-e07fc1f90ae7' } },
+        { type: 'bulletList', content: [{ type: 'listItem', content: [paragraph('Apples')] }] },
+      ),
+    );
+
+    expect(handle.goToBlock(1)).toBe(true);
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.from).toBe(editor.state.doc.child(0).nodeSize);
+    expect(editor.view.hasFocus() || document.activeElement === editor.view.dom).toBe(true);
+
+    expect(handle.goToBlock(2)).toBe(true);
+    const at = editor.state.selection.$from;
+    expect(editor.state.selection.empty).toBe(true);
+    expect(at.parent.textContent).toBe('Apples');
+    expect(at.parentOffset).toBe(0);
+
+    expect(handle.goToBlock(3)).toBe(false);
+    expect(handle.goToBlock(-1)).toBe(false);
   });
 });

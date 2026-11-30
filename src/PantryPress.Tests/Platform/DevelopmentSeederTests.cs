@@ -126,7 +126,8 @@ public sealed class DevelopmentSeederTests
                     request.Locale ?? "en-US",
                     DateTimeOffset.UnixEpoch,
                     SiteRole.Owner,
-                    $"{request.Slug}.localhost")));
+                    $"{request.Slug}.localhost",
+                    ReviewRequired: false)));
 
         public Task<Result<SitePage>> ListAsync(AccountId account, ListSitesQuery query, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

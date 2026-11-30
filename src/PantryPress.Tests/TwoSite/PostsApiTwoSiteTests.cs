@@ -8,6 +8,7 @@ using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Modules.Accounts.Contracts;
 using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Posts.Contracts;
+using PantryPress.Domain.Modules.Sites.Contracts;
 using PantryPress.Tests.Persistence;
 using PantryPress.Tests.Posts;
 
@@ -55,6 +56,62 @@ public sealed class PostsApiTwoSiteTests(MigratedDatabase database) : IAsyncLife
         using var onBWithA = await shared.GetAsync($"{Posts(world.B.Slug)}?cursor={Uri.EscapeDataString(cursor)}");
         Assert.Equal(HttpStatusCode.OK, onBWithA.StatusCode);
         Assert.All((await onBWithA.Content.ReadFromJsonAsync<PostSummaryPage>(Web))!.Items, i => Assert.Equal(onB.Id, i.Id));
+    }
+
+    // PP5's audit, over the route: the shared account searches and filters A's list and B's with the very same words, and
+    // each holds only that site's own post, though both are titled, addressed, and written alike - the trash included.
+    [Fact]
+    public async Task A_search_or_filter_holds_only_the_sites_own_posts()
+    {
+        var world = await _harness.SeedAsync("pap-search");
+        // Shared is an Author on A and an Owner on B, and wrote the one post it reaches on each.
+        var onA = await CreateAsync(world.A, world.Shared, "lemon-tart");
+        var onB = await CreateAsync(world.B, world.Shared, "lemon-tart");
+        using var shared = _harness.ClientFor(world.Shared);
+
+        foreach (var query in new[] { "search=lemon", "search=TART", "status=draft", "mine=true", "review=none", "search=lemon&status=draft&mine=true&review=none" })
+        {
+            Assert.Equal([onA.Id], await ListIdsAsync(shared, world.A.Slug, query));
+            Assert.Equal([onB.Id], await ListIdsAsync(shared, world.B.Slug, query));
+        }
+
+        Assert.Empty(await ListIdsAsync(shared, world.A.Slug, "search=rhubarb"));
+        Assert.Empty(await ListIdsAsync(shared, world.A.Slug, "status=published"));
+        Assert.Empty(await ListIdsAsync(shared, world.A.Slug, "review=submitted"));
+
+        // A's goes in the trash: it is in A's trash alone, and B's is in none.
+        using var deleted = await SendAsync(shared, HttpMethod.Delete, $"{Posts(world.A.Slug)}/{onA.Id:D}", null);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal([onA.Id], await ListIdsAsync(shared, world.A.Slug, "deleted=true&search=lemon"));
+        Assert.Empty(await ListIdsAsync(shared, world.B.Slug, "deleted=true&search=lemon"));
+        Assert.Equal([onB.Id], await ListIdsAsync(shared, world.B.Slug, "search=lemon"));
+    }
+
+    // The filters refuse nobody differently: a cursor from another list, an over-long search, or a status that is none is
+    // answered, for anyone A does not admit, exactly as no site at all - so none of them tells a real site from none.
+    [Fact]
+    public async Task A_filtered_list_tells_an_outsider_nothing()
+    {
+        var world = await _harness.SeedAsync("pap-filter-out");
+        await CreateAsync(world.A, world.A.Owner, "lemon-tart");
+        await CreateAsync(world.A, world.A.Owner, "lemon-bars");
+        using var owner = _harness.ClientFor(world.A.Owner);
+        using var first = await owner.GetAsync($"{Posts(world.A.Slug)}?limit=1&search=lemon");
+        var cursor = Uri.EscapeDataString((await first.Content.ReadFromJsonAsync<PostSummaryPage>(Web))!.NextCursor!);
+        using var other = await owner.GetAsync($"{Posts(world.A.Slug)}?limit=1&review=submitted&cursor={cursor}");
+        Assert.Equal(HttpStatusCode.BadRequest, other.StatusCode);
+
+        var missing = $"none-{Guid.NewGuid():N}"[..30];
+        foreach (var account in new[] { world.Stranger, world.SuspendedOnA, world.A.Suspended, world.B.Owner })
+        {
+            using var refused = _harness.ClientFor(account);
+            foreach (var query in new[] { "search=lemon&status=draft", "status=none", $"review=submitted&cursor={cursor}", $"search={new string('a', 101)}" })
+            {
+                using var onReal = await refused.GetAsync($"{Posts(world.A.Slug)}?{query}");
+                using var onNone = await refused.GetAsync($"{Posts(missing)}?{query}");
+                await TwoSiteChecks.AssertIndistinguishableAsync(onReal, onNone, HttpStatusCode.NotFound, SiteErrors.SiteNotFound.Code);
+            }
+        }
     }
 
     // The other site's post is no post here: on every route, its id is answered exactly as an id nobody holds, and neither
@@ -388,9 +445,9 @@ public sealed class PostsApiTwoSiteTests(MigratedDatabase database) : IAsyncLife
         return term.Id.Value;
     }
 
-    private async Task<IReadOnlyList<Guid>> ListIdsAsync(HttpClient client, string slug)
+    private async Task<IReadOnlyList<Guid>> ListIdsAsync(HttpClient client, string slug, string? query = null)
     {
-        var page = await client.GetFromJsonAsync<PostSummaryPage>(Posts(slug), Web);
+        var page = await client.GetFromJsonAsync<PostSummaryPage>(query is null ? Posts(slug) : $"{Posts(slug)}?{query}", Web);
         return [.. page!.Items.Select(i => i.Id)];
     }
 

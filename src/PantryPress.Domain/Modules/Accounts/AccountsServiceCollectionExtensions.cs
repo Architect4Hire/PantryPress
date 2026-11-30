@@ -143,6 +143,19 @@ public static class AccountsServiceCollectionExtensions
     }
 
     /// <summary>
+    /// ACCT-001's check alone (<see cref="IAccountPublishingEligibility"/>), for the Worker, which publishes a post whose
+    /// time has come (PP5.16) and must ask whether the account that set it still has a confirmed address. Identity's stores
+    /// come with it, as they do for <see cref="AddAccountsWorker"/>. The check is a TryAdd, so a host that also registers
+    /// <see cref="AddAccounts"/> calls that first, and this then adds nothing.
+    /// </summary>
+    public static IServiceCollection AddAccountPublishingEligibility(this IServiceCollection services)
+    {
+        services.AddAccountsIdentity();
+        services.TryAddScoped<IAccountPublishingEligibility, AccountPublishingEligibility>();
+        return services;
+    }
+
+    /// <summary>
     /// The outbox handler that sends account email, and what it builds the email from (PP1.10b). Part of
     /// <see cref="AddAccountsWorker"/>; on its own only for a test host that already registered <see cref="AddAccounts"/>
     /// and delivers its own outbox.

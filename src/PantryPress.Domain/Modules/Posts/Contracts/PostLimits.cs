@@ -40,6 +40,12 @@ public static class PostLimits
     /// <summary>The longest text the list will look for in a title (PP5.6); the same ceiling a recipe's list uses.</summary>
     public const int MaxSearchLength = 100;
 
+    /// <summary>
+    /// The longest note a reviewer may send back with a post (POST-010; PP5.17): a few paragraphs saying what to change, not
+    /// a second draft.
+    /// </summary>
+    public const int MaxReviewNoteLength = 1_000;
+
     /// <summary>A screen's worth of a post's history, with room to scroll (POST-003; PP5.4, PP5.12).</summary>
     public const int DefaultRevisionPageSize = 20;
 

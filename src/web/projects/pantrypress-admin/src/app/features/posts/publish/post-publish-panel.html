@@ -1,0 +1,281 @@
+<pp-drawer [(open)]="open" [heading]="heading()">
+  @if (open() && post(); as post) {
+    <div class="panel">
+      <section class="part" aria-labelledby="publish-standing-heading">
+        <h3 class="part-heading" id="publish-standing-heading" tabindex="-1">Where it stands</h3>
+        <p class="text">{{ standing() }}</p>
+        @if (post.status === 'published') {
+          @if (liveAddress(); as address) {
+            <a class="link" [href]="'https://' + address" target="_blank" rel="noopener"
+              >{{ address }}<span class="visually-hidden"> (opens in a new tab)</span></a
+            >
+          }
+        }
+        @if (post.review === 'submitted') {
+          <p class="text">{{ waiting(post) }}</p>
+        }
+        @if (oldAddress(); as old) {
+          <p class="text">
+            Readers last found this post at {{ old }}. Once it's published at its new address, the
+            old one leads there.
+          </p>
+        }
+      </section>
+
+      @if (missed()) {
+        <pp-notice tone="warning" heading="This post didn't publish at its time" announce>
+          <p class="text">It was set for {{ at(post.scheduledAt!) }}.</p>
+          @if (missedReason(); as reason) {
+            <p class="text">{{ reason }}</p>
+          }
+        </pp-notice>
+      }
+
+      @if (post.review === 'returned') {
+        <pp-notice
+          [tone]="site().role === 'author' ? 'warning' : 'info'"
+          [heading]="
+            site().role === 'author' ? 'A reviewer sent this post back' : 'Sent back to its writer'
+          "
+        >
+          @if (post.reviewNote; as note) {
+            <p class="text note-text">{{ note }}</p>
+          } @else {
+            <p class="text">There's no note.</p>
+          }
+        </pp-notice>
+      }
+
+      <section class="part" aria-labelledby="publish-check-heading">
+        <h3 class="part-heading" id="publish-check-heading">Before it goes live</h3>
+        @switch (readiness().kind) {
+          @case ('saving') {
+            <pp-progress label="Saving your latest changes" />
+          }
+          @case ('loading') {
+            <pp-progress label="Checking your post" />
+          }
+          @case ('unsaved') {
+            <pp-notice tone="warning" announce>
+              @if (autosave().stop() !== null) {
+                <p class="text">
+                  This post can't be saved now, so it can't be checked. Close this to see why.
+                </p>
+              } @else if (needsFixing()) {
+                <p class="text">
+                  Something on the page needs fixing before this post can be saved and checked.
+                </p>
+                <button pp-button size="sm" (click)="showMarked()">Show me</button>
+              } @else {
+                <p class="text">
+                  Your latest changes aren't saved yet, so your post couldn't be checked.
+                </p>
+                <button pp-button size="sm" (click)="retryCheck()">Check again</button>
+              }
+            </pp-notice>
+          }
+          @case ('failed') {
+            <pp-notice tone="info" announce>
+              <p class="text">
+                Your post couldn't be checked just now. You can still go ahead: it's checked again
+                as you do.
+              </p>
+              <button pp-button size="sm" (click)="retryCheck()">Check again</button>
+            </pp-notice>
+          }
+          @case ('ready') {
+            @if (items().length === 0) {
+              <p class="text good">Nothing to fix. Your post is ready.</p>
+            } @else {
+              <ul class="items">
+                @for (shown of items(); track $index) {
+                  <li class="item" [attr.data-severity]="shown.item.severity">
+                    <pp-status-pill
+                      [tone]="shown.item.severity === 'blocking' ? 'danger' : 'warning'"
+                    >
+                      {{ severityWords(shown.item) }}
+                    </pp-status-pill>
+                    <p class="text message">
+                      @if (shown.target; as target) {
+                        <span class="place">{{ place(target) }}</span>
+                      }
+                      {{ shown.item.message }}
+                    </p>
+                    @if (shown.target; as target) {
+                      <button pp-button size="sm" variant="quiet" (click)="show(target)">
+                        Show me<span class="visually-hidden"
+                          >: {{ place(target) }}. {{ shown.item.message }}</span
+                        >
+                      </button>
+                    }
+                    @if (shown.item.recipeId; as recipeId) {
+                      <a
+                        pp-button
+                        size="sm"
+                        variant="quiet"
+                        target="_blank"
+                        rel="noopener"
+                        [routerLink]="['/dashboard/sites', site().slug, 'recipes', recipeId]"
+                        >Open the recipe<span class="visually-hidden">
+                          (opens in a new tab)</span
+                        ></a
+                      >
+                    }
+                    @if (shown.item.code === 'email-not-verified') {
+                      <button
+                        pp-button
+                        size="sm"
+                        [busy]="busy() === 'resend'"
+                        (click)="resendEmail()"
+                      >
+                        Send the email again
+                      </button>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          }
+        }
+      </section>
+
+      @if (offersTime()) {
+        <section class="part" aria-labelledby="publish-when-heading">
+          <h3 class="part-heading" id="publish-when-heading">When</h3>
+          <pp-radio-group legend="Publish it" [options]="whenOptions()" [formControl]="when" />
+          @if (whenValue() === 'later') {
+            <div class="time">
+              <pp-field label="Day" [error]="dateError() ?? undefined">
+                <input pp-text-field type="date" [formControl]="date" />
+              </pp-field>
+              <pp-field [label]="'Time (' + zone() + ')'" [error]="timeError() ?? undefined">
+                <input pp-text-field type="time" [formControl]="time" />
+              </pp-field>
+            </div>
+          }
+        </section>
+      }
+
+      @if (post.status === 'scheduled' && mode() !== 'submit') {
+        <div class="part">
+          <button
+            pp-button
+            size="sm"
+            [busy]="busy() === 'unschedule'"
+            [disabled]="busy() !== null && busy() !== 'unschedule'"
+            (click)="unschedule()"
+          >
+            Cancel the time
+          </button>
+        </div>
+      }
+
+      @if (mayAskForReview()) {
+        <div class="part">
+          <button
+            pp-button
+            size="sm"
+            [busy]="busy() === 'submit'"
+            [disabled]="(busy() !== null && busy() !== 'submit') || blocked()"
+            (click)="submit()"
+          >
+            Ask for a review first
+          </button>
+        </div>
+      }
+
+      @if (live()) {
+        <div class="part">
+          <button pp-button size="sm" [disabled]="busy() !== null" (click)="askTakeDown()">
+            Take it down…
+          </button>
+        </div>
+      }
+    </div>
+  }
+  <!-- The step's one action, in the footer, so it stays in sight however long the list is. -->
+  <div ppDialogActions class="actions">
+    <!-- What came of the last press, beside the button that was pressed: the list above may be scrolled out of sight. -->
+    @if (open()) {
+      @if (error(); as message) {
+        <pp-notice class="outcome" tone="danger" announce>
+          <p class="text">{{ message }}</p>
+        </pp-notice>
+      } @else if (done(); as message) {
+        <pp-notice class="outcome" tone="success" announce>
+          <p class="text">{{ message }}</p>
+        </pp-notice>
+      }
+    }
+    @if (open() && primary(); as action) {
+      @if (action.blockedBy; as why) {
+        <p class="text hint" id="publish-blocked-note">{{ why }}</p>
+      }
+      @if (mode() === 'approve') {
+        <button pp-button [disabled]="busy() !== null" (click)="askSendBack()">Send back</button>
+      }
+      <button
+        pp-button
+        variant="primary"
+        [busy]="busy() === action.busy || checking()"
+        [disabled]="action.blockedBy !== null || (busy() !== null && busy() !== action.busy)"
+        [attr.aria-describedby]="action.blockedBy ? 'publish-blocked-note' : null"
+        (click)="action.run()"
+      >
+        {{ action.label }}
+      </button>
+    }
+  </div>
+</pp-drawer>
+
+<pp-dialog
+  [open]="confirmingTakeDown()"
+  (openChange)="takeDownClosed($event)"
+  heading="Take this post down?"
+  kind="alert"
+>
+  <p class="text">
+    Readers stop seeing it
+    @if (liveAddress(); as address) {
+      at {{ address }}
+    }
+    once your blog catches up. Everything in it is kept, and it can be published again.
+  </p>
+  <div ppDialogActions class="buttons">
+    <button pp-button variant="danger" [busy]="busy() === 'unpublish'" (click)="takeDown()">
+      Take it down
+    </button>
+    <button
+      pp-button
+      ppInitialFocus
+      [disabled]="busy() === 'unpublish'"
+      (click)="takeDownClosed(false)"
+    >
+      Keep it up
+    </button>
+  </div>
+</pp-dialog>
+
+<pp-dialog
+  [open]="sendingBack()"
+  (openChange)="sendBackClosed($event)"
+  heading="Send this post back?"
+>
+  <p class="text">Its writer sees your note, changes the post, and sends it for review again.</p>
+  <pp-field
+    label="Note to the writer"
+    [hint]="'What to change. Up to ' + maxNote.toLocaleString() + ' characters.'"
+    [error]="noteError() ?? undefined"
+    optional
+  >
+    <textarea pp-textarea rows="5" [formControl]="note" [attr.maxlength]="maxNote"></textarea>
+  </pp-field>
+  <div ppDialogActions class="buttons">
+    <button pp-button variant="primary" [busy]="busy() === 'return'" (click)="sendBack()">
+      Send back
+    </button>
+    <button pp-button [disabled]="busy() === 'return'" (click)="sendBackClosed(false)">
+      Cancel
+    </button>
+  </div>
+</pp-dialog>

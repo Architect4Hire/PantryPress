@@ -9,8 +9,9 @@ namespace PantryPress.Domain.Modules.Recipes.Contracts;
 /// site: the caller has entered it, and a recipe of any other site is no recipe here.
 /// </summary>
 /// <remarks>
-/// ApiService registers it (PP4.6), but no route calls it yet. Who may freeze a revision, and what publishing asks first - an author's review (POST-010),
-/// a confirmed email address (ACCT-001) - are the routes' and the publish use case's to decide (PP4.11, PP5.14).
+/// Who may freeze a revision, and what publishing asks first - an author's review (POST-010), a confirmed email address
+/// (ACCT-001), the readiness check (POST-006) - are the publish use case's to decide (PP5.14), which calls
+/// <see cref="PublishForPostAsync"/>.
 /// </remarks>
 public interface IRecipeRevisionsFacade
 {
@@ -22,7 +23,29 @@ public interface IRecipeRevisionsFacade
     /// validation error.
     /// </summary>
     Task<Result<RecipeRevisionCreated>> CreateRevisionAsync(CreateRecipeRevisionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Freezes each of <paramref name="recipes"/> that is a recipe of the entered site, archived or not, as a
+    /// <see cref="RecipeRevisionKind.Published"/> revision as it stands (PP5.14): the recipes a post's cards name, published
+    /// with the post. The blogger is publishing the post they see, and the recipe editor saves every pause, so no version is
+    /// asked for; each recipe is frozen under its own lock, so what is frozen is one save of it. A recipe whose latest
+    /// published revision already holds exactly this is answered that revision, unchanged, so a publish repeated adds
+    /// nothing. An id of another site, or of nothing, is simply not in the answer, which comes in the order asked, each once.
+    /// <para>
+    /// It runs its own unit of work, every recipe in one transaction and locked in id order (so two posts publishing the same
+    /// recipes wait rather than deadlock), so it is never called under another module's lock: a publish calls it before
+    /// taking the post's.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<RecipePublishedForPost>> PublishForPostAsync(
+        IReadOnlyList<RecipeId> recipes,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>A recipe frozen for a post's publish: the revision, and the readiness of exactly what it froze.</summary>
+/// <param name="Revision">The published revision the post pins.</param>
+/// <param name="Readiness">What that revision's search result lacks, its empty groups, and whether the recipe is archived.</param>
+public sealed record RecipePublishedForPost(RecipeRevisionCreated Revision, RecipeReadiness Readiness);
 
 /// <summary>Freeze a recipe into a revision.</summary>
 /// <param name="RecipeId">The recipe, on the request's site.</param>

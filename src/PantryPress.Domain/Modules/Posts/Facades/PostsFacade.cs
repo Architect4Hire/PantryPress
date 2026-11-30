@@ -299,12 +299,16 @@ internal sealed class PostsFacade(
 
                 if (delete)
                 {
-                    if (row.Status is not PostStatus.Draft)
+                    // Only a post no reader sees: a draft, or one taken down first (PP5.14).
+                    if (row.Status is not (PostStatus.Draft or PostStatus.Unpublished))
                     {
                         return PostErrors.PostNotDraft;
                     }
 
                     row.DeletedAt = now;
+
+                    // A post in the trash waits for no reviewer (PP5.17); putting it back does not ask for one again.
+                    PostReview.Clear(row);
                     data.StageChangedPost(row);
                     return Result.Success;
                 }

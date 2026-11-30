@@ -121,6 +121,7 @@ public sealed class PostContractTests
         { new ListPostsQuery(null, "not-a-cursor", null, null, null, null), "cursor", PostMessages.StartAgain },
         { new ListPostsQuery(null, "", null, null, null, null), "cursor", PostMessages.StartAgain },
         { new ListPostsQuery(null, null, null, (PostStatus)9, null, null), "status", PostMessages.StatusUnknown },
+        { new ListPostsQuery(null, null, null, null, null, null, (PostReviewState)9), "review", PostMessages.ReviewUnknown },
         { new ListPostsQuery(null, null, null, null, null, "Two\nlines"), "search", PostMessages.SearchUnreadable },
         {
             new ListPostsQuery(null, null, null, null, null, new string('x', PostLimits.MaxSearchLength + 1)),
@@ -244,8 +245,24 @@ public sealed class PostContractTests
     [InlineData(PostStatus.Scheduled, "scheduled")]
     [InlineData(PostStatus.Published, "published")]
     [InlineData(PostStatus.Unpublished, "unpublished")]
+    [InlineData(PostStatus.Publishing, "publishing")]
     public void Every_status_has_its_wire_name(PostStatus status, string name) =>
         Assert.Equal($"\"{name}\"", JsonSerializer.Serialize(status, Wire));
+
+    // PP5.17: where a post stands with its reviewers, by name on the wire, never by number.
+    [Theory]
+    [InlineData(PostReviewState.None, "none")]
+    [InlineData(PostReviewState.Submitted, "submitted")]
+    [InlineData(PostReviewState.Returned, "returned")]
+    public void Every_review_state_has_its_wire_name(PostReviewState state, string name) =>
+        Assert.Equal($"\"{name}\"", JsonSerializer.Serialize(state, Wire));
+
+    // The numbers are stored, so they never change; the table's check lists them one by one.
+    [Fact]
+    public void Review_states_keep_their_numbers() =>
+        Assert.Equal(
+            [(PostReviewState.None, 0), (PostReviewState.Submitted, 1), (PostReviewState.Returned, 2)],
+            Enum.GetValues<PostReviewState>().Select(s => (s, (int)s)));
 
     // What a post answers with, under the serializer every host uses: the field names the admin app is written against.
     [Fact]
@@ -266,6 +283,10 @@ public sealed class PostContractTests
             null,
             null,
             null,
+            null,
+            PostReviewState.Returned,
+            "Shorter intro, please.",
+            DateTimeOffset.UnixEpoch,
             [new PostTermRef(Word, "Desserts", "desserts")],
             [],
             DateTimeOffset.UnixEpoch,
@@ -277,11 +298,12 @@ public sealed class PostContractTests
         Assert.Equal(
             [
                 "authorId", "body", "canonicalUrl", "categories", "createdAt", "deletedAt", "excerpt", "firstPublishedAt",
-                "id", "metaDescription", "revision", "scheduledAt", "seoTitle", "slug", "status", "tags", "title",
-                "updatedAt", "version",
+                "id", "metaDescription", "review", "reviewChangedAt", "reviewNote", "revision", "scheduledAt", "seoTitle",
+                "slug", "status", "tags", "title", "updatedAt", "updatedOn", "version",
             ],
             written.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal("\"draft\"", written.RootElement.GetProperty("status").GetRawText());
+        Assert.Equal("\"returned\"", written.RootElement.GetProperty("review").GetRawText());
         Assert.Equal(
             """{"version":1,"doc":{"type":"doc","content":[]}}""",
             written.RootElement.GetProperty("body").GetRawText());
@@ -303,7 +325,10 @@ public sealed class PostContractTests
             PostStatus.Published,
             null,
             DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
             null,
+            PostReviewState.Submitted,
+            DateTimeOffset.UnixEpoch,
             DateTimeOffset.UnixEpoch,
             DateTimeOffset.UnixEpoch);
 
@@ -311,8 +336,8 @@ public sealed class PostContractTests
 
         Assert.Equal(
             [
-                "authorId", "createdAt", "deletedAt", "excerpt", "firstPublishedAt", "id", "scheduledAt", "slug", "status",
-                "title", "updatedAt", "version",
+                "authorId", "createdAt", "deletedAt", "excerpt", "firstPublishedAt", "id", "review", "reviewChangedAt",
+                "scheduledAt", "slug", "status", "title", "updatedAt", "updatedOn", "version",
             ],
             written.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }

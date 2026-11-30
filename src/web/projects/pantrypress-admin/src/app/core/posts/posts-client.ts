@@ -9,15 +9,31 @@ import {
   type TopLevelBlock,
 } from './block-document';
 
-/** Where a post stands with its readers (`PostStatus`), as the API spells it. Wire names, never renamed. */
-export type PostStatus = 'draft' | 'scheduled' | 'published' | 'unpublished';
+/**
+ * Where a post stands with its readers (`PostStatus`), as the API spells it. Wire names, never renamed. `publishing` is a
+ * post published and on its way: its page is being built, and it reads `published` once the build confirms (PP5.14).
+ */
+export type PostStatus = 'draft' | 'scheduled' | 'published' | 'unpublished' | 'publishing';
 
 const STATUSES: readonly string[] = [
   'draft',
   'scheduled',
   'published',
   'unpublished',
+  'publishing',
 ] satisfies PostStatus[];
+
+/**
+ * Where a post stands with the blog's reviewers (`PostReviewState`, POST-010, PP5.17): never a status, since a post waiting
+ * for review may be a draft, one taken down, or an update to a live post. Wire names, never renamed.
+ */
+export type PostReviewState = 'none' | 'submitted' | 'returned';
+
+const REVIEW_STATES: readonly string[] = [
+  'none',
+  'submitted',
+  'returned',
+] satisfies PostReviewState[];
 
 /** What a save did to the post's history (`PostRevisionSaveOutcome`): kept a version, joined the last, or nothing new. */
 export type PostRevisionOutcome = 'created' | 'coalesced' | 'unchanged';
@@ -76,8 +92,19 @@ export interface PostDetail {
   readonly status: PostStatus;
   readonly scheduledAt: string | null;
   readonly firstPublishedAt: string | null;
+  /**
+   * Its "Updated on" date: when a publish last changed what readers read on its page (POST-007). Null until the first
+   * such change after its first publish.
+   */
+  readonly updatedOn: string | null;
   /** Set while the post is in the trash: it reads, and refuses a save (`post-deleted`). */
   readonly deletedAt: string | null;
+  /** Where it stands with the blog's reviewers. */
+  readonly review: PostReviewState;
+  /** What a reviewer wrote when they sent it back, exactly as written; null otherwise. */
+  readonly reviewNote: string | null;
+  /** When it was submitted or sent back; null unless it is one of those. */
+  readonly reviewChangedAt: string | null;
   readonly categories: readonly PostTermRef[];
   readonly tags: readonly PostTermRef[];
   readonly createdAt: string;
@@ -97,7 +124,10 @@ export interface PostSummary {
   readonly status: PostStatus;
   readonly scheduledAt: string | null;
   readonly firstPublishedAt: string | null;
+  readonly updatedOn: string | null;
   readonly deletedAt: string | null;
+  readonly review: PostReviewState;
+  readonly reviewChangedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -116,6 +146,8 @@ export interface PostListQuery {
   readonly status?: PostStatus;
   readonly mine?: boolean;
   readonly search?: string;
+  /** Only the posts at this point with their reviewers: `submitted` is a reviewer's queue (PP5.17). */
+  readonly review?: PostReviewState;
 }
 
 /** Whether a word files a post under a shelf or a looser tag (`PostTermKind`). */
@@ -146,6 +178,98 @@ export const POST_DELETED_CODE = 'post-deleted';
 export const POST_SLUG_TAKEN_CODE = 'post-slug-taken';
 /** That post has no version with that id - unknown, or another post's (404). */
 export const POST_REVISION_NOT_FOUND_CODE = 'post-revision-not-found';
+
+/** The readiness check found something that stops the post being published (409): read the readiness again. */
+export const POST_NOT_READY_CODE = 'post-not-ready';
+/** Readers are shown nothing to take down: the post is a draft or set for later (409). */
+export const POST_NOT_PUBLISHED_CODE = 'post-not-published';
+/** Readers see the post, or soon will, so it is not set for later; an update is published now (409). */
+export const POST_ALREADY_LIVE_CODE = 'post-already-live';
+/** The post is set to publish later: cancel its time first (409). */
+export const POST_SCHEDULED_CODE = 'post-scheduled';
+/** The post isn't waiting for review: someone already answered it (409). Read it again. */
+export const POST_NOT_SUBMITTED_CODE = 'post-not-submitted';
+/** The blog asks for an Author's posts to be reviewed: submit instead (403). */
+export const REVIEW_REQUIRED_CODE = 'review-required';
+
+/** Whether a readiness item stops the post being published (`PostReadinessSeverity`). Wire names. */
+export type PostReadinessSeverity = 'blocking' | 'warning';
+
+/**
+ * What the readiness check finds (`PostReadinessCode`, PP5.13). Wire names, never renamed. New codes may be added: an item
+ * with a code this app does not know reads `code: null`, and is shown by its message and its severity.
+ */
+export type PostReadinessCode =
+  | 'email-not-verified'
+  | 'slug-reserved'
+  | 'placeholder-left'
+  | 'meta-description-missing'
+  | 'author-missing'
+  | 'image-alt-missing'
+  | 'recipe-group-empty'
+  | 'recipe-search-gap'
+  | 'recipe-archived';
+
+const READINESS_CODES: readonly string[] = [
+  'email-not-verified',
+  'slug-reserved',
+  'placeholder-left',
+  'meta-description-missing',
+  'author-missing',
+  'image-alt-missing',
+  'recipe-group-empty',
+  'recipe-search-gap',
+  'recipe-archived',
+] satisfies PostReadinessCode[];
+
+/** One thing the readiness check found (`PostReadinessItem`). */
+export interface PostReadinessItem {
+  /** Null for a code this app does not know yet: show its message, and go by its severity. */
+  readonly code: PostReadinessCode | null;
+  readonly severity: PostReadinessSeverity;
+  /** Plain words for the person, as the server wrote them. */
+  readonly message: string;
+  /** Where in the post it is, relative to the post's content (`metaDescription`, `body.doc.content[3].attrs.alt`). */
+  readonly path: string | null;
+  readonly recipeId: string | null;
+  readonly recipeIssue: string | null;
+}
+
+/** What stands between a post and publishing, as last saved at `version` (`PostReadiness`). */
+export interface PostReadiness {
+  readonly postId: string;
+  readonly version: string;
+  readonly ready: boolean;
+  readonly items: readonly PostReadinessItem[];
+}
+
+/** What publishing did (`PostPublished`): the post as it now stands, and the published version readers will see. */
+export interface PostPublished {
+  readonly current: PostDetail;
+  readonly changed: boolean;
+  readonly revision: string;
+  readonly number: number;
+  readonly at: string;
+}
+
+/** What setting a post for later did (`PostScheduled`): `localDate` and `localTime` are in `timeZone`, the site's. */
+export interface PostScheduled {
+  readonly current: PostDetail;
+  readonly changed: boolean;
+  readonly scheduledAt: string;
+  readonly timeZone: string;
+  readonly localDate: string;
+  readonly localTime: string;
+}
+
+/** What taking down, cancelling a time, submitting, or sending back did: the post as it now stands. */
+export interface PostChanged {
+  readonly current: PostDetail;
+  readonly changed: boolean;
+}
+
+/** The versioned actions that answer with the post alone (PP5.14, PP5.16, PP5.17). */
+export type PostAction = 'unpublish' | 'unschedule' | 'submit';
 
 /** Whether a kept version was a save point or what readers were shown (`PostRevisionKind`). Wire names. */
 export type PostRevisionKind = 'draft' | 'published';
@@ -256,7 +380,7 @@ export class PostsClient {
         query[name] = options[name] as boolean;
       }
     }
-    for (const name of ['cursor', 'status', 'search'] as const) {
+    for (const name of ['cursor', 'status', 'search', 'review'] as const) {
       const value = options[name];
       if (typeof value === 'string' && value !== '') {
         query[name] = value;
@@ -357,6 +481,94 @@ export class PostsClient {
         { body: { version }, idempotencyKey },
       ),
       readPostRevisionRestored,
+    );
+  }
+
+  /**
+   * What stands between the post and publishing, as last saved (PP5.13). Saves nothing; settle the editor's saves first,
+   * so the answer is about what is on the screen.
+   */
+  async readiness(slug: string, id: string): Promise<ApiResult<PostReadiness>> {
+    return read(
+      await this.api.get<unknown>(apiPath`sites/${slug}/posts/${id}/readiness`),
+      readPostReadiness,
+    );
+  }
+
+  /**
+   * Publishes the post as last saved at `version` (PP5.14): `publishing` until its page is built. A reviewer's approval of
+   * a post waiting for review (`approve`, PP5.17) publishes it the same way and answers the same. Send the same key only
+   * with a retry of a lost answer; a refusal is replayed for its key, so anything after one goes with a new key.
+   */
+  async publish(
+    slug: string,
+    id: string,
+    version: string,
+    idempotencyKey: string,
+    action: 'publish' | 'approve' = 'publish',
+  ): Promise<ApiResult<PostPublished>> {
+    const path =
+      action === 'approve'
+        ? apiPath`sites/${slug}/posts/${id}/approve`
+        : apiPath`sites/${slug}/posts/${id}/publish`;
+    return read(
+      await this.api.post<unknown>(path, { body: { version }, idempotencyKey }),
+      readPostPublished,
+    );
+  }
+
+  /** Takes the post down, cancels its time, or submits it for review, if it is still `version` (PP5.14, 5.16, 5.17). */
+  async act(
+    slug: string,
+    id: string,
+    action: PostAction,
+    version: string,
+    idempotencyKey: string,
+  ): Promise<ApiResult<PostChanged>> {
+    const path =
+      action === 'unpublish'
+        ? apiPath`sites/${slug}/posts/${id}/unpublish`
+        : action === 'unschedule'
+          ? apiPath`sites/${slug}/posts/${id}/unschedule`
+          : apiPath`sites/${slug}/posts/${id}/submit`;
+    return read(
+      await this.api.post<unknown>(path, { body: { version }, idempotencyKey }),
+      readPostChanged,
+    );
+  }
+
+  /** Sets the post to publish at `date` (`yyyy-MM-dd`) and `time` (`HH:mm`), read in the site's own time zone (PP5.16). */
+  async schedule(
+    slug: string,
+    id: string,
+    version: string,
+    date: string,
+    time: string,
+    idempotencyKey: string,
+  ): Promise<ApiResult<PostScheduled>> {
+    return read(
+      await this.api.post<unknown>(apiPath`sites/${slug}/posts/${id}/schedule`, {
+        body: { version, date, time },
+        idempotencyKey,
+      }),
+      readPostScheduled,
+    );
+  }
+
+  /** Sends a post waiting for review back to its author, with a note (PP5.17). Editors and Owners only. */
+  async sendBack(
+    slug: string,
+    id: string,
+    version: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<ApiResult<PostChanged>> {
+    return read(
+      await this.api.post<unknown>(apiPath`sites/${slug}/posts/${id}/return`, {
+        body: { version, note },
+        idempotencyKey,
+      }),
+      readPostChanged,
     );
   }
 
@@ -511,12 +723,18 @@ function readCommon(body: Readonly<Record<string, unknown>>) {
   const authorId = optional(body['authorId'], isString);
   const scheduledAt = optional(body['scheduledAt'], isTimestamp);
   const firstPublishedAt = optional(body['firstPublishedAt'], isTimestamp);
+  const updatedOn = optional(body['updatedOn'], isTimestamp);
   const deletedAt = optional(body['deletedAt'], isTimestamp);
+  const reviewChangedAt = optional(body['reviewChangedAt'], isTimestamp);
   if (
+    typeof body['review'] !== 'string' ||
+    !REVIEW_STATES.includes(body['review']) ||
+    reviewChangedAt === undefined ||
     excerpt === undefined ||
     authorId === undefined ||
     scheduledAt === undefined ||
     firstPublishedAt === undefined ||
+    updatedOn === undefined ||
     deletedAt === undefined
   ) {
     return null;
@@ -531,7 +749,10 @@ function readCommon(body: Readonly<Record<string, unknown>>) {
     status: body['status'],
     scheduledAt,
     firstPublishedAt,
+    updatedOn,
     deletedAt,
+    review: body['review'] as PostReviewState,
+    reviewChangedAt,
     createdAt: body['createdAt'],
     updatedAt: body['updatedAt'],
   };
@@ -558,6 +779,7 @@ export const readPostDetail: Reader<PostDetail> = (body) => {
   const seoTitle = optional(body['seoTitle'], isString);
   const metaDescription = optional(body['metaDescription'], isString);
   const canonicalUrl = optional(body['canonicalUrl'], isString);
+  const reviewNote = optional(body['reviewNote'], isString);
   const categories = listOf(body['categories'], readTermRef);
   const tags = listOf(body['tags'], readTermRef);
   const revision =
@@ -570,6 +792,7 @@ export const readPostDetail: Reader<PostDetail> = (body) => {
     seoTitle === undefined ||
     metaDescription === undefined ||
     canonicalUrl === undefined ||
+    reviewNote === undefined ||
     categories === null ||
     tags === null ||
     revision === undefined
@@ -582,6 +805,7 @@ export const readPostDetail: Reader<PostDetail> = (body) => {
     seoTitle,
     metaDescription,
     canonicalUrl,
+    reviewNote,
     categories,
     tags,
     revision,
@@ -740,5 +964,105 @@ export const readPostRevisionRestored: Reader<PostRevisionRestored> = (body) => 
         number: body['number'],
         at: body['at'],
         kept,
+      };
+};
+
+const readReadinessItem: Reader<PostReadinessItem> = (body) => {
+  if (
+    !isRecord(body) ||
+    (body['severity'] !== 'blocking' && body['severity'] !== 'warning') ||
+    !isString(body['message']) ||
+    !isString(body['code'])
+  ) {
+    return null;
+  }
+  const path = optional(body['path'], isString);
+  const recipeId = optional(body['recipeId'], isString);
+  const recipeIssue = optional(body['recipeIssue'], isString);
+  if (path === undefined || recipeId === undefined || recipeIssue === undefined) {
+    return null;
+  }
+  return {
+    // A code this app does not know yet is kept by its message and severity, never dropped (PP5.13's hand-off).
+    code: READINESS_CODES.includes(body['code']) ? (body['code'] as PostReadinessCode) : null,
+    severity: body['severity'],
+    message: body['message'],
+    path,
+    recipeId,
+    recipeIssue,
+  };
+};
+
+export const readPostReadiness: Reader<PostReadiness> = (body) => {
+  if (
+    !isRecord(body) ||
+    !isString(body['postId']) ||
+    !isString(body['version']) ||
+    typeof body['ready'] !== 'boolean'
+  ) {
+    return null;
+  }
+  const items = listOf(body['items'], readReadinessItem);
+  return items === null
+    ? null
+    : { postId: body['postId'], version: body['version'], ready: body['ready'], items };
+};
+
+export const readPostPublished: Reader<PostPublished> = (body) => {
+  if (
+    !isRecord(body) ||
+    typeof body['changed'] !== 'boolean' ||
+    !isString(body['revision']) ||
+    !isWholeNumber(body['number']) ||
+    !isTimestamp(body['at'])
+  ) {
+    return null;
+  }
+  const current = readPostDetail(body['current']);
+  return current === null
+    ? null
+    : {
+        current,
+        changed: body['changed'],
+        revision: body['revision'],
+        number: body['number'],
+        at: body['at'],
+      };
+};
+
+export const readPostChanged: Reader<PostChanged> = (body) => {
+  if (!isRecord(body) || typeof body['changed'] !== 'boolean') {
+    return null;
+  }
+  const current = readPostDetail(body['current']);
+  return current === null ? null : { current, changed: body['changed'] };
+};
+
+const isLocalDate = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const isLocalTime = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{2}:\d{2}$/.test(value);
+
+export const readPostScheduled: Reader<PostScheduled> = (body) => {
+  if (
+    !isRecord(body) ||
+    typeof body['changed'] !== 'boolean' ||
+    !isTimestamp(body['scheduledAt']) ||
+    !isString(body['timeZone']) ||
+    !isLocalDate(body['localDate']) ||
+    !isLocalTime(body['localTime'])
+  ) {
+    return null;
+  }
+  const current = readPostDetail(body['current']);
+  return current === null
+    ? null
+    : {
+        current,
+        changed: body['changed'],
+        scheduledAt: body['scheduledAt'],
+        timeZone: body['timeZone'],
+        localDate: body['localDate'],
+        localTime: body['localTime'],
       };
 };

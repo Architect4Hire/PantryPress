@@ -53,8 +53,9 @@ public sealed class ApiRateLimitOptions
     public int SiteMembersPerAccountPerMinute { get; set; } = 60;
 
     /// <summary>
-    /// Role changes and removals one Owner may make in a minute (PP2.11b), across their sites. Its own allowance, so
-    /// reading the list never spends it. A refused change still counts.
+    /// Role changes, removals, and review-policy changes one Owner may make in a minute (PP2.11b, PP5.17), across their
+    /// sites: each changes who may do what on a site. Its own allowance, so reading the list never spends it. A refused
+    /// change still counts.
     /// </summary>
     public int SiteMemberChangesPerAccountPerMinute { get; set; } = 30;
 
@@ -122,6 +123,22 @@ public sealed class ApiRateLimitOptions
     public int PostComparesPerAccountPerMinute { get; set; } = 30;
 
     /// <summary>
+    /// Publish readiness checks one signed-in account may ask for in a minute (POST-006; PP5.13), across its sites. A check
+    /// reads the post's body and the working copy of every recipe its cards name - up to ten, each several reads - so it
+    /// has an allowance of its own rather than spending the post reads the editor needs. A person asks before publishing,
+    /// and the publish panel asks again after a save (PP5.18), not on every keystroke.
+    /// </summary>
+    public int PostReadinessChecksPerAccountPerMinute { get; set; } = 30;
+
+    /// <summary>
+    /// Publishes, take-downs, schedules, cancels, and review submits, approvals, and returns one signed-in account may ask for
+    /// in a minute (POST-005, POST-010; PP5.14, PP5.16, PP5.17), across its sites, all seven routes from one allowance. A publish reads the readiness check, freezes every recipe the post's cards name - up to
+    /// ten - and writes a revision, so it has an allowance of its own rather than spending the saves the editor needs. A
+    /// person publishes a post now and then, not every pause.
+    /// </summary>
+    public int PostPublishesPerAccountPerMinute { get; set; } = 30;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
@@ -131,7 +148,10 @@ public sealed class ApiRateLimitOptions
     /// reads 120, saves 120, and creates 30); PP4.15's previews (60) brought it to about 530; PP5.5's category and tag
     /// routes (120 and 60) bring it to about 710, so it is raised again, to 800; PP5.6's post routes (reads 120, saves
     /// 120, creates 30) bring it to about 980, so it is raised to 1,100; PP5.12's comparisons (30) bring it to about 1,010,
-    /// which it still clears. The history list and a restore spend the post read and save allowances.
+    /// which it still clears. The history list and a restore spend the post read and save allowances. PP5.13's readiness checks
+    /// (30) bring it to about 1,040, and PP5.14's publishes (30) to about 1,070, which it still clears. PP5.16's schedule
+    /// and cancel spend the publishes' allowance, so the sum stays about 1,070, as do PP5.17's submit, approve, and return;
+    /// its review policy spends the member changes'.
     /// </summary>
     public int SiteLookupsPerAccountPerMinute { get; set; } = 1_100;
 
@@ -174,6 +194,8 @@ internal static class ApiRateLimits
     public const string PostSave = "posts-save";
     public const string PostCreate = "posts-create";
     public const string PostCompare = "posts-compare";
+    public const string PostReadiness = "posts-readiness";
+    public const string PostPublish = "posts-publish";
 
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
@@ -193,6 +215,7 @@ internal static class ApiRateLimits
                     && o.PostTermReadsPerAccountPerMinute > 0 && o.PostTermChangesPerAccountPerMinute > 0
                     && o.PostReadsPerAccountPerMinute > 0 && o.PostSavesPerAccountPerMinute > 0
                     && o.PostCreatesPerAccountPerMinute > 0 && o.PostComparesPerAccountPerMinute > 0
+                    && o.PostReadinessChecksPerAccountPerMinute > 0 && o.PostPublishesPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -359,6 +382,18 @@ internal static class ApiRateLimits
             {
                 var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
                 return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostComparesPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PostReadiness, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostReadinessChecksPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PostPublish, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostPublishesPerAccountPerMinute));
             });
 
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);

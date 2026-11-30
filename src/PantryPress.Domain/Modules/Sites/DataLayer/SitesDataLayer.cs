@@ -79,6 +79,28 @@ internal sealed class SitesDataLayer(
             ? host
             : throw new InvalidOperationException($"Site {site} is not deleted but has no canonical host.");
 
+    /// <summary>
+    /// The time zone of <paramref name="site"/>, which the scope has already entered (PP5.16), or null for a site that is
+    /// deleted or not there - which an entered site never is.
+    /// </summary>
+    public async Task<string?> FindTimeZoneAsync(SiteId site, CancellationToken cancellationToken) =>
+        (await sites.FindAsync(site, cancellationToken))?.TimeZone;
+
+    /// <summary>The entered site's row, tracked, for a change to its settings; null for one deleted since.</summary>
+    public Task<Site?> FindForChangeAsync(SiteId site, CancellationToken cancellationToken) =>
+        sites.FindTrackedAsync(site, cancellationToken);
+
+    /// <summary>Stages the site's review policy (PP5.17), saved by <see cref="SaveReviewPolicyAsync"/>.</summary>
+    public static void StageReviewPolicy(Site site, bool required)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        site.ReviewRequired = required;
+    }
+
+    /// <summary>Saves the staged change to the site's review policy; see <see cref="SitesUnitOfWork.SaveReviewPolicyAsync"/>.</summary>
+    public Task<bool> SaveReviewPolicyAsync(SiteId site, bool settled, CancellationToken cancellationToken) =>
+        unitOfWork.SaveReviewPolicyAsync(site, settled, cancellationToken);
+
     public static SiteDetail Detail(Site site, SiteRole role, string host) => new(
         site.Slug,
         site.Name,
@@ -88,5 +110,6 @@ internal sealed class SitesDataLayer(
         site.Locale,
         site.CreatedAt,
         role,
-        host);
+        host,
+        site.ReviewRequired);
 }

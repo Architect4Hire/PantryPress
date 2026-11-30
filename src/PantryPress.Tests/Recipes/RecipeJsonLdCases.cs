@@ -13,6 +13,7 @@ internal static class RecipeJsonLdCases
     private static readonly string LineSeparator = char.ConvertFromUtf32(0x2028);
     private static readonly string ParagraphSeparator = char.ConvertFromUtf32(0x2029);
     private static readonly string Custard = char.ConvertFromUtf32(0x1F36E);
+    private static readonly string IceCream = char.ConvertFromUtf32(0x1F366);
 
     private static readonly DateTimeOffset Published = new(2026, 11, 2, 14, 30, 5, TimeSpan.Zero);
 
@@ -105,6 +106,56 @@ internal static class RecipeJsonLdCases
                 steps: [("Bake <now>", ["Heat to 150°C → bake 40 min."])],
                 keywords: ["café", "<b>bold</b>"]), FullContext),
             ["video"] = (Recipe("Pancakes", videoUrl: "https://www.youtube.com/watch?v=abc123"), FullContext),
+            // Three cases kept from the other PP4.10's corpus (the PP4.16 blocker), for what no case above shows: sections and
+            // loose steps alternating, with a group headed by white space between them; a page that gives its address and a
+            // photo but neither author nor date; and an author's own name that has to be escaped.
+            ["mixed-step-groups"] = (Recipe(
+                "Cinnamon rolls",
+                ingredients:
+                [
+                    (null, ["1 cup warm milk", "1 packet yeast"]),
+                    ("For the filling", ["½ cup brown sugar", "1 tablespoon cinnamon"]),
+                ],
+                steps:
+                [
+                    (null, ["Warm the milk.", "Stir in the yeast."]),
+                    ("For the filling", ["Mix the sugar and cinnamon."]),
+                    ("Nothing here yet", []),
+                    ("   ", ["Roll, fill, and cut the dough."]),
+                    ("For the glaze", ["Whisk the glaze."]),
+                ]), RecipeJsonLdContext.None),
+            ["partial-page"] = (Recipe(
+                "Pantry pasta",
+                summary: "Dinner from what's on the shelf.",
+                yield: Quantity.Amount(2),
+                yieldUnit: "servings",
+                ingredients: [(null, ["8 ounces spaghetti", "Salt and pepper"])],
+                steps: [(null, ["Boil the pasta.", "Toss with oil, salt, and pepper."])],
+                prep: 5,
+                cook: 12,
+                courses: ["main-course"],
+                cuisines: ["italian"],
+                keywords: ["salt, pepper", "weeknight"]), new RecipeJsonLdContext(
+                "https://apple-pie.pantrypress.app/pantry-pasta",
+                ["https://apple-pie.pantrypress.app/media/pasta-16x9-9a8b7c.jpg"],
+                null,
+                null)),
+            ["unparsed-and-hostile"] = (Recipe(
+                "Mom's \"best\" crème brûlée </script>",
+                summary: "Rich & creamy <b>not bold</b> + worth it",
+                yield: Quantity.Amount(6),
+                yieldUnit: "ramekins",
+                ingredients: [(null, ["a splash of the good vanilla (you know the one) " + IceCream, "1 / 2 cup cream", "Sugar — to taste"])],
+                steps: [(null, ["Bake at 150°C until set; don't let it <boil>."])],
+                prep: 15,
+                cook: 40,
+                courses: ["dessert"],
+                cuisines: ["french"],
+                keywords: ["date night"]), new RecipeJsonLdContext(
+                "https://apple-pie.pantrypress.app/creme-brulee",
+                ["https://apple-pie.pantrypress.app/media/creme-brulee-1x1-5d4c3b.jpg"],
+                new RecipeJsonLdAuthor("Zoë O'Brien", null),
+                new DateTimeOffset(2026, 2, 14, 0, 0, 0, TimeSpan.Zero))),
             ["no-url-or-author-url"] = (Recipe("Tea"), new RecipeJsonLdContext(null, ["https://cdn.example.com/tea.jpg"], new RecipeJsonLdAuthor("Sam", null), Published)),
         };
 

@@ -5,10 +5,14 @@ import { ApiResult } from '../api/api-problem';
 import {
   PostContent,
   PostsClient,
+  readPostChanged,
   readPostDetail,
+  readPostPublished,
+  readPostReadiness,
   readPostRevisionComparison,
   readPostRevisionPage,
   readPostRevisionRestored,
+  readPostScheduled,
   readPostSummaryPage,
   readPostTermPage,
 } from './posts-client';
@@ -27,7 +31,11 @@ const DETAIL = {
   status: 'draft',
   scheduledAt: null,
   firstPublishedAt: null,
+  updatedOn: null,
   deletedAt: null,
+  review: 'none',
+  reviewNote: null,
+  reviewChangedAt: null,
   categories: [{ id: 'c1', name: 'Dessert', slug: 'dessert' }],
   tags: [],
   createdAt: '2026-11-26T12:00:00Z',
@@ -149,6 +157,17 @@ describe('PostsClient (PP5.11)', () => {
     });
   });
 
+  // PP5.14: a post published and on its way to readers reads as such, not as a body the client cannot read.
+  it('reads every status the API answers, publishing included', async () => {
+    for (const status of ['draft', 'scheduled', 'published', 'unpublished', 'publishing']) {
+      api.answer = { ok: true, status: 200, value: { ...DETAIL, status } };
+
+      expect(await client.get('apple-pie', DETAIL.id)).toEqual(
+        expect.objectContaining({ ok: true, value: expect.objectContaining({ status }) }),
+      );
+    }
+  });
+
   it('answers an unreadable body as unexpected', async () => {
     api.answer = { ok: true, status: 200, value: { ...DETAIL, status: 'live' } };
 
@@ -173,6 +192,16 @@ describe('reading posts', () => {
     expect(readPostDetail({ ...DETAIL, revision: null })?.revision).toBeNull();
   });
 
+  // PP5.15: a post's "Updated on" date reads when there is one, and as none when the answer leaves it out.
+  it('reads an updated-on date, and none when it is missing', () => {
+    expect(readPostDetail({ ...DETAIL, updatedOn: '2026-11-28T09:00:00Z' })?.updatedOn).toBe(
+      '2026-11-28T09:00:00Z',
+    );
+    const without: Record<string, unknown> = { ...DETAIL };
+    delete without['updatedOn'];
+    expect(readPostDetail(without)?.updatedOn).toBeNull();
+  });
+
   it.each([
     ['a status there is none of', { status: 'live' }],
     ['a body that is not a document', { body: { version: 2, doc: { type: 'doc' } } }],
@@ -188,6 +217,7 @@ describe('reading posts', () => {
       { revision: { ...DETAIL.revision, id: { value: DETAIL.revision.id } } },
     ],
     ['an excerpt that is not words', { excerpt: 7 }],
+    ['an updated-on date that is not one', { updatedOn: 'last week' }],
   ])('refuses %s', (_, change) => {
     expect(readPostDetail({ ...DETAIL, ...change })).toBeNull();
   });
@@ -210,6 +240,16 @@ describe('reading posts', () => {
       'Apple pie',
     );
     expect(readPostSummaryPage({ items: [{ ...summary, id: 3 }], nextCursor: null })).toBeNull();
+    // PP5.15: a summary reads its "Updated on" date as a detail does, and refuses one that is not a date.
+    expect(
+      readPostSummaryPage({
+        items: [{ ...summary, updatedOn: '2026-11-28T09:00:00Z' }],
+        nextCursor: null,
+      })?.items[0].updatedOn,
+    ).toBe('2026-11-28T09:00:00Z');
+    expect(
+      readPostSummaryPage({ items: [{ ...summary, updatedOn: 'soon' }], nextCursor: null }),
+    ).toBeNull();
     expect(
       readPostTermPage({
         items: [{ id: 't', version: 'v', kind: 'shelf', name: 'x', slug: 'x', description: null }],
@@ -350,5 +390,168 @@ describe('reading history', () => {
       readPostRevisionRestored({ ...answer, current: { ...DETAIL, status: 'live' } }),
     ).toBeNull();
     expect(readPostRevisionRestored({ ...answer, post: DETAIL, current: undefined })).toBeNull();
+  });
+});
+
+describe('PostsClient publishing (PP5.18)', () => {
+  let api: FakeApi;
+  let client: PostsClient;
+  const post = `sites/apple-pie/posts/${DETAIL.id}`;
+
+  beforeEach(() => {
+    api = new FakeApi();
+    TestBed.configureTestingModule({ providers: [{ provide: ApiClient, useValue: api }] });
+    client = TestBed.inject(PostsClient);
+  });
+
+  it('asks a reviewer queue by its review state alone', async () => {
+    api.answer = { ok: true, status: 200, value: { items: [], nextCursor: null } };
+    await client.list('apple-pie', { review: 'submitted' });
+
+    expect(api.calls[0].options).toEqual({ query: { review: 'submitted' } });
+  });
+
+  it('reads readiness, and sends every action with the version it read and its key', async () => {
+    api.answer = {
+      ok: true,
+      status: 200,
+      value: { postId: DETAIL.id, version: 'v', ready: true, items: [] },
+    };
+    await client.readiness('apple-pie', DETAIL.id);
+    api.answer = { ok: true, status: 200, value: { current: DETAIL, changed: true } };
+    await client.act('apple-pie', DETAIL.id, 'unpublish', 'v1', 'k1');
+    await client.act('apple-pie', DETAIL.id, 'unschedule', 'v1', 'k2');
+    await client.act('apple-pie', DETAIL.id, 'submit', 'v1', 'k3');
+    await client.sendBack('apple-pie', DETAIL.id, 'v1', 'Add a photo.\nThanks', 'k4');
+    api.answer = { ok: true, status: 200, value: PUBLISHED };
+    await client.publish('apple-pie', DETAIL.id, 'v1', 'k5');
+    await client.publish('apple-pie', DETAIL.id, 'v1', 'k6', 'approve');
+    api.answer = { ok: true, status: 200, value: SCHEDULED };
+    await client.schedule('apple-pie', DETAIL.id, 'v1', '2027-03-14', '02:30', 'k7');
+
+    expect(api.calls.map((call) => [call.method, call.path, call.options])).toEqual([
+      ['GET', `${post}/readiness`, {}],
+      ['POST', `${post}/unpublish`, { body: { version: 'v1' }, idempotencyKey: 'k1' }],
+      ['POST', `${post}/unschedule`, { body: { version: 'v1' }, idempotencyKey: 'k2' }],
+      ['POST', `${post}/submit`, { body: { version: 'v1' }, idempotencyKey: 'k3' }],
+      [
+        'POST',
+        `${post}/return`,
+        { body: { version: 'v1', note: 'Add a photo.\nThanks' }, idempotencyKey: 'k4' },
+      ],
+      ['POST', `${post}/publish`, { body: { version: 'v1' }, idempotencyKey: 'k5' }],
+      ['POST', `${post}/approve`, { body: { version: 'v1' }, idempotencyKey: 'k6' }],
+      [
+        'POST',
+        `${post}/schedule`,
+        { body: { version: 'v1', date: '2027-03-14', time: '02:30' }, idempotencyKey: 'k7' },
+      ],
+    ]);
+  });
+
+  it('passes a refusal through as it came', async () => {
+    const problem = { status: 409, code: 'post-not-ready', title: 'Not ready.' };
+    api.answer = { ok: false, problem };
+
+    expect(await client.publish('apple-pie', DETAIL.id, 'v1', 'k')).toEqual({ ok: false, problem });
+  });
+});
+
+const PUBLISHED = {
+  current: { ...DETAIL, status: 'publishing' },
+  changed: true,
+  revision: '9b8c7d6e-0000-4000-8000-000000000009',
+  number: 4,
+  at: '2026-11-30T12:00:00Z',
+};
+
+const SCHEDULED = {
+  current: { ...DETAIL, status: 'scheduled', scheduledAt: '2027-03-14T08:30:00Z' },
+  changed: true,
+  scheduledAt: '2027-03-14T08:30:00Z',
+  timeZone: 'America/Chicago',
+  localDate: '2027-03-14',
+  localTime: '03:30',
+};
+
+const ITEM = {
+  code: 'image-alt-missing',
+  severity: 'warning',
+  message: 'A photo has no description.',
+  path: 'body.doc.content[2].attrs.alt',
+  recipeId: null,
+  recipeIssue: null,
+};
+
+describe('reading publishing answers (PP5.18)', () => {
+  it('reads a review state, its note, and when it changed, and refuses one it does not know', () => {
+    const returned = {
+      ...DETAIL,
+      review: 'returned',
+      reviewNote: 'Add a photo.\nThanks',
+      reviewChangedAt: '2026-11-30T12:00:00Z',
+    };
+    expect(readPostDetail(returned)).toMatchObject({
+      review: 'returned',
+      reviewNote: 'Add a photo.\nThanks',
+      reviewChangedAt: '2026-11-30T12:00:00Z',
+    });
+    expect(readPostDetail({ ...DETAIL, review: 'approved' })).toBeNull();
+    expect(readPostDetail({ ...DETAIL, review: undefined })).toBeNull();
+    expect(readPostDetail({ ...DETAIL, reviewChangedAt: 'yesterday' })).toBeNull();
+    expect(readPostDetail({ ...DETAIL, reviewNote: 3 })).toBeNull();
+  });
+
+  it('keeps an item with a code it does not know, by its message and severity', () => {
+    const readiness = readPostReadiness({
+      postId: DETAIL.id,
+      version: 'v',
+      ready: false,
+      items: [
+        ITEM,
+        {
+          ...ITEM,
+          code: 'featured-image-missing',
+          severity: 'blocking',
+          path: null,
+          message: 'Add a photo.',
+        },
+      ],
+    });
+
+    expect(readiness?.items).toEqual([
+      ITEM,
+      {
+        code: null,
+        severity: 'blocking',
+        message: 'Add a photo.',
+        path: null,
+        recipeId: null,
+        recipeIssue: null,
+      },
+    ]);
+  });
+
+  it('refuses an item whose severity or message it cannot read', () => {
+    const page = (item: object) =>
+      readPostReadiness({ postId: DETAIL.id, version: 'v', ready: true, items: [item] });
+    expect(page({ ...ITEM, severity: 'info' })).toBeNull();
+    expect(page({ ...ITEM, message: null })).toBeNull();
+    expect(page({ ...ITEM, path: 3 })).toBeNull();
+    expect(readPostReadiness({ postId: DETAIL.id, version: 'v', items: [] })).toBeNull();
+  });
+
+  it('reads a publish, a schedule, and a change only with the post they left', () => {
+    expect(readPostPublished(PUBLISHED)?.current.status).toBe('publishing');
+    expect(readPostPublished({ ...PUBLISHED, number: 1.5 })).toBeNull();
+    expect(readPostPublished({ ...PUBLISHED, current: undefined })).toBeNull();
+    expect(readPostScheduled(SCHEDULED)).toMatchObject({
+      localTime: '03:30',
+      timeZone: 'America/Chicago',
+    });
+    expect(readPostScheduled({ ...SCHEDULED, localTime: '3:30' })).toBeNull();
+    expect(readPostScheduled({ ...SCHEDULED, localDate: '14/03/2027' })).toBeNull();
+    expect(readPostChanged({ current: DETAIL, changed: false })?.changed).toBe(false);
+    expect(readPostChanged({ current: DETAIL })).toBeNull();
   });
 });

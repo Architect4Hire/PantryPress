@@ -26,7 +26,7 @@ Read it before changing sign-in, sessions, roles, or keys.
 | --- | --- | --- |
 | Owner | site | Everything, including billing, members, domains, publishing keys |
 | Editor | site | All content, design, and moderation |
-| Author | site | Own posts and own recipes only; cannot publish when review is required (POST-010) |
+| Author | site | Own posts and own recipes only; when the Owner requires review, submits instead of publishing or scheduling (POST-010, PP5.17) |
 | PlatformAdmin | platform | Operator console only, audited; only for a confirmed address |
 
 - Named policies (`SiteOwner`, `SiteEditor`, `SiteAuthor`, `PlatformAdmin`) in controllers; facades re-check resource

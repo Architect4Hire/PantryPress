@@ -24,9 +24,29 @@ internal sealed class SiteMembershipDataLayer(SiteRepository sites, SiteMemberRe
     }
 
     /// <summary>
-    /// Whether the account is an active member of <paramref name="site"/>, which the request has already entered. Keyed by
-    /// the site and the account on the members' own key, so it reads one row and tells nothing else about either.
+    /// Whether the account is an active member of <paramref name="site"/>, which the scope has already entered. Keyed by
+    /// the site and the account on the members' own key, so it reads one row and tells nothing else about either. A
+    /// deleted site has no members, as the slug's resolution answers (tenancy.md, "Tenant root"): the Worker enters a site
+    /// from a message that may have waited months for its time (PP5.16), and the site may be gone since.
     /// </summary>
     public async Task<bool> IsActiveMemberAsync(SiteId site, AccountId account, CancellationToken cancellationToken) =>
-        await members.FindActiveRoleAsync(site, account, cancellationToken) is not null;
+        await FindActiveRoleAsync(site, account, cancellationToken) is not null;
+
+    /// <summary>
+    /// The account's role as an active member of <paramref name="site"/>, which the scope has already entered, or null - as
+    /// <see cref="IsActiveMemberAsync"/> answers, a deleted site having no members. For the Worker, which asks a scheduler's
+    /// standing again when their schedule comes due (PP5.17).
+    /// </summary>
+    public async Task<SiteRole?> FindActiveRoleAsync(SiteId site, AccountId account, CancellationToken cancellationToken) =>
+        await sites.FindAsync(site, cancellationToken) is null
+            ? null
+            : await members.FindActiveRoleAsync(site, account, cancellationToken);
+
+    /// <summary>
+    /// Whether <paramref name="site"/>, which the scope has already entered, asks for Authors' posts to be reviewed before
+    /// they go live (POST-010; PP5.17): the other half of who may publish there, beside each member's role. A site deleted
+    /// since asks nothing, and has no members to publish anything.
+    /// </summary>
+    public async Task<bool> IsReviewRequiredAsync(SiteId site, CancellationToken cancellationToken) =>
+        (await sites.FindAsync(site, cancellationToken))?.ReviewRequired ?? false;
 }

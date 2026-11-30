@@ -81,3 +81,54 @@ internal static class PostRevisionMessages
 
     public const string Reload = "Reload the post and try again.";
 }
+
+/// <summary>
+/// A post set for later (PP5.16): a post, its version exactly as it was read, and a local date and time in their one shape.
+/// Whether the time has passed is the facade's to say, since only it knows the site's zone and the time now.
+/// </summary>
+internal sealed class SchedulePostRequestValidator : AbstractValidator<SchedulePostRequest>
+{
+    public SchedulePostRequestValidator()
+    {
+        RuleFor(r => r.PostId).Must(SaveDraftRevisionRequestValidator.BeAPost).WithMessage(PostRevisionMessages.ChooseAPost);
+        RuleFor(r => r.Version)
+            .Must(version => PostVersion.TryRead(version, out _))
+            .WithMessage(PostRevisionMessages.Reload);
+        RuleFor(r => r.Date)
+            .Must(date => PostScheduling.TryReadDate(date, out _))
+            .WithMessage(PostScheduling.DateInvalid);
+        RuleFor(r => r.Time)
+            .Must(time => PostScheduling.TryReadTime(time, out _))
+            .WithMessage(PostScheduling.TimeInvalid);
+    }
+}
+
+/// <summary>A publish or a take-down (PP5.14): a post, and its version exactly as it was read.</summary>
+internal sealed class PostPublishingRequestValidator : AbstractValidator<PostPublishingRequest>
+{
+    public PostPublishingRequestValidator()
+    {
+        RuleFor(r => r.PostId).Must(SaveDraftRevisionRequestValidator.BeAPost).WithMessage(PostRevisionMessages.ChooseAPost);
+        RuleFor(r => r.Version)
+            .Must(version => PostVersion.TryRead(version, out _))
+            .WithMessage(PostRevisionMessages.Reload);
+    }
+}
+
+internal sealed class ReturnPostRequestValidator : AbstractValidator<ReturnPostRequest>
+{
+    public ReturnPostRequestValidator()
+    {
+        RuleFor(r => r.PostId).Must(SaveDraftRevisionRequestValidator.BeAPost).WithMessage(PostRevisionMessages.ChooseAPost);
+        RuleFor(r => r.Version)
+            .Must(version => PostVersion.TryRead(version, out _))
+            .WithMessage(PostRevisionMessages.Reload);
+        RuleFor(r => r.Note)
+            .Cascade(CascadeMode.Stop)
+            .Must(note => note!.Length <= PostLimits.MaxReviewNoteLength)
+            .WithMessage(PostMessages.ReviewNoteTooLong)
+            .Must(note => PostReview.IsReadableNote(note!))
+            .WithMessage(PostMessages.ReviewNoteUnreadable)
+            .When(r => r.Note is not null);
+    }
+}

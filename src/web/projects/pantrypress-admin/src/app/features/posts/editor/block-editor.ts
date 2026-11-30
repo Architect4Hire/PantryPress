@@ -312,6 +312,15 @@ export class BlockEditor {
     this.placeBlock({ type: 'recipeCard', recipeId: chosen.recipeId });
   }
 
+  /**
+   * Takes the person to the top-level block at `index` (`body.doc.content[index]`): selected, in view, and focused, so an
+   * item the readiness check names is found on its block (PP5.13's hand-off). False when the editor is not open yet or
+   * has no such block.
+   */
+  goToBlock(index: number): boolean {
+    return this.handle?.goToBlock(index) ?? false;
+  }
+
   /** Escape in the toolbar: back to the words. */
   protected backToText(event: Event): void {
     event.preventDefault();

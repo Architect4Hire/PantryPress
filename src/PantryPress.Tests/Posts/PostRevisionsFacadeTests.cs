@@ -995,7 +995,7 @@ public sealed class PostRevisionsFacadeTests(MigratedDatabase database) : IAsync
     public async Task A_revision_from_a_format_this_build_never_wrote_is_refused_by_compare_and_restore()
     {
         var (site, post) = await SeedPostAsync("prf-format");
-        var planted = Planted(post.Id, 1, "{}", PostRevisionKind.Draft, PostSnapshotJson.CurrentVersion + 1);
+        var planted = Planted(post.Id, 1, "{}", PostRevisionKind.Draft, PostSnapshotJson.PublishedVersion + 1);
         await _harness.ChangeAsync(site, db => db.Add(planted));
         var version = await VersionAsync(site, post.Id);
 

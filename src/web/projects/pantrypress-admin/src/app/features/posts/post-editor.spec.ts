@@ -7,10 +7,16 @@ import axe from 'axe-core';
 import type { ApiResult } from '../../core/api/api-problem';
 import { DocumentLoad } from '../../core/navigation/document-load';
 import {
+  type PostChanged,
   type PostContent,
   type PostDetail,
+  type PostPublished,
+  type PostReadiness,
+  type PostReadinessItem,
   type PostRevisionComparison,
+  type PostRevisionPage,
   type PostRevisionRestored,
+  type PostScheduled,
   PostsClient,
   type PostSummaryPage,
   type PostTerm,
@@ -44,6 +50,7 @@ const APPLE: SiteDetail = {
   role: 'editor',
   host: 'apple-pie.pantrypress.app',
   timeZone: 'America/Chicago',
+  reviewRequired: false,
   locale: 'en-US',
   createdAt: '2026-10-01T12:00:00Z',
 };
@@ -58,6 +65,26 @@ const term = (id: string, kind: 'category' | 'tag', name: string): PostTerm => (
 });
 
 type Answer<T> = ApiResult<T> | Promise<ApiResult<T>>;
+
+/** What the publish panel asked, in order, beside the saves: the order is the point (PP5.18). */
+interface Asked {
+  readonly kind: string;
+  readonly version?: string;
+  readonly key?: string;
+  readonly body?: Readonly<Record<string, string>>;
+}
+
+const READY: PostReadiness = { postId: POST_ID, version: 'v', ready: true, items: [] };
+
+const readinessItem = (changes: Partial<PostReadinessItem> = {}): PostReadinessItem => ({
+  code: 'meta-description-missing',
+  severity: 'warning',
+  message: 'Add a description for search results.',
+  path: 'metaDescription',
+  recipeId: null,
+  recipeIssue: null,
+  ...changes,
+});
 
 class FakePosts {
   readonly saves: {
@@ -78,7 +105,125 @@ class FakePosts {
   restored = 0;
   readonly versionRestores: { revision: string; version: string; key: string }[] = [];
   restoreAnswers: ApiResult<PostRevisionRestored>[] = [];
-  history = () =>
+  /** Saves and publishing calls together, in the order they were made. */
+  readonly log: Asked[] = [];
+  readinessAnswers: ApiResult<PostReadiness>[] = [];
+  readonly actionAnswers: ApiResult<unknown>[] = [];
+  readonly asked = (entry: Asked) => this.log.push(entry);
+  /** Holds the next action or save's answer until it is let go: what a slow network does. */
+  hold: Promise<void> | null = null;
+  readonly slugs = new Set<string>();
+  readiness = (slug: string): Promise<ApiResult<PostReadiness>> => {
+    this.slugs.add(slug);
+    this.asked({ kind: 'readiness' });
+    const answer = this.readinessAnswers.shift() ?? {
+      ok: true as const,
+      status: 200,
+      value: READY,
+    };
+    // The check is of the post as it stands on the server, and says which save that is.
+    const version = this.getAnswer.ok ? this.getAnswer.value.version : 'v';
+    return Promise.resolve(answer.ok ? { ...answer, value: { ...answer.value, version } } : answer);
+  };
+  publish = (
+    slug: string,
+    _id: string,
+    version: string,
+    key: string,
+    action: 'publish' | 'approve' = 'publish',
+  ): Promise<ApiResult<PostPublished>> => {
+    this.slugs.add(slug);
+    this.asked({ kind: action, version, key });
+    return this.answer<PostPublished>({
+      current: postDetail({
+        version: `${version}p`,
+        status:
+          this.getAnswer.ok && this.getAnswer.value.status === 'published'
+            ? 'published'
+            : 'publishing',
+        firstPublishedAt: '2026-11-30T12:00:00Z',
+        review: 'none',
+      }),
+      changed: true,
+      revision: 'pub-1',
+      number: 5,
+      at: '2026-11-30T12:00:00Z',
+    });
+  };
+  act = (
+    _slug: string,
+    _id: string,
+    action: 'unpublish' | 'unschedule' | 'submit',
+    version: string,
+    key: string,
+  ): Promise<ApiResult<PostChanged>> => {
+    this.asked({ kind: action, version, key });
+    const current =
+      action === 'unpublish'
+        ? postDetail({ version: `${version}u`, status: 'unpublished' })
+        : action === 'unschedule'
+          ? postDetail({ version: `${version}c`, status: 'draft', scheduledAt: null })
+          : postDetail({
+              version: `${version}s`,
+              review: 'submitted',
+              reviewChangedAt: '2026-11-30T12:00:00Z',
+            });
+    return this.answer<PostChanged>({ current, changed: true });
+  };
+  schedule = (
+    _slug: string,
+    _id: string,
+    version: string,
+    date: string,
+    time: string,
+    key: string,
+  ): Promise<ApiResult<PostScheduled>> => {
+    this.asked({ kind: 'schedule', version, key, body: { date, time } });
+    return this.answer<PostScheduled>({
+      current: postDetail({
+        version: `${version}t`,
+        status: 'scheduled',
+        scheduledAt: '2027-03-14T08:30:00Z',
+      }),
+      changed: true,
+      scheduledAt: '2027-03-14T08:30:00Z',
+      timeZone: 'America/Chicago',
+      localDate: date,
+      localTime: time === '02:30' ? '03:30' : time,
+    });
+  };
+  sendBack = (
+    _slug: string,
+    _id: string,
+    version: string,
+    note: string,
+    key: string,
+  ): Promise<ApiResult<PostChanged>> => {
+    this.asked({ kind: 'return', version, key, body: { note } });
+    return this.answer<PostChanged>({
+      current: postDetail({ version: `${version}b`, review: 'returned', reviewNote: note }),
+      changed: true,
+    });
+  };
+  private async answer<T extends { readonly current: PostDetail }>(
+    value: T,
+  ): Promise<ApiResult<T>> {
+    const refused = this.actionAnswers.shift() as ApiResult<T> | undefined;
+    const held = this.hold;
+    this.hold = null;
+    await held;
+    if (refused !== undefined) {
+      return refused;
+    }
+    this.stands(value.current);
+    return { ok: true, status: 200, value };
+  }
+  /** The post the server holds from now on, for its next read. */
+  private stands(post: PostDetail): PostDetail {
+    this.getAnswer = { ok: true, status: 200, value: post };
+    return post;
+  }
+  history = (): Promise<ApiResult<PostRevisionPage>> =>
     Promise.resolve({
       ok: true as const,
       status: 200,
@@ -128,8 +273,16 @@ class FakePosts {
     );
   };
 
-  list = () => Promise.resolve(this.listAnswer);
-  get = () => Promise.resolve(this.getAnswer);
+  readonly listed: unknown[] = [];
+  list = (_slug: string, options: unknown = {}) => {
+    this.listed.push(options);
+    return Promise.resolve(this.listAnswer);
+  };
+  reads = 0;
+  get = () => {
+    this.reads++;
+    return Promise.resolve(this.getAnswer);
+  };
   create = (_slug: string, content: PostContent, key: string) => {
     this.saves.push({ kind: 'create', content, key });
     return Promise.resolve(
@@ -138,11 +291,12 @@ class FakePosts {
   };
   update = (_slug: string, _id: string, version: string, content: PostContent, key: string) => {
     this.saves.push({ kind: 'update', version, content, key });
+    this.asked({ kind: 'update', version, key });
     return Promise.resolve(
       this.answers.shift() ?? {
         ok: true as const,
         status: 200,
-        value: this.echo(content, `${version}+`),
+        value: this.stands(this.echo(content, `${version}+`)),
       },
     );
   };
@@ -178,10 +332,12 @@ class FakePosts {
 }
 
 class FakeSites {
+  constructor(private readonly site: SiteDetail = APPLE) {}
+
   get(slug: string) {
     return Promise.resolve(
-      slug === APPLE.slug
-        ? { ok: true as const, status: 200, value: APPLE }
+      slug === this.site.slug
+        ? { ok: true as const, status: 200, value: this.site }
         : {
             ok: false as const,
             problem: { status: 404, code: 'site-not-found', title: 'No site.' },
@@ -233,14 +389,18 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function open(url: string, prepare: (posts: FakePosts) => void = () => undefined) {
+async function open(
+  url: string,
+  prepare: (posts: FakePosts) => void = () => undefined,
+  site: SiteDetail = APPLE,
+) {
   const posts = new FakePosts();
   prepare(posts);
   TestBed.configureTestingModule({
     providers: [
       { provide: PostsClient, useValue: posts },
       { provide: RecipesClient, useValue: { get: () => new Promise(() => undefined) } },
-      { provide: SitesClient, useValue: new FakeSites() },
+      { provide: SitesClient, useValue: new FakeSites(site) },
       { provide: SessionClient, useValue: { session: signal<SessionView | null>(VIEW) } },
       { provide: AccountClient, useValue: {} },
       { provide: DocumentLoad, useValue: { to: () => undefined } },
@@ -763,5 +923,690 @@ describe('the posts list (PP5.11)', () => {
       };
     });
     expect(failed.main().textContent).toContain("Your posts couldn't be loaded");
+  });
+});
+
+describe('publishing from the editor (PP5.18; POST-005, POST-006, POST-010, BIZ-001)', () => {
+  type Page = Awaited<ReturnType<typeof open>>;
+  const drawer = (page: Page) =>
+    [...page.root().querySelectorAll<HTMLElement>('pp-drawer')].find(
+      (d) => d.querySelector('#publish-standing-heading, h2')?.textContent?.trim() !== 'History',
+    ) as HTMLElement;
+  const dialogNamed = (page: Page, heading: string) =>
+    [...page.root().querySelectorAll<HTMLElement>('pp-dialog')].find(
+      (d) => d.querySelector('h2')?.textContent?.trim() === heading,
+    ) as HTMLElement;
+  const words = (element: Element) => element.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const toasts = () =>
+    TestBed.inject(PpToaster)
+      .toasts()
+      .map((t) => t.message);
+  const openPanel = async (page: Page) => {
+    (
+      page.root().querySelector('pp-page-header button[data-variant="primary"]') as HTMLElement
+    ).click();
+    await page.settle();
+    // Saving settles on its own clock: a waiting save is sent, and its answer looked for every 50 ms.
+    await vi.advanceTimersByTimeAsync(200);
+    await page.settle();
+    return drawer(page);
+  };
+  const choose = async (page: Page, panel: HTMLElement, label: string) => {
+    const radio = [...panel.querySelectorAll('label')]
+      .find((l) => l.textContent?.trim() === label)
+      ?.querySelector('input') as HTMLInputElement;
+    radio.click();
+    await page.settle();
+  };
+  const boxIn = (within: HTMLElement, label: string) =>
+    [...within.querySelectorAll('pp-field')]
+      .find(
+        (f) => f.querySelector('label')?.textContent?.replace('(optional)', '').trim() === label,
+      )
+      ?.querySelector('input, textarea') as HTMLInputElement;
+  /** What the post's history answers: readers were last shown it at `from`, and its address is now `to`. */
+  const publishedAt = (posts: FakePosts, from: string, to: string) => {
+    posts.history = () =>
+      Promise.resolve({
+        ok: true as const,
+        status: 200,
+        value: {
+          items: [
+            { id: 'r9', number: 9, kind: 'draft' as const, at: '2026-11-29T12:00:00Z' },
+            { id: 'r8', number: 8, kind: 'published' as const, at: '2026-11-01T12:00:00Z' },
+          ],
+          nextCursor: null,
+        },
+      });
+    posts.compare = () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        value: {
+          from: { revision: 'r8', number: 8, at: '2026-11-01T12:00:00Z' },
+          to: { revision: null, number: null, at: '2026-11-29T12:00:00Z' },
+          fields: [{ field: 'slug', from, to, changed: from !== to }],
+          blocks: [],
+        },
+      });
+  };
+  const ofKind = (page: Page, ...kinds: string[]) =>
+    page.posts.log.filter((entry) => kinds.includes(entry.kind));
+
+  it('offers Publish once the post has been saved, never for a new one', async () => {
+    const made = await open('/dashboard/sites/apple-pie/posts/new');
+    expect(() => made.button('Publish')).toThrow();
+    TestBed.resetTestingModule();
+
+    const saved = await open(EDITOR_URL);
+    expect(saved.button('Publish')).toBeDefined();
+    expect(words(saved.root().querySelector('pp-page-header')!)).toContain('Draft');
+  });
+
+  it('saves what was typed, checks the post, and publishes it in one confirmed action', async () => {
+    const page = await open(EDITOR_URL);
+    await page.type(page.input('Excerpt'), 'A deep pie.');
+
+    const panel = await openPanel(page);
+    expect(words(panel)).toContain('This post is a draft. Nobody sees it yet.');
+    expect(words(panel)).toContain('Nothing to fix. Your post is ready.');
+    // The check is of what is on the screen: the save goes first.
+    expect(page.posts.log.map((entry) => entry.kind)).toEqual(['update', 'readiness']);
+
+    page.button('Publish now', panel).click();
+    await page.settle();
+
+    const [publish] = ofKind(page, 'publish');
+    expect(publish).toEqual({
+      kind: 'publish',
+      version: 'AAAAAAAAB9A=+',
+      key: expect.stringMatching(/^post-publish-/),
+    });
+    expect(toasts().at(-1)).toBe('Published. Your post is on its way to your blog.');
+    expect(panel.querySelector('dialog')?.hasAttribute('open')).toBe(false);
+    expect(words(page.root().querySelector('pp-page-header')!)).toContain('Publishing…');
+
+    // Saving carries on from the version the publish answered with.
+    await page.type(page.input('Excerpt'), 'A deeper pie.');
+    await page.pause();
+    expect(page.posts.saves.at(-1)).toEqual(
+      expect.objectContaining({ kind: 'update', version: 'AAAAAAAAB9A=+p' }),
+    );
+  });
+
+  it('holds publishing back while something must be fixed, and takes the person to it', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.readinessAnswers.push({
+        ok: true,
+        status: 200,
+        value: {
+          ...READY,
+          ready: false,
+          items: [
+            readinessItem({
+              code: 'placeholder-left',
+              severity: 'blocking',
+              message: 'Replace [[name]].',
+            }),
+            readinessItem({
+              code: 'image-alt-missing',
+              path: 'body.doc.content[0].attrs.alt',
+              message: 'Describe the photo.',
+            }),
+            readinessItem({
+              code: 'email-not-verified',
+              severity: 'blocking',
+              path: null,
+              message: 'Confirm your email.',
+            }),
+          ],
+        },
+      }),
+    );
+    const panel = await openPanel(page);
+
+    const items = [...panel.querySelectorAll('.item')].map(words);
+    expect(items[0]).toContain('Must fix');
+    expect(items[0]).toContain('Replace [[name]].');
+    expect(items[1]).toContain('Worth a look');
+    // What is not in the post has nowhere to go.
+    expect(items[2]).not.toContain('Show me');
+    expect(items[2]).toContain('Send the email again');
+    expect(items[0]).toContain('Search description');
+    expect(items[1]).toContain('Part 1 of the post');
+    const publish = page.button('Publish now', panel) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+    expect(publish.getAttribute('aria-describedby')).toBe('publish-blocked-note');
+
+    (panel.querySelector('.item button') as HTMLButtonElement).click();
+    await page.settle();
+    await vi.advanceTimersByTimeAsync(1);
+    await page.settle();
+    expect(panel.querySelector('dialog')?.hasAttribute('open')).toBe(false);
+    expect(document.activeElement?.getAttribute('data-field')).toBe('metaDescription');
+    expect(ofKind(page, 'publish')).toEqual([]);
+  });
+
+  it('reads the check again after a refusal, and asks again under a new key; a lost answer keeps its key', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.actionAnswers.push(
+        { ok: false, problem: { status: 0, code: 'unreachable', title: 'No.' } },
+        { ok: false, problem: { status: 409, code: 'post-not-ready', title: 'Not ready.' } },
+      );
+    });
+    const panel = await openPanel(page);
+
+    page.button('Publish now', panel).click();
+    await page.settle();
+    expect(words(panel)).toContain("we don't know yet whether that worked");
+    page.button('Publish now', panel).click();
+    await page.settle();
+    expect(words(panel)).toContain('Something stops this post being published.');
+    expect(ofKind(page, 'readiness')).toHaveLength(2);
+    page.button('Publish now', panel).click();
+    await page.settle();
+
+    const keys = ofKind(page, 'publish').map((entry) => entry.key);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it("sets a time in the site's zone, and says when a clock change moved it", async () => {
+    const page = await open(EDITOR_URL);
+    const panel = await openPanel(page);
+    expect([...page.posts.slugs]).toEqual(['apple-pie']);
+    await choose(page, panel, 'Later');
+    expect(words(panel)).toContain('Time (Chicago time)');
+    await page.type(boxIn(panel, 'Day'), '2027-03-14');
+    await page.type(boxIn(panel, 'Time (Chicago time)'), '02:30');
+
+    page.button('Schedule', panel).click();
+    await page.settle();
+
+    expect(ofKind(page, 'schedule')).toEqual([
+      {
+        kind: 'schedule',
+        version: 'AAAAAAAAB9A=',
+        key: expect.stringMatching(/^post-schedule-/),
+        body: { date: '2027-03-14', time: '02:30' },
+      },
+    ]);
+    expect(toasts().at(-1)).toMatch(
+      /^Set to publish Sunday, March 14, 2027 at 3:30.AM, Chicago time\./,
+    );
+    expect(toasts().at(-1)).toMatch(
+      /The clocks change that night, so 2:30.AM doesn't happen; it's set for 3:30.AM\./,
+    );
+    expect(words(page.root().querySelector('pp-page-header')!)).toContain('Scheduled');
+  });
+
+  it('cancels a time, and offers no time at all for a live post, only its changes and taking it down', async () => {
+    const scheduled = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ status: 'scheduled', scheduledAt: '2099-03-14T08:30:00Z' }),
+      };
+    });
+    let panel = await openPanel(scheduled);
+    expect(words(panel)).toContain('This post is set to publish');
+    scheduled.button('Cancel the time', panel).click();
+    await scheduled.settle();
+    await vi.advanceTimersByTimeAsync(1);
+    await scheduled.settle();
+    expect(ofKind(scheduled, 'unschedule')).toHaveLength(1);
+    expect(words(panel)).toContain('The time is cancelled. Your post is a draft again.');
+    expect(document.activeElement?.id).toBe('publish-standing-heading');
+    TestBed.resetTestingModule();
+
+    const live = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ status: 'published', firstPublishedAt: '2026-11-01T12:00:00Z' }),
+      };
+      publishedAt(posts, 'apple-pie', 'apple-pie');
+    });
+    panel = await openPanel(live);
+    expect(panel.querySelector('pp-radio-group')).toBeNull();
+    expect(panel.querySelector('a.link')?.getAttribute('href')).toBe(
+      'https://apple-pie.pantrypress.app/apple-pie/',
+    );
+    live.button('Take it down…', panel).click();
+    await live.settle();
+    const question = dialogNamed(live, 'Take this post down?');
+    expect(ofKind(live, 'unpublish')).toEqual([]);
+    live.button('Take it down', question).click();
+    await live.settle();
+    expect(ofKind(live, 'unpublish')).toHaveLength(1);
+    expect(toasts().at(-1)).toMatch(/^Your post is taken down\./);
+  });
+
+  it("offers an Author submit for review in place of publishing, and shows a reviewer's note as written", async () => {
+    const page = await open(
+      EDITOR_URL,
+      (posts) => {
+        posts.getAnswer = {
+          ok: true,
+          status: 200,
+          value: postDetail({ review: 'returned', reviewNote: 'Add a photo.\nAnd a tip.' }),
+        };
+      },
+      { ...APPLE, role: 'author', reviewRequired: true },
+    );
+    expect(page.notices().join(' ')).toContain('A reviewer sent this post back');
+    expect(page.main().querySelector('.note-text')?.textContent).toBe('Add a photo.\nAnd a tip.');
+
+    const panel = await openPanel(page);
+    expect(panel.querySelector('h2')?.textContent?.trim()).toBe('Submit for review');
+    expect(() => page.button('Publish now', panel)).toThrow();
+    expect(panel.querySelector('pp-radio-group')).toBeNull();
+    page.button('Submit again', panel).click();
+    await page.settle();
+
+    expect(ofKind(page, 'submit')).toEqual([
+      { kind: 'submit', version: 'AAAAAAAAB9A=', key: expect.stringMatching(/^post-submit-/) },
+    ]);
+    expect(toasts().at(-1)).toBe(
+      'Sent for review. An editor or owner of this blog will look at it.',
+    );
+    expect(words(page.root().querySelector('pp-page-header')!)).toContain('Waiting for review');
+  });
+
+  it('turns to submitting when the blog starts asking for review mid-session', async () => {
+    const page = await open(
+      EDITOR_URL,
+      (posts) =>
+        posts.actionAnswers.push({
+          ok: false,
+          problem: { status: 403, code: 'review-required', title: 'Review first.' },
+        }),
+      { ...APPLE, role: 'author' },
+    );
+    const panel = await openPanel(page);
+    page.button('Publish now', panel).click();
+    await page.settle();
+
+    expect(words(panel)).toContain('Submit it for review instead.');
+    expect(page.button('Submit for review', panel)).toBeDefined();
+  });
+
+  it('lets a reviewer approve a submitted post, or send it back with a note', async () => {
+    const submitted = () =>
+      ({
+        ok: true,
+        status: 200,
+        value: postDetail({ review: 'submitted', reviewChangedAt: '2026-11-30T12:00:00Z' }),
+      }) as const;
+    const page = await open(EDITOR_URL, (posts) => (posts.getAnswer = submitted()));
+    let panel = await openPanel(page);
+    expect(words(panel)).toContain('Waiting for review since');
+    page.button('Send back', panel).click();
+    await page.settle();
+    const question = dialogNamed(page, 'Send this post back?');
+    await page.type(boxIn(question, 'Note to the writer'), 'Add a photo.\nThanks!');
+    page.button('Send back', question).click();
+    await page.settle();
+    expect(ofKind(page, 'return')).toEqual([
+      expect.objectContaining({ body: { note: 'Add a photo.\nThanks!' } }),
+    ]);
+    expect(toasts().at(-1)).toBe('Sent back to its writer.');
+    TestBed.resetTestingModule();
+
+    const again = await open(EDITOR_URL, (posts) => (posts.getAnswer = submitted()));
+    panel = await openPanel(again);
+    again.button('Approve and publish', panel).click();
+    await again.settle();
+    expect(ofKind(again, 'approve')).toEqual([
+      { kind: 'approve', version: 'AAAAAAAAB9A=', key: expect.stringMatching(/^post-approve-/) },
+    ]);
+    expect(toasts().at(-1)).toBe('Approved and published.');
+  });
+
+  it('says plainly that a schedule was missed, and offers publishing now', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({
+          status: 'scheduled',
+          scheduledAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        }),
+      };
+    });
+    expect(page.notices().join(' ')).toContain("This post didn't publish at its time");
+    expect(words(page.root().querySelector('pp-page-header')!)).toContain('Missed its time');
+
+    page.button('See what to do').click();
+    await page.settle();
+    const panel = drawer(page);
+    expect(words(panel)).toContain('Nothing stops it now.');
+    expect(page.button('Publish now', panel)).toBeDefined();
+  });
+
+  it('says that the address readers last used will lead to the post', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({
+          status: 'published',
+          slug: 'deep-apple-pie',
+          firstPublishedAt: '2026-11-01T12:00:00Z',
+        }),
+      };
+      publishedAt(posts, 'apple-pie', 'deep-apple-pie');
+    });
+    const panel = await openPanel(page);
+    expect(words(panel)).toContain(
+      "Readers last found this post at apple-pie.pantrypress.app/apple-pie/. Once it's published at its new address, the old one leads there.",
+    );
+    // The live address is where readers find it, never the one being edited.
+    expect(panel.querySelector('a.link')?.getAttribute('href')).toBe(
+      'https://apple-pie.pantrypress.app/apple-pie/',
+    );
+    page.button('Publish changes', panel).click();
+    await page.settle();
+    expect(toasts().at(-1)).toBe('Your changes are published. Its old address now leads here.');
+  });
+
+  it('never calls a schedule missed until the server, asked after its time, still holds it', async () => {
+    const due = new Date(Date.now() + 60_000).toISOString();
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ status: 'scheduled', scheduledAt: due }),
+      };
+    });
+    // Its time came while the screen was open, and it was published.
+    page.posts.getAnswer = {
+      ok: true,
+      status: 200,
+      value: postDetail({ version: 'v-worker', status: 'publishing' }),
+    };
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await page.settle();
+
+    expect(page.notices().join(' ')).not.toContain("didn't publish");
+    expect(words(page.root().querySelector('pp-page-header')!)).toContain('Publishing…');
+  });
+
+  it('says a schedule was missed once its time passes and the server still holds it', async () => {
+    const due = new Date(Date.now() + 60_000).toISOString();
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ status: 'scheduled', scheduledAt: due }),
+      };
+    });
+    expect(page.notices().join(' ')).not.toContain("didn't publish");
+    const reads = page.posts.reads;
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await page.settle();
+
+    expect(page.notices().join(' ')).toContain("This post didn't publish at its time");
+    // Asked once after its time, and not again once the answer is known.
+    expect(page.posts.reads).toBe(reads + 1);
+  });
+
+  it('keeps what is typed after the drawer closes on a slow publish, and saves it at the version published', async () => {
+    const page = await open(EDITOR_URL);
+    const panel = await openPanel(page);
+    let letGo: () => void = () => undefined;
+    page.posts.hold = new Promise((resolve) => (letGo = resolve));
+    page.button('Publish now', panel).click();
+    await page.settle();
+    panel.querySelector('dialog')!.close();
+    await page.settle();
+
+    await page.type(page.input('Excerpt'), 'Typed while it was on its way.');
+    await page.pause();
+    // Nothing is saved at a version the publish is about to move.
+    expect(page.posts.saves).toEqual([]);
+    letGo();
+    await page.settle();
+    await page.pause();
+
+    expect(page.posts.saves.map((save) => save.version)).toEqual(['AAAAAAAAB9A=p']);
+    expect(page.input('Excerpt').value).toBe('Typed while it was on its way.');
+    expect(page.notices().join(' ')).not.toContain('changed somewhere else');
+  });
+
+  it('says a refusal in a toast when the drawer was closed before it came', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.actionAnswers.push({
+        ok: false,
+        problem: { status: 403, code: 'email-not-verified', title: 'Confirm your address first.' },
+      }),
+    );
+    const panel = await openPanel(page);
+    let letGo: () => void = () => undefined;
+    page.posts.hold = new Promise((resolve) => (letGo = resolve));
+    page.button('Publish now', panel).click();
+    await page.settle();
+    panel.querySelector('dialog')!.close();
+    letGo();
+    await page.settle();
+
+    expect(toasts().at(-1)).toBe('Confirm your address first.');
+  });
+
+  it('says a publish went through when its answer could not be read, and carries on from the post', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.actionAnswers.push({
+        ok: false,
+        problem: { status: 200, code: 'unexpected-error', title: 'Something went wrong.' },
+      }),
+    );
+    const panel = await openPanel(page);
+    page.posts.getAnswer = {
+      ok: true,
+      status: 200,
+      value: postDetail({ version: 'v-landed', status: 'publishing' }),
+    };
+    page.button('Publish now', panel).click();
+    await page.settle();
+    await vi.advanceTimersByTimeAsync(1);
+    await page.settle();
+
+    expect(toasts().at(-1)).toBe('That went through. Your post is shown as it is now.');
+    expect(words(page.root().querySelector('pp-page-header')!)).toContain('Publishing…');
+  });
+
+  it('says nothing was done, and how long to wait, after too many tries', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.actionAnswers.push({
+        ok: false,
+        problem: { status: 429, code: 'rate-limited', title: 'Too many.', retryAfter: 40 },
+      }),
+    );
+    const panel = await openPanel(page);
+    page.button('Publish now', panel).click();
+    await page.settle();
+
+    expect(words(panel)).toContain('nothing was done. Try again in 40 seconds.');
+  });
+
+  it('takes the person to a refused time', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.actionAnswers.push({
+        ok: false,
+        problem: {
+          status: 400,
+          code: 'validation-failed',
+          title: 'x',
+          errors: { time: ['That time has already come.'] },
+        },
+      }),
+    );
+    const panel = await openPanel(page);
+    await choose(page, panel, 'Later');
+    page.button('Schedule', panel).click();
+    await page.settle();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(words(panel)).toContain('That time has already come.');
+    expect(document.activeElement).toBe(boxIn(panel, 'Time (Chicago time)'));
+  });
+
+  it('reads the newest copy when the check was of another save', async () => {
+    const page = await open(EDITOR_URL);
+    page.posts.getAnswer = {
+      ok: true,
+      status: 200,
+      value: postDetail({ version: 'v-approved', status: 'publishing' }),
+    };
+    const panel = await openPanel(page);
+
+    expect(words(panel)).toContain('on its way to your blog');
+    expect(ofKind(page, 'readiness')).toHaveLength(2);
+  });
+
+  it('reads the post again when someone else answered the review', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ review: 'submitted', reviewChangedAt: '2026-11-30T12:00:00Z' }),
+      };
+      posts.actionAnswers.push({
+        ok: false,
+        problem: { status: 409, code: 'post-not-submitted', title: 'No.' },
+      });
+    });
+    const panel = await openPanel(page);
+    page.posts.getAnswer = {
+      ok: true,
+      status: 200,
+      value: postDetail({ version: 'v2', review: 'returned', reviewNote: 'Shorter.' }),
+    };
+    page.button('Approve and publish', panel).click();
+    await page.settle();
+
+    expect(words(panel)).toContain('This review was already answered.');
+    expect(page.button('Publish now', panel)).toBeDefined();
+  });
+
+  it('lets an Author who may publish ask for a review first, and take their own live post down while one is asked for', async () => {
+    const page = await open(EDITOR_URL, undefined, { ...APPLE, role: 'author' });
+    let panel = await openPanel(page);
+    page.button('Ask for a review first', panel).click();
+    await page.settle();
+    expect(ofKind(page, 'submit')).toHaveLength(1);
+    TestBed.resetTestingModule();
+
+    const live = await open(
+      EDITOR_URL,
+      (posts) => {
+        posts.getAnswer = {
+          ok: true,
+          status: 200,
+          value: postDetail({ status: 'published', firstPublishedAt: '2026-11-01T12:00:00Z' }),
+        };
+      },
+      { ...APPLE, role: 'author', reviewRequired: true },
+    );
+    panel = await openPanel(live);
+    expect(live.button('Take it down…', panel)).toBeDefined();
+  });
+
+  it('has no accessibility violations with the panel open', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.readinessAnswers.push({
+        ok: true,
+        status: 200,
+        value: { ...READY, ready: false, items: [readinessItem({ severity: 'blocking' })] },
+      }),
+    );
+    const panel = await openPanel(page);
+    await choose(page, panel, 'Later');
+    const result = await axe.run(panel, { rules: { 'color-contrast': { enabled: false } } });
+    expect(
+      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+    ).toEqual([]);
+  });
+});
+
+describe("a reviewer's queue in the post list (PP5.17 hand-off)", () => {
+  const summary = {
+    id: POST_ID,
+    version: 'v',
+    title: 'Apple pie',
+    slug: 'apple-pie',
+    excerpt: null,
+    authorId: ACCOUNT,
+    status: 'draft' as const,
+    scheduledAt: null,
+    firstPublishedAt: null,
+    updatedOn: null,
+    deletedAt: null,
+    review: 'submitted' as const,
+    reviewChangedAt: '2026-11-30T12:00:00Z',
+    createdAt: '2026-11-26T12:00:00Z',
+    updatedAt: '2026-11-26T12:00:00Z',
+  };
+
+  it('offers an Editor the posts waiting for review, kept in the address', async () => {
+    const page = await open('/dashboard/sites/apple-pie/posts', (posts) => {
+      posts.listAnswer = { ok: true, status: 200, value: { items: [summary], nextCursor: null } };
+    });
+    expect(page.posts.listed).toEqual([{}]);
+    expect(page.main().textContent).toContain('Waiting for review');
+
+    const tab = [...page.main().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (b) => b.textContent?.trim() === 'Waiting for review',
+    )!;
+    tab.click();
+    await page.settle();
+
+    expect(page.router.url).toBe('/dashboard/sites/apple-pie/posts?review=submitted');
+    expect(page.posts.listed.at(-1)).toEqual({ review: 'submitted' });
+  });
+
+  it("never sends one list's place with the other, even after a failed try", async () => {
+    const page = await open('/dashboard/sites/apple-pie/posts', (posts) => {
+      posts.listAnswer = { ok: true, status: 200, value: { items: [summary], nextCursor: 'c2' } };
+    });
+    page.button('Next', page.main()).click();
+    await page.settle();
+    expect(page.posts.listed.at(-1)).toEqual({ cursor: 'c2' });
+
+    page.posts.listAnswer = {
+      ok: false,
+      problem: { status: 0, code: 'unreachable', title: 'No.' },
+    };
+    await page.router.navigateByUrl('/dashboard/sites/apple-pie/posts?review=submitted');
+    await page.settle();
+    page.button('Try again', page.main()).click();
+    await page.settle();
+
+    expect(page.posts.listed.slice(-2)).toEqual([{ review: 'submitted' }, { review: 'submitted' }]);
+  });
+
+  it('calls a post whose time passed missed, not scheduled', async () => {
+    const page = await open('/dashboard/sites/apple-pie/posts', (posts) => {
+      posts.listAnswer = {
+        ok: true,
+        status: 200,
+        value: {
+          items: [{ ...summary, status: 'scheduled', scheduledAt: '2026-01-01T12:00:00Z' }],
+          nextCursor: null,
+        },
+      };
+    });
+
+    expect(page.main().textContent).toContain('Missed its time');
+  });
+
+  it('gives an Author no queue, whatever the address says', async () => {
+    const page = await open('/dashboard/sites/apple-pie/posts?review=submitted', () => undefined, {
+      ...APPLE,
+      role: 'author',
+    });
+
+    expect(page.main().querySelector('[role="tab"]')).toBeNull();
+    expect(page.posts.listed).toEqual([{}]);
   });
 });

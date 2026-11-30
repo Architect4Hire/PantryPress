@@ -485,6 +485,16 @@ namespace PantryPress.MigrationService.Migrations
                         .HasMaxLength(320)
                         .HasColumnType("nvarchar(320)");
 
+                    b.Property<DateTimeOffset?>("ReviewChangedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("ReviewState")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("ScheduledAt")
                         .HasColumnType("datetimeoffset");
 
@@ -509,6 +519,9 @@ namespace PantryPress.MigrationService.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("UpdatedOn")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -531,21 +544,63 @@ namespace PantryPress.MigrationService.Migrations
 
                             t.HasCheckConstraint("CK_Posts_CanonicalUrl", "[CanonicalUrl] IS NULL OR (LEN([CanonicalUrl]) > 8 AND LEFT([CanonicalUrl], 8) = 'https://' COLLATE Latin1_General_100_BIN2) OR (LEN([CanonicalUrl]) > 7 AND LEFT([CanonicalUrl], 7) = 'http://' COLLATE Latin1_General_100_BIN2)");
 
-                            t.HasCheckConstraint("CK_Posts_DeletedAt", "[DeletedAt] IS NULL OR ([DeletedAt] >= [CreatedAt] AND [Status] = 0)");
+                            t.HasCheckConstraint("CK_Posts_DeletedAt", "[DeletedAt] IS NULL OR ([DeletedAt] >= [CreatedAt] AND [Status] IN (0, 3))");
 
-                            t.HasCheckConstraint("CK_Posts_FirstPublishedAt", "([Status] = 0 AND [FirstPublishedAt] IS NULL) OR ([Status] IN (2, 3) AND [FirstPublishedAt] IS NOT NULL) OR [Status] = 1");
+                            t.HasCheckConstraint("CK_Posts_FirstPublishedAt", "([Status] = 0 AND [FirstPublishedAt] IS NULL) OR ([Status] IN (4, 2, 3) AND [FirstPublishedAt] IS NOT NULL) OR [Status] = 1");
+
+                            t.HasCheckConstraint("CK_Posts_Review", "(([ReviewState] = 0 AND [ReviewChangedAt] IS NULL) OR ([ReviewState] <> 0 AND [ReviewChangedAt] IS NOT NULL AND [Status] <> 1 AND [DeletedAt] IS NULL)) AND ([ReviewNote] IS NULL OR ([ReviewState] = 2 AND LEN([ReviewNote]) > 0))");
+
+                            t.HasCheckConstraint("CK_Posts_ReviewState", "[ReviewState] IN (0, 1, 2)");
 
                             t.HasCheckConstraint("CK_Posts_ScheduledAt", "([Status] = 1 AND [ScheduledAt] IS NOT NULL) OR ([Status] <> 1 AND [ScheduledAt] IS NULL)");
 
                             t.HasCheckConstraint("CK_Posts_Slug_Shape", "LEN([Slug]) BETWEEN 1 AND 100 AND [Slug] NOT LIKE '%[^a-z0-9-]%' COLLATE Latin1_General_100_BIN2 AND [Slug] NOT LIKE '-%' AND [Slug] NOT LIKE '%-' AND [Slug] NOT LIKE '%--%'");
 
-                            t.HasCheckConstraint("CK_Posts_Status", "[Status] IN (0, 1, 2, 3)");
+                            t.HasCheckConstraint("CK_Posts_Status", "[Status] IN (0, 1, 2, 3, 4)");
 
                             t.HasCheckConstraint("CK_Posts_Text", "([Excerpt] IS NULL OR LEN([Excerpt]) > 0) AND ([SeoTitle] IS NULL OR LEN([SeoTitle]) > 0) AND ([MetaDescription] IS NULL OR LEN([MetaDescription]) > 0)");
 
                             t.HasCheckConstraint("CK_Posts_Title", "LEN([Title]) > 0");
 
                             t.HasCheckConstraint("CK_Posts_UpdatedAt", "[UpdatedAt] >= [CreatedAt]");
+
+                            t.HasCheckConstraint("CK_Posts_UpdatedOn", "[UpdatedOn] IS NULL OR ([FirstPublishedAt] IS NOT NULL AND [UpdatedOn] >= [FirstPublishedAt])");
+                        });
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostRedirect", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("FromSlug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("SiteId", "Id");
+
+                    b.HasIndex("SiteId", "FromSlug")
+                        .HasDatabaseName("IX_Redirects_FromSlug");
+
+                    b.HasIndex("SiteId", "PostId", "FromSlug")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Redirects_Post");
+
+                    b.ToTable("Redirects", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Redirects_FromSlug_Shape", "LEN([FromSlug]) BETWEEN 1 AND 100 AND [FromSlug] NOT LIKE '%[^a-z0-9-]%' COLLATE Latin1_General_100_BIN2 AND [FromSlug] NOT LIKE '-%' AND [FromSlug] NOT LIKE '%-' AND [FromSlug] NOT LIKE '%--%'");
                         });
                 });
 
@@ -3981,6 +4036,9 @@ namespace PantryPress.MigrationService.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
 
+                    b.Property<bool>("ReviewRequired")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -4242,6 +4300,15 @@ namespace PantryPress.MigrationService.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostRedirect", b =>
+                {
+                    b.HasOne("PantryPress.Domain.Modules.Posts.Post", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId", "PostId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

@@ -20,6 +20,12 @@ internal static class PostMessages
 
     public const string AuthorField = "authorId";
 
+    public const string ExcerptField = "excerpt";
+
+    public const string SeoTitleField = "seoTitle";
+
+    public const string MetaDescriptionField = "metaDescription";
+
     public const string CategoryField = "categoryIds";
 
     public const string TagField = "tagIds";
@@ -62,7 +68,17 @@ internal static class PostMessages
     public static readonly string SearchTooLong =
         $"Search for up to {PostLimits.MaxSearchLength.ToString("N0", CultureInfo.InvariantCulture)} characters.";
 
-    public const string StatusUnknown = "Ask for drafts, scheduled, published, or unpublished posts.";
+    public const string StatusUnknown = "Ask for drafts, scheduled, publishing, published, or unpublished posts.";
+
+    /// <summary>A review state the list does not know (PP5.17).</summary>
+    public const string ReviewUnknown = "Ask for posts with no review, posts submitted for review, or posts returned.";
+
+    /// <summary>A reviewer's note past its ceiling (PP5.17).</summary>
+    public static readonly string ReviewNoteTooLong =
+        $"Keep the note to {PostLimits.MaxReviewNoteLength.ToString(System.Globalization.CultureInfo.InvariantCulture)} characters or fewer.";
+
+    /// <summary>A reviewer's note that is not text we can keep (PP5.17).</summary>
+    public const string ReviewNoteUnreadable = "The note holds a character we can't keep. Remove it and try again.";
 
     /// <summary>
     /// What an Author's save hears when it would move the byline. Worded as what to do, not as what they may not do: the

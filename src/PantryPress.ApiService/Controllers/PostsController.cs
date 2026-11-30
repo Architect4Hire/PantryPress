@@ -92,8 +92,8 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
 
     /// <summary>
     /// The blog's posts, most recently saved first, a page at a time: the posts that are not deleted, or the trash,
-    /// narrowed by status, by whether the caller wrote them, and by words in the title, all at once. An author's list holds
-    /// their own posts whatever they ask for.
+    /// narrowed by status, by whether the caller wrote them, by words in the title, and by where they stand with the blog's
+    /// reviewers, all at once. An author's list holds their own posts whatever they ask for.
     /// </summary>
     [HttpGet(List)]
     [Authorize(Policy = SitePolicies.SiteAuthor)]
@@ -101,13 +101,15 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
     [EndpointDescription(
         "A post saved while the list is being paged moves to the top of it, so it may be missed or shown twice; nothing "
         + "else moves. A cursor names a position in the list it came from and nothing else - not a site, and not who may "
-        + "read it - so send the same deleted, status, mine, and search with it.")]
+        + "read it - so send the same deleted, status, mine, search, and review with it. review=submitted is the posts "
+        + "waiting for an editor or owner to approve or return them.")]
     [ProducesResponseType<PostSummaryPage>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(
         StatusCodes.Status400BadRequest,
         ApiProblems.ContentType,
         Description = "validation-failed: limit is not a whole number from 1 to 100; cursor is not one this list wrote, or "
-            + "names a different list; status is not one of the four; deleted or mine is not true or false; or search is "
+            + "names a different list; status is not one of the five; review is not none, submitted, or returned; deleted "
+            + "or mine is not true or false; or search is "
             + "longer than 100 characters once trimmed, or holds a line break or a character we cannot use. errors names "
             + "which.")]
     public Task<IActionResult> ListPosts(
@@ -115,15 +117,16 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
         [FromQuery, Description("How many posts at most, 1 to 100. Missing means 50.")] int? limit,
         [FromQuery, Description("The nextCursor of the page before, as given, with the same filters; missing for the first page.")] string? cursor,
         [FromQuery, Description("True for the posts in the trash; missing or false for the posts that are not deleted.")] bool? deleted,
-        [FromQuery, Description("Only the posts with this status: draft, scheduled, published, or unpublished. Missing for any.")] PostStatus? status,
+        [FromQuery, Description("Only the posts with this status: draft, scheduled, publishing, published, or unpublished. Missing for any.")] PostStatus? status,
         [FromQuery, Description("True for only the posts the caller is the author of; missing or false for the blog's.")] bool? mine,
         [FromQuery, Description("Text the title contains, as typed, ignoring case and accents; up to 100 characters. Missing or blank for any title.")] string? search,
+        [FromQuery, Description("Only the posts that stand so with the blog's reviewers: none, submitted (waiting for review), or returned. Missing for any.")] PostReviewState? review,
         CancellationToken cancellationToken) =>
         ForAccount(
             account => posts.ListAsync(
                 account,
                 siteSlug,
-                new ListPostsQuery(limit, cursor, deleted, status, mine, search),
+                new ListPostsQuery(limit, cursor, deleted, status, mine, search, review),
                 cancellationToken),
             OkOr);
 
@@ -191,7 +194,8 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
     [Idempotent]
     [EnableRateLimiting(ApiRateLimits.PostSave)]
     [EndpointDescription(
-        "The post goes to the trash: nothing of it is lost, and its web address is free for another post. Safe to retry: "
+        "The post goes to the trash: nothing of it is lost, and its web address is free for another post. It is taken out "
+        + "of review, and putting it back does not submit it again. Safe to retry: "
         + "deleting a post that is in the trash changes nothing and answers 204 again.")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, ApiProblems.ContentType, Description = KeyInvalid)]
@@ -199,7 +203,8 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status409Conflict,
         ApiProblems.ContentType,
-        Description = "post-not-draft: the post has been published, so it is unpublished before it is deleted. " + KeyInUse)]
+        Description = "post-not-draft: readers see the post, or soon will - published, on its way, or set for later - so it "
+            + "is unpublished, or its scheduled time cancelled, before it is deleted. " + KeyInUse)]
     public Task<IActionResult> Delete(
         string siteSlug,
         [Description(PostIdDescription)] Guid postId,

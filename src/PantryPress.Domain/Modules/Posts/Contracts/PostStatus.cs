@@ -17,9 +17,21 @@ public enum PostStatus
     /// </summary>
     Scheduled = 1,
 
-    /// <summary>Readers see its published revision (PP5.14).</summary>
+    /// <summary>
+    /// Readers see its published revision: its page was built and confirmed (PP7.12). A live post being updated stays here
+    /// while its new page is built, because readers still see the version before.
+    /// </summary>
     Published = 2,
 
-    /// <summary>Published once and taken down: readers no longer see it, and it can be published again.</summary>
+    /// <summary>
+    /// Published once and taken down: readers no longer see it once its page is removed, and it can be published again.
+    /// </summary>
     Unpublished = 3,
+
+    /// <summary>
+    /// Published by the blogger and on its way (PP5.14): its published revision is written and its page is being built,
+    /// and it becomes <see cref="Published"/> only once the build confirms (PP7.12). A post published for the first time, or
+    /// again after being taken down; never a live post being updated.
+    /// </summary>
+    Publishing = 4,
 }

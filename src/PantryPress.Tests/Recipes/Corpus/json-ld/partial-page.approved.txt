@@ -1,12 +1,14 @@
-required: none
-recommended: author, date-published, calories
----
+# issues
+recommended author-missing
+recommended date-published-missing
+recommended calories-missing
+# json-ld
 {
   "@context": "https://schema.org",
   "@type": "Recipe",
-  "@id": "https://apple-pie.pantrypress.app/pantry-pasta#recipe",
   "name": "Pantry pasta",
-  "description": "Dinner from what's on the shelf.",
+  "description": "Dinner from what\u0027s on the shelf.",
+  "url": "https://apple-pie.pantrypress.app/pantry-pasta",
   "image": [
     "https://apple-pie.pantrypress.app/media/pasta-16x9-9a8b7c.jpg"
   ],

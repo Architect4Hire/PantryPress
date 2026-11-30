@@ -42,6 +42,13 @@ internal sealed class SiteRepository(PantryPressDbContext db)
             .SingleOrDefaultAsync(s => s.Id == site && s.Status != SiteStatus.Deleted, cancellationToken);
 
     /// <summary>
+    /// As <see cref="FindAsync"/>, tracked, for a change to the site's own settings (PP5.17): the save writes only the columns
+    /// that changed, and the row's version decides whether it may.
+    /// </summary>
+    public Task<Site?> FindTrackedAsync(SiteId site, CancellationToken cancellationToken) =>
+        db.Set<Site>().SingleOrDefaultAsync(s => s.Id == site && s.Status != SiteStatus.Deleted, cancellationToken);
+
+    /// <summary>
     /// Up to <paramref name="take"/> of the account's sites, through its active memberships, after
     /// <paramref name="afterSlug"/> in slug order. Deleted sites are left out. The slug column is binary-collated, so
     /// the order and the comparison are byte order, the order the cursor assumes.

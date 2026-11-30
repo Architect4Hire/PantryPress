@@ -556,3 +556,199 @@ describe('putting a version back (PP5.12, POST-003)', () => {
     expect(posts.calls.at(-1)).toEqual(expect.objectContaining({ kind: 'update', version: 'vr' }));
   });
 });
+
+describe('a versioned action on the post (PP5.18)', () => {
+  it('saves what is waiting, acts at the version that save answered, and carries on from the answer', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'Typed just now' }, autosave.fields()));
+    const asked: { version: string; key: string }[] = [];
+
+    const pending = autosave.act(
+      (version) => `publish-${version}`,
+      (post, key) => {
+        asked.push({ version: post.version, key });
+        // Typed while the publish was on its way: kept over its answer, and saved next.
+        autosave.edit(typed({ seoTitle: 'Pie' }, autosave.fields()));
+        return Promise.resolve({
+          ok: true as const,
+          status: 200,
+          value: {
+            current: { ...savedAs(contentOfLast(posts), 'v-pub'), status: 'publishing' as const },
+          },
+        });
+      },
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    const outcome = await pending;
+
+    expect(asked).toEqual([{ version: 'AAAAAAAAB9A=+', key: 'publish-AAAAAAAAB9A=+' }]);
+    expect(outcome.kind).toBe('done');
+    expect(autosave.base()?.status).toBe('publishing');
+    expect(autosave.base()?.version).toBe('v-pub');
+    expect(autosave.fields().seoTitle).toBe('Pie');
+    expect(autosave.fields().excerpt).toBe('Typed just now');
+
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(posts.calls[posts.calls.length - 1]).toEqual(
+      expect.objectContaining({ kind: 'update', version: 'v-pub' }),
+    );
+  });
+
+  it('answers a refusal for the caller to word, and a lost answer as one to send again', async () => {
+    const { autosave } = setUp();
+    autosave.startWith(postDetail());
+    const refused = await autosave.act(
+      () => 'k',
+      () => Promise.resolve({ ok: false as const, problem: problem(409, 'post-not-ready') }),
+    );
+    const lost = await autosave.act(
+      () => 'k',
+      () => Promise.resolve({ ok: false as const, problem: problem(0, 'unreachable') }),
+    );
+
+    expect(refused).toEqual({
+      kind: 'failed',
+      problem: problem(409, 'post-not-ready'),
+      again: false,
+    });
+    expect(lost).toEqual({ kind: 'failed', problem: problem(0, 'unreachable'), again: true });
+    expect(autosave.base()?.version).toBe('AAAAAAAAB9A=');
+  });
+
+  it('never lays typed words over words someone else changed meanwhile: it stops, and asks', async () => {
+    const { autosave, posts, drafts } = setUp();
+    autosave.startWith(postDetail());
+    posts.latest = postDetail({ version: 'v-other', title: 'Their title' });
+
+    const outcome = await autosave.act(
+      () => 'k',
+      () => {
+        autosave.edit(typed({ excerpt: 'Typed meanwhile' }, autosave.fields()));
+        return Promise.resolve({ ok: false as const, problem: problem(409, 'post-changed') });
+      },
+    );
+
+    expect(outcome).toEqual({ kind: 'stopped' });
+    expect(autosave.stop()).toBe('changed');
+    expect(autosave.fields().excerpt).toBe('Typed meanwhile');
+    // Kept against the version it was typed on, so a reload asks too.
+    expect(drafts.kept.get(POST_ID)?.baseVersion).toBe('AAAAAAAAB9A=');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
+    expect(posts.calls.map((call) => call.kind)).toEqual(['get']);
+  });
+
+  it('keeps typed words over a copy only the status of which moved', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    posts.latest = postDetail({ version: 'v-worker', status: 'publishing' });
+
+    const outcome = await autosave.act(
+      () => 'k',
+      () => {
+        autosave.edit(typed({ excerpt: 'Typed meanwhile' }, autosave.fields()));
+        return Promise.resolve({ ok: false as const, problem: problem(409, 'post-changed') });
+      },
+    );
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+
+    expect(outcome).toEqual({ kind: 'changed' });
+    expect(posts.calls.at(-1)).toEqual(
+      expect.objectContaining({ kind: 'update', version: 'v-worker' }),
+    );
+    expect(autosave.fields().excerpt).toBe('Typed meanwhile');
+  });
+
+  it('holds a save while an action is on its way, and sends it after a refusal', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    let refuse: () => void = () => undefined;
+    const pending = autosave.act(
+      () => 'k',
+      () =>
+        new Promise((resolve) => {
+          refuse = () => resolve({ ok: false, problem: problem(409, 'post-not-ready') });
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    autosave.edit(typed({ excerpt: 'Typed meanwhile' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
+    expect(posts.calls).toEqual([]);
+
+    refuse();
+    await pending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts.calls).toEqual([
+      expect.objectContaining({ kind: 'update', version: 'AAAAAAAAB9A=' }),
+    ]);
+  });
+
+  it('saves what was typed even when the screen is left while the action is on its way', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    let answer: () => void = () => undefined;
+    const pending = autosave.act(
+      () => 'k',
+      () =>
+        new Promise<ApiResult<{ current: PostDetail }>>((resolve) => {
+          answer = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              value: { current: postDetail({ version: 'v-pub' }) },
+            });
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    autosave.edit(typed({ excerpt: 'Typed meanwhile' }, autosave.fields()));
+    autosave.leave();
+    answer();
+    await pending;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(posts.calls).toEqual([expect.objectContaining({ kind: 'update', version: 'v-pub' })]);
+  });
+
+  it('takes an answer it cannot read as landed, and carries on from the post read again', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    posts.latest = postDetail({ version: 'v-landed', status: 'publishing' });
+
+    const outcome = await autosave.act(
+      () => 'k',
+      () => Promise.resolve({ ok: false as const, problem: problem(200, 'unexpected-error') }),
+    );
+
+    expect(outcome).toEqual({ kind: 'landed' });
+    expect(autosave.base()?.version).toBe('v-landed');
+  });
+
+  it('reads the post again when someone else answered for it, keeping what was typed here', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    posts.latest = postDetail({ version: 'v-approved', status: 'publishing', review: 'none' });
+
+    await autosave.refresh();
+
+    expect(autosave.base()?.version).toBe('v-approved');
+    expect(autosave.stop()).toBeNull();
+  });
+});
+
+const CONTENT_NONE: PostContent = {
+  title: 'Apple pie',
+  slug: 'apple-pie',
+  excerpt: 'Typed just now',
+  body: body('A deep-dish pie.'),
+  authorId: ACCOUNT,
+  seoTitle: null,
+  metaDescription: null,
+  canonicalUrl: null,
+  categoryIds: [],
+  tagIds: [],
+};
+
+function contentOfLast(posts: FakePosts): PostContent {
+  const last = [...posts.calls].reverse().find((call) => call.kind === 'update');
+  return last !== undefined && last.kind === 'update' ? last.content : CONTENT_NONE;
+}

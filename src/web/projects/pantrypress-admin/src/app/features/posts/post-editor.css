@@ -129,3 +129,9 @@
 .use > button {
   justify-self: start;
 }
+
+/* A reviewer's note, exactly as written: its line breaks are theirs. */
+.note-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

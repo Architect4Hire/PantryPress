@@ -25,6 +25,7 @@ const APPLE = {
   host: 'apple-pie.pantrypress.app',
   tagline: '',
   timeZone: 'America/Chicago',
+  reviewRequired: false,
   locale: 'en-US',
   createdAt: '2026-10-01T12:00:00Z',
 };

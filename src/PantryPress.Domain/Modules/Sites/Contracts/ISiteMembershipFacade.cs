@@ -58,4 +58,16 @@ public interface ISiteMembershipFacade
     /// </para>
     /// </summary>
     Task<bool> IsActiveMemberAsync(AccountId account, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The role <paramref name="account"/> holds as an active member of <b>the site this scope entered</b>, or null for
+    /// anyone who is not one - suspended, a member elsewhere, no account, a deleted site - alike (PP5.17). Like
+    /// <see cref="IsActiveMemberAsync"/> it takes no site and throws when none was entered.
+    /// <para>
+    /// It says more about another account than <see cref="IsActiveMemberAsync"/>, so it is for server work alone and never
+    /// for a field a client sent: the Worker asks it of whoever set a post for later, when the time comes, to decide again
+    /// whether they may still publish it (SITE-010, POST-010). No route's answer carries it.
+    /// </para>
+    /// </summary>
+    Task<SiteRole?> ActiveRoleAsync(AccountId account, CancellationToken cancellationToken);
 }

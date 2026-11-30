@@ -21,7 +21,10 @@ internal sealed record PostListed(
     PostStatus Status,
     DateTimeOffset? ScheduledAt,
     DateTimeOffset? FirstPublishedAt,
+    DateTimeOffset? UpdatedOn,
     DateTimeOffset? DeletedAt,
+    PostReviewState Review,
+    DateTimeOffset? ReviewChangedAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     byte[] Version);

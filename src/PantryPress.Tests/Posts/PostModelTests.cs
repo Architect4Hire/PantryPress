@@ -31,7 +31,9 @@ public sealed class PostModelTests
                 PostConfiguration.TitleConstraintName, PostConfiguration.SlugShapeConstraintName, PostConfiguration.TextConstraintName,
                 PostConfiguration.BodyConstraintName, PostConfiguration.CanonicalUrlConstraintName, PostConfiguration.StatusConstraintName,
                 PostConfiguration.ScheduledAtConstraintName, PostConfiguration.FirstPublishedAtConstraintName,
-                PostConfiguration.UpdatedAtConstraintName, PostConfiguration.DeletedAtConstraintName,
+                PostConfiguration.UpdatedAtConstraintName, PostConfiguration.UpdatedOnConstraintName,
+            PostConfiguration.DeletedAtConstraintName, PostConfiguration.ReviewStateConstraintName,
+            PostConfiguration.ReviewConstraintName,
             }.Order(StringComparer.Ordinal),
             entity.GetCheckConstraints().Select(c => c.Name!).Order(StringComparer.Ordinal));
 
@@ -41,7 +43,8 @@ public sealed class PostModelTests
     }
 
     // POST-004's fields, less what later prompts add as rows or keys of their own: categories and tags (PP5.5), and the
-    // featured and pinnable images (PP6.1). A column added here is added on purpose.
+    // featured and pinnable images (PP6.1); plus where the post stands with its reviewers (POST-010; PP5.17). A column added
+    // here is added on purpose.
     [Fact]
     public void The_post_holds_exactly_these_columns()
     {
@@ -51,7 +54,8 @@ public sealed class PostModelTests
             new[]
             {
                 "SiteId", "Id", "Title", "Slug", "Excerpt", "Body", "AuthorAccountId", "SeoTitle", "MetaDescription", "CanonicalUrl",
-                "Status", "ScheduledAt", "FirstPublishedAt", "DeletedAt", "CreatedAt", "UpdatedAt", "Version",
+                "Status", "ScheduledAt", "FirstPublishedAt", "UpdatedOn", "DeletedAt", "ReviewState", "ReviewNote",
+                "ReviewChangedAt", "CreatedAt", "UpdatedAt", "Version",
             }.Order(StringComparer.Ordinal),
             Entity(db).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
@@ -66,6 +70,7 @@ public sealed class PostModelTests
         AssertText(db, nameof(Post.SeoTitle), PostLimits.MaxSeoTitleLength, nullable: true);
         AssertText(db, nameof(Post.MetaDescription), PostLimits.MaxMetaDescriptionLength, nullable: true);
         AssertText(db, nameof(Post.CanonicalUrl), PostLimits.MaxCanonicalUrlLength, nullable: true);
+        AssertText(db, nameof(Post.ReviewNote), PostLimits.MaxReviewNoteLength, nullable: true);
 
         // The body is bounded by the reader's limits (BlockDocumentLimits), not the column.
         var body = Entity(db).FindProperty(nameof(Post.Body))!;
@@ -117,7 +122,7 @@ public sealed class PostModelTests
 
     // A post in the trash was deleted after it was made, and only a draft is ever deleted (PP5.6).
     [Fact]
-    public void Only_a_draft_is_deleted_and_never_before_it_was_made()
+    public void Only_a_post_no_reader_sees_is_deleted_and_never_before_it_was_made()
     {
         using var db = new PantryPressDesignTimeFactory().CreateDbContext([]);
         var entity = Entity(db);
@@ -125,7 +130,7 @@ public sealed class PostModelTests
 
         Assert.True(deleted.IsNullable);
         Assert.Equal(
-            "[DeletedAt] IS NULL OR ([DeletedAt] >= [CreatedAt] AND [Status] = 0)",
+            "[DeletedAt] IS NULL OR ([DeletedAt] >= [CreatedAt] AND [Status] IN (0, 3))",
             Assert.Single(entity.GetCheckConstraints(), c => c.Name == PostConfiguration.DeletedAtConstraintName).Sql);
     }
 
@@ -163,7 +168,8 @@ public sealed class PostModelTests
         Assert.Equal(1, (int)PostStatus.Scheduled);
         Assert.Equal(2, (int)PostStatus.Published);
         Assert.Equal(3, (int)PostStatus.Unpublished);
-        Assert.Equal(4, Enum.GetValues<PostStatus>().Length);
+        Assert.Equal(4, (int)PostStatus.Publishing);
+        Assert.Equal(5, Enum.GetValues<PostStatus>().Length);
         Assert.Equal(PostStatus.Draft, new Post().Status);
     }
 
@@ -202,7 +208,7 @@ public sealed class PostModelTests
     {
         using var db = new PantryPressDesignTimeFactory().CreateDbContext([]);
 
-        Assert.Equal("[Status] IN (0, 1, 2, 3)", Entity(db).FindCheckConstraint(PostConfiguration.StatusConstraintName)!.Sql);
+        Assert.Equal("[Status] IN (0, 1, 2, 3, 4)", Entity(db).FindCheckConstraint(PostConfiguration.StatusConstraintName)!.Sql);
     }
 
     // The column is binary already, so no row shows the check's own collation; it is pinned so the check stays byte-wise

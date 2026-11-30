@@ -1,6 +1,6 @@
 import { Editor, type JSONContent } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { NodeSelection, type EditorState } from '@tiptap/pm/state';
+import { NodeSelection, Selection, type EditorState } from '@tiptap/pm/state';
 import { findWrapping } from '@tiptap/pm/transform';
 import {
   BLOCK_DOCUMENT_VERSION,
@@ -399,6 +399,24 @@ export function buildBlockEditor(options: BlockEditorOptions): {
     },
     // At once, not on the next frame as TipTap's command does: a dialog opened next takes this as where focus goes back.
     focus: () => editor.view.focus(),
+    goToBlock: (index) => {
+      const doc = editor.state.doc;
+      if (!Number.isInteger(index) || index < 0 || index >= doc.childCount) {
+        return false;
+      }
+      let pos = 0;
+      for (let i = 0; i < index; i++) {
+        pos += doc.child(i).nodeSize;
+      }
+      const node = doc.child(index);
+      // A photo, gallery, video, recipe card, or divider is selected whole; text is entered at its start.
+      const selection = node.isAtom
+        ? NodeSelection.create(doc, pos)
+        : Selection.near(doc.resolve(pos + 1));
+      editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());
+      editor.view.focus();
+      return true;
+    },
     destroy: () => editor.destroy(),
   };
   return { editor, handle };

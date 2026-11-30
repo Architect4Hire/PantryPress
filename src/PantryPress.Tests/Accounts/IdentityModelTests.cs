@@ -34,8 +34,8 @@ public sealed class IdentityModelTests
     // PP1.10's transactional outbox (Managers/Outbox), PP1.11's audit log (Managers/Audit), PP1.12's signed-out
     // sessions (Modules/Accounts), PP2.2's site, PP2.3's memberships, and PP2.9's hosts, the tenant root (Modules/Sites),
     // PP2.8's reserved slugs, platform reference data (Modules/Sites), PP2.11's invitations, the first site-owned
-    // table (Modules/Sites), PP4.1's recipe vocabulary, platform reference data (Modules/Recipes), and PP5.3's post
-    // (Modules/Posts).
+    // table (Modules/Sites), PP4.1's recipe vocabulary, platform reference data (Modules/Recipes), and PP5.3's post,
+    // PP5.4's revisions, PP5.5's categories, tags, and filing, and PP5.15's redirects (Modules/Posts).
     private static readonly Type[] OtherEntityTypes =
     [
         typeof(IdempotencyRecord),
@@ -67,6 +67,10 @@ public sealed class IdentityModelTests
         typeof(RecipeAllergen),
         typeof(RecipeRevision),
         typeof(PantryPress.Domain.Modules.Posts.Post),
+        typeof(PantryPress.Domain.Modules.Posts.PostRevision),
+        typeof(PantryPress.Domain.Modules.Posts.PostTerm),
+        typeof(PantryPress.Domain.Modules.Posts.PostTermLink),
+        typeof(PantryPress.Domain.Modules.Posts.PostRedirect),
     ];
 
     [Fact]

@@ -147,6 +147,48 @@ public sealed class OutboxTests(MigratedDatabase database) : IAsyncLifetime
         Assert.Equal(1, row.Attempts);
     }
 
+    // PP5.16: a message held for a later time is the schedule. It is not claimed before its time, and waiting for it is not
+    // backlog; once its time comes it is delivered as any message is, and the backlog counts from then.
+    [Fact]
+    public async Task A_message_held_for_later_is_claimed_only_once_its_time_comes_and_is_not_backlog_until_then()
+    {
+        using var readyAge = new MetricCollector<double>(
+            Worker.GetRequiredService<IMeterFactory>(),
+            OutboxMetrics.Name,
+            "pantrypress.outbox.ready.age");
+        var due = Now.AddHours(6);
+        var id = await EnqueueHeldAsync(new RecordedWork("later"), due);
+
+        Assert.Equal(due, (await RowAsync(id)).AvailableAt);
+        Assert.Equal(0, await Processor.RunOnceAsync(CancellationToken.None));
+        Time.Advance(TimeSpan.FromHours(6) - TimeSpan.FromSeconds(1));
+        Assert.Equal(0, await Processor.RunOnceAsync(CancellationToken.None));
+        await Sweep().SweepOnceAsync(CancellationToken.None);
+        readyAge.RecordObservableInstruments();
+        Assert.Equal(0, readyAge.LastMeasurement?.Value);
+        Assert.Empty(_ledger.Deliveries(id));
+
+        Time.Advance(TimeSpan.FromSeconds(31));
+        await Sweep().SweepOnceAsync(CancellationToken.None);
+        readyAge.RecordObservableInstruments();
+        Assert.Equal(30, readyAge.LastMeasurement?.Value);
+
+        Assert.Equal(1, await Processor.RunOnceAsync(CancellationToken.None));
+        Assert.Single(_ledger.Deliveries(id));
+        Assert.Equal(OutboxState.Succeeded, (await RowAsync(id)).State);
+    }
+
+    // A time already past is due now: never earlier than the message was made, so it cannot jump the queue.
+    [Fact]
+    public async Task A_message_held_for_a_time_already_past_is_due_now()
+    {
+        var id = await EnqueueHeldAsync(new RecordedWork("overdue"), Now.AddDays(-3));
+
+        Assert.Equal(Now, (await RowAsync(id)).AvailableAt);
+        Assert.Equal(1, await Processor.RunOnceAsync(CancellationToken.None));
+        Assert.Single(_ledger.Deliveries(id));
+    }
+
     [Fact]
     public async Task A_delivery_joins_the_trace_of_the_request_that_wrote_it()
     {
@@ -668,6 +710,15 @@ public sealed class OutboxTests(MigratedDatabase database) : IAsyncLifetime
         }
 
         var id = scope.ServiceProvider.GetRequiredService<IOutbox>().Enqueue(message, siteId is null ? SiteScope.None : SiteScope.Current);
+        await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().SaveChangesAsync();
+        return id;
+    }
+
+    private async Task<Guid> EnqueueHeldAsync<TMessage>(TMessage message, DateTimeOffset availableAt)
+        where TMessage : IOutboxMessage
+    {
+        await using var scope = Worker.CreateAsyncScope();
+        var id = scope.ServiceProvider.GetRequiredService<IOutbox>().Enqueue(message, SiteScope.None, availableAt);
         await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().SaveChangesAsync();
         return id;
     }

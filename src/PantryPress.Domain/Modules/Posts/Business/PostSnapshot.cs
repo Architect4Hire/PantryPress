@@ -8,9 +8,9 @@ namespace PantryPress.Domain.Modules.Posts.Business;
 /// <para>
 /// What is left out is left out on purpose. No account data (PP5.3): who a post is by belongs to the post, and erasing an
 /// account (PP19.11a) must never have to reach an append-only row. No status, schedule, or publish time: those say where a
-/// post is now, not what it said. No version or timestamps: the revision row carries its own. Categories and tags (PP5.5)
-/// and the featured and pinnable images (PP6.1) do not exist yet and arrive under a new
-/// <c>PostSnapshotJson.CurrentVersion</c>.
+/// post is now, not what it said. No version or timestamps: the revision row carries its own. The filing, the pinned recipes,
+/// and the photos are a published revision's alone (<see cref="PublishedPostSnapshot"/>, PP5.14); the featured and pinnable
+/// images join it under a new published format (PP6.1).
 /// </para>
 /// Written and read only by <see cref="PostSnapshotJson"/>.
 /// </summary>
@@ -72,3 +72,24 @@ internal sealed record PostSnapshot(
 /// </para>
 /// </summary>
 internal sealed record PostSnapshotDocument(string Json, byte[] Hash);
+
+/// <summary>
+/// What a published revision freezes (PP5.14; PP-D04, ARCH-004): the post's words, and everything beside them that its page
+/// is built from, so the build reads only published revisions and never the working copy. Written and read only by
+/// <see cref="PostSnapshotJson"/>, in its published format.
+/// <para>
+/// The filing holds each word's name and address as they were at the publish, in the blogger's order; a word renamed later
+/// changes the post's page at its next publish. The recipes are the published revisions frozen with the post, one per card
+/// in the order a reader meets them. The photos are the ids the body names, in that order, unchecked until the media library
+/// exists (PP6.1). No account data, as in the words: who a post is by belongs to the post (PP5.3).
+/// </para>
+/// </summary>
+internal sealed record PublishedPostSnapshot(
+    PostSnapshot Words,
+    IReadOnlyList<PostTermRef> Categories,
+    IReadOnlyList<PostTermRef> Tags,
+    IReadOnlyList<PublishedRecipe> Recipes,
+    IReadOnlyList<Guid> Media);
+
+/// <summary>A recipe card's recipe as a published revision pins it: the recipe, and the published revision of it readers see.</summary>
+internal sealed record PublishedRecipe(Guid RecipeId, Guid RevisionId);

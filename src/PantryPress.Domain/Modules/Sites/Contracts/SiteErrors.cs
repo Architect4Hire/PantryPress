@@ -29,6 +29,15 @@ public static class SiteErrors
         "slug-unavailable",
         "That address isn't available. Try another.");
 
+    /// <summary>
+    /// Another change to the site's settings landed at the same moment (PP5.17): nothing was set, so neither change is lost
+    /// to the other without anyone seeing it.
+    /// </summary>
+    public static readonly Error SiteChanged = new(
+        ErrorKind.Conflict,
+        "site-changed",
+        "This site's settings were changed just now, maybe in another tab. Reload them and try again.");
+
     /// <summary>The change would leave the site with no active owner (SITE-010; PP2.3).</summary>
     public static readonly Error LastOwner = new(
         ErrorKind.Conflict,

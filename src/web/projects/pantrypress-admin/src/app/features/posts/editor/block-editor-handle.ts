@@ -119,6 +119,11 @@ export interface BlockEditorHandle {
   /** Recipe titles by id, for the cards: drawn again at once. */
   setRecipeTitles(titles: ReadonlyMap<string, string>): void;
   focus(): void;
+  /**
+   * Selects the top-level block at `index` (`body.doc.content[index]`) - a photo, gallery, video, recipe card, or divider
+   * whole, text at its start - scrolls it into view, and puts focus on the text box. False when there is no such block.
+   */
+  goToBlock(index: number): boolean;
   destroy(): void;
 }
 

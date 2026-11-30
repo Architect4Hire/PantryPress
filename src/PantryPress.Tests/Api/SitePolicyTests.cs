@@ -160,6 +160,10 @@ public sealed class SitePolicyTests : IAsyncLifetime
         /// <summary>Nobody else is a member here: this fake answers about the policy, not about a post's byline (PP5.6).</summary>
         public Task<bool> IsActiveMemberAsync(AccountId account, CancellationToken cancellationToken) =>
             Task.FromResult(false);
+
+        /// <summary>Nor holds any role here, for the same reason (PP5.17).</summary>
+        public Task<SiteRole?> ActiveRoleAsync(AccountId account, CancellationToken cancellationToken) =>
+            Task.FromResult<SiteRole?>(null);
     }
 }
 

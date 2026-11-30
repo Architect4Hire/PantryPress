@@ -169,6 +169,27 @@ false`), and hydration runs without event replay or incremental hydration (on by
   again. A final refusal (a recipe card the blog no longer has) is said in plain words with Close; a question closed
   while its request was on its way says the answer in a toast. A post changed since it was opened shows its newest
   copy and puts nothing back.
+- Publishing a post (PP5.18; POST-005, POST-006, POST-010, BIZ-001): **Publish** in the editor's header ("Submit" for an
+  Author on a blog that asks for review), beside a pill saying where the post stands, opens one drawer. It says where the
+  post stands, what the readiness check found, and when; its one primary action is in the footer, with what came of the
+  last press beside it. Opening it saves what is waiting, then checks; a check of another version reads the post again.
+  - Each item is the server's words, its place ("Search description", "Part 3 of the post"), and a way on: **Show me**
+    closes the drawer and goes to the box or selects the block (`BlockEditor.goToBlock`), a recipe's opens the recipe, and
+    an unconfirmed address is sent its email again. Something that must be fixed disables the action, with its reason.
+  - `panelMode` chooses what is offered: publish (now, or later in the site's zone, never the browser's), submit, or
+    approve and send back. The server decides; a `review-required` answer turns the panel to submitting on the spot.
+    Anyone who may publish a live post may take it down, after an alert dialog whose default is to keep it up.
+  - A live post's address is the one its newest published version has (history, then compare), never the one being edited;
+    when they differ the panel says the old address will lead to the new one.
+  - A schedule is called missed only after the server, asked once its time is two minutes past, still holds it. The
+    Worker's reason is not on the post, so a likely reason is worded as likely, and none is given before the check answers.
+  - Every action is `PostAutosave.act`, which History's restore uses too: save first, act at the version read, carry on
+    from the answer. No save goes while one is on its way. Words typed meanwhile are kept over the person's own answer, and
+    over another copy only when its words are the same; otherwise saving stops and the person chooses. A 2xx that cannot be
+    read is taken as landed, and the post is read again. One key per request, kept for a lost answer, new after a refusal.
+  - A refusal that comes after the drawer was closed is said in a toast that stays. A question closes before the drawer.
+- The post list (PP5.18) gives an Editor or Owner **Waiting for review** (`?review=submitted`), their queue; an Author has no
+  such tab whatever the address says. Changing list starts again from its first page: no cursor crosses lists.
 - The admin client's readers accept only the enum values they know (`UnscaledReason`, `RecipeJsonLdIssue`, severity,
   source, as `IngredientParseProblem` already does), so a new server value makes the whole answer unreadable until the
   client learns it. Admin and API ship together, so for this client a new enum value is shipped with its reader.

@@ -26,6 +26,10 @@ public sealed record SlugAvailabilityQuery(string Slug);
 /// <summary>A site the caller is an active member of, as its admin app shows it.</summary>
 /// <param name="Role">The caller's role there.</param>
 /// <param name="Host">The host the site answers on and every other host of it redirects to (SITE-005).</param>
+/// <param name="ReviewRequired">
+/// Whether the site's Owner asks for Authors' posts to be reviewed before they go live (POST-010; PP5.17): while it is on, an
+/// Author submits a post for review instead of publishing or scheduling it, and an Editor or Owner approves or returns it.
+/// </param>
 public sealed record SiteDetail(
     string Slug,
     string Name,
@@ -35,7 +39,8 @@ public sealed record SiteDetail(
     string Locale,
     DateTimeOffset CreatedAt,
     SiteRole Role,
-    string Host);
+    string Host,
+    bool ReviewRequired);
 
 /// <summary>One of the caller's sites in a list.</summary>
 public sealed record SiteSummary(string Slug, string Name, SiteStatus Status, SiteRole Role, string Host);

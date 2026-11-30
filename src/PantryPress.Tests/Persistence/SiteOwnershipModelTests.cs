@@ -27,7 +27,8 @@ public sealed class SiteOwnershipModelTests
     // revisions (PP4.4). A new one is added here on purpose, with its two-site test.
     private static readonly string[] ProductSiteOwned =
     [
-        "Post", "PostRevision", "PostTerm", "PostTermLink", "Recipe", "RecipeAllergen", "RecipeCourse", "RecipeCuisine",
+        "Post", "PostRedirect", "PostRevision", "PostTerm", "PostTermLink", "Recipe", "RecipeAllergen", "RecipeCourse",
+        "RecipeCuisine",
         "RecipeDiet", "RecipeEquipment", "RecipeIngredient", "RecipeIngredientGroup", "RecipeKeyword", "RecipeNote",
         "RecipeRevision", "RecipeStep", "RecipeStepGroup", "SiteInvitation",
     ];

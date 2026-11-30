@@ -48,7 +48,7 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
   answers on at the root, which PP8 extends with each route it adds.
 - Deleting a draft is a soft delete (`DeletedAt`), because history is append-only: the row stays, `UX_Posts_Slug` is
   filtered on the posts that are not deleted so the address is released, and restoring one needs that address free again.
-  Only a `Draft` is deleted; a post readers have seen is unpublished first.
+  Only a `Draft` or an `Unpublished` post is deleted; a post readers see, or are about to, is unpublished first (PP5.14).
 - One lock, one token. Every save of a post takes its row lock and moves its row in the same transaction - its words, its
   byline, and the words it is filed under are all guarded by its one version - and writes its draft revision there too, so
   the working copy and its history are never half a save apart. A stale version is `post-changed`, never last-write-wins.
@@ -78,7 +78,71 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
 
 - Publishing creates an immutable published revision: blocks, referenced recipe revisions, media refs, SEO
   fields, taxonomy (PP-D04). Drafts never reach page data.
+- Publish and unpublish (PP5.14) are `IPostPublishingFacade` behind `POST …/posts/{postId}/publish` and `/unpublish`,
+  `{ version }`, `[Idempotent]`, reached as the post is (SITE-010; an Author publishes their own). A publish refuses, in
+  order, `post-not-found`, `post-deleted`, `email-not-verified` (the caller's own address, ACCT-001), `post-not-ready`
+  (anything blocking), `post-changed`; then Recipes freezes each card's recipe as a published revision as it stands
+  (`PublishForPostAsync`, its own unit of work, locks in id order), and under the post's lock the check runs again over
+  exactly what was frozen and the published revision, the status, and `posts.published` commit together. A publish that
+  would change nothing changes nothing, whatever version it sent.
+- **Live only when built.** A first publish, or one after a take-down, makes the post `Publishing`; only the page build's
+  confirmation makes it `Published` (PP7.12). A live post being updated stays `Published`. `FirstPublishedAt` is set at
+  the first publish and kept. Unpublish makes it `Unpublished` and stages `posts.unpublished`. A post `Unpublished` may be
+  deleted; one `Publishing` or `Published` may not. Both messages live in Posts' `Contracts/`, for PP7.11's handler.
+- **Scheduling (PP5.16)** is `IPostScheduleFacade` behind `POST …/posts/{postId}/schedule` (`{ version, date, time }`) and
+  `/unschedule` (`{ version }`), `[Idempotent]`, the `posts-publish` allowance, reached as the post is. The local date and
+  time are read in the **site's** zone (`ISiteTimeZone`), never the browser's; a skipped time moves forward by the gap and
+  a repeated one is its first occurrence (PP0.5). Only a `Draft` or `Unpublished` post (or one already `Scheduled`) is set
+  for later; a live one is `post-already-live`. Refusals in order: `post-not-found`, `post-deleted`, `review-required`
+  (PP5.17), `email-not-verified`, `post-already-live`, `post-not-ready`, a field error for a time come or more than two
+  years ahead, `post-changed`. The
+  same time again, or a cancel of a post set for no time, is `changed: false` whatever version it sent. Cancelling puts the
+  post back to `Draft`, or `Unpublished` if it was published before.
+- **The outbox is the schedule.** A schedule stages `posts.schedule-due { postId, scheduledAt, accountId }` held until its
+  instant (`IOutbox.Enqueue(…, availableAt)`); nothing ever scans posts for due work. The Worker's handler publishes through
+  `PostPublisher`, the same steps a publish now takes, with no version check (the post as it then stands). It acts only
+  while the post is set for exactly that time - a cancel, a move, a publish now, or a second delivery does nothing. The
+  scheduler's standing is asked again as it then is (PP5.17): no longer an active member (a deleted site has none), an
+  Author no longer the post's author, an Author on a blog that now asks for review, unconfirmed, or a post something now
+  blocks, and the schedule is missed - nothing is published, nothing is retried, and the post stays `Scheduled` for its
+  passed time; never turned into a submission. A database failure is retried by the outbox and poisoned at its last
+  attempt.
+- **Review (POST-010; PP5.17).** An Owner may ask that Authors' posts be reviewed (`Sites.ReviewRequired`, `PUT
+  …/review-policy`, `SiteOwner`, audited `site.review-policy-changed`; Posts reads it through `ISiteReviewPolicy`). While it
+  is on, an Author's publish and schedule are 403 `review-required`, right after `post-not-found` and `post-deleted`;
+  cancelling stays theirs. Where a post stands with its reviewers is `Posts.ReviewState` (`none`, `submitted`, `returned`),
+  a column of its own, never a status, with `ReviewNote` (returned only, as written, up to 1,000) and `ReviewChangedAt`.
+  `IPostReviewFacade` behind `POST …/posts/{postId}/submit` (`SiteAuthor`), `/approve`, and `/return` (`SiteEditor`), all
+  `[Idempotent]` on the `posts-publish` allowance, reached as the post is. Anyone who reaches a post may submit it, policy
+  or none; refusals in order `post-not-found`, `post-deleted`, `post-scheduled`, `email-not-verified`, `post-not-ready`,
+  `post-changed`; already submitted is `changed: false` right after the trash check, whatever was edited since. Approve is
+  a publish now through `PostPublisher` on the approver's address; `post-not-submitted` when nothing waits. Return takes
+  `{ version, note }`. A post being reviewed is still edited; the version decides what is approved. Any publish, a
+  schedule, and deleting clear the review; unpublishing does not. A publish of an update showing readers nothing new that
+  answers a review is `changed: true` with no revision and no build message. The policy is read before the post's lock
+  (only for an Author): a policy turned on in that moment lets one publish through, and a due schedule asks again. No
+  email is sent; the queue is the list's `review=submitted`.
+- A published revision's snapshot is format 2: the words exactly as format 1 writes them, then the filing (id, name, and
+  slug as at the publish), the pinned recipe revisions in card order, and the photo ids. Draft revisions stay format 1, so
+  saves and draft history hash words alone; `PostSnapshotJson.Read` answers the words of either, so history, compare, and
+  restore read both. A card naming an archived recipe blocks the publish (`recipe-archived`, RCP-009).
 - Autosave, revisions with compare and restore, schedule in the site time zone, unpublish, republish.
-- Slug changes create 301s automatically (POST-007).
+- Slug changes create 301s automatically (POST-007, PP5.15). A publish that writes a new published revision compares it
+  with the latest `Published` revision (never the working copy): moving from that address stages a `PostRedirect` (table
+  `Redirects`) from it to the **post id**, so no redirect leads to another; taking back an address removes the post's own
+  redirect from it. Rows are written only under their post's lock, with the revision, or not at all. A live post at an
+  address always comes before a redirect from it (PP8.9 serves by that). A derived address passes over one a redirect
+  leads from; one the blogger sends is accepted. Deleting a post makes none.
+- "Updated on" (`Posts.UpdatedOn`, `dateModified`) moves only at a material republish (`PostPublishing.IsMaterial`): the
+  title, excerpt, body, or a pinned recipe revision changed. Slug, SEO title, meta description, canonical URL, and filing
+  alone do not; a first publish never does. It lives on the row, never in the hashed snapshot.
 - The readiness check lists blocking and warning items in plain language (POST-006), including template
-  placeholders (`[[like this]]`) that block publishing.
+  placeholders (`[[like this]]`) that block publishing. It is `PostReadinessCheck` (Posts' Business, pure) behind
+  `GET …/posts/{postId}/readiness` (PP5.13), reached as the post is (SITE-010), and it saves nothing. Blocking: the
+  caller's own unconfirmed address (`IAccountPublishingEligibility`, ACCT-001), a slug `ReservedPostSlugs` has since
+  taken, a placeholder in a field or the body. Warnings: no meta description, no byline, a photo with no words (MED-003;
+  empty is right for decoration), a card's recipe with an empty group, and what its search result lacks that the recipe
+  itself supplies (`IRecipeReadiness`, the preview's own list). Each item has a stable code, a server-written message,
+  and a path as a save's field errors name places. The order is fixed: blocking first, then the codes' order, then the
+  order a reader meets them. The featured image waits for PP6.1. PP5.14's publish decides with the same pure check and
+  `IsReady` under the post's lock, judging the recipe revisions it freezes, never `IRecipeReadiness` (its own unit of work).

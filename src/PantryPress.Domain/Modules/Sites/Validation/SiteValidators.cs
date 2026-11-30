@@ -112,3 +112,11 @@ internal sealed class AcceptInvitationRequestValidator : AbstractValidator<Accep
             .Must(token => token is { Length: > 0 and <= MaxTokenLength })
             .WithMessage("Open the link from your invitation email again.");
 }
+
+internal sealed class SetReviewPolicyRequestValidator : AbstractValidator<SetReviewPolicyRequest>
+{
+    public SetReviewPolicyRequestValidator() =>
+        RuleFor(r => r.ReviewRequired)
+            .NotNull()
+            .WithMessage("Say whether authors' posts need a review before they go live.");
+}
