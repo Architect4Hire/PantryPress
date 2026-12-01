@@ -66,6 +66,7 @@ import {
   timeWords,
   todayIn,
   wallClock,
+  whoFixes,
   zoneWords,
 } from './publish-panel-state';
 
@@ -98,7 +99,10 @@ const BLOCKED = "Put right what's marked “Must fix” first.";
 /** One listed item, as the panel shows it. */
 interface ShownItem {
   readonly item: PostReadinessItem;
+  /** Where to go for it, or null when there is nowhere - or when it is not this caller's to put right. */
   readonly target: ItemTarget | null;
+  /** Who can put it right instead, when the caller cannot (PP5.20); null when it is theirs. */
+  readonly who: string | null;
 }
 
 /**
@@ -231,9 +235,15 @@ export class PostPublishPanel {
   });
   protected readonly items = computed<readonly ShownItem[]>(() => {
     const readiness = this.readiness();
-    return readiness.kind === 'ready'
-      ? readiness.value.items.map((item) => ({ item, target: targetOf(item.path) }))
-      : [];
+    const role = this.site().role;
+    if (readiness.kind !== 'ready') {
+      return [];
+    }
+    return readiness.value.items.map((item) => {
+      // Somebody else's to put right: it is still listed, and says who, but leads nowhere - the box is not there.
+      const who = whoFixes(item.code, role);
+      return { item, who, target: who === null ? targetOf(item.path) : null };
+    });
   });
   protected readonly needsFixing = computed(() => {
     const readiness = this.readiness();
@@ -402,9 +412,14 @@ export class PostPublishPanel {
     return placeWords(target);
   }
 
-  /** The first box or block with something to fix before the post can be saved. */
+  /**
+   * The first box or block with something to fix before the post can be saved. A byline a save refused is skipped for
+   * an Author, who is offered no box for it (PP5.20); the editor shows them the message beside their byline sentence.
+   */
   protected showMarked(): void {
+    const role = this.site().role;
     const marked = Object.keys(this.autosave().errors().slots)
+      .filter((field) => !(field === 'authorId' && role === 'author'))
       .map((field) => targetOf(field))
       .find((target) => target !== null);
     this.show(marked ?? { kind: 'field', field: 'title' });

@@ -8,6 +8,7 @@ import axe from 'axe-core';
 import { ApiResult } from '../../core/api/api-problem';
 import { DocumentLoad } from '../../core/navigation/document-load';
 import { AccountClient } from '../../core/session/account-client';
+import { AccountProfile, ProfileClient } from '../../core/session/profile-client';
 import { SessionClient, SessionView } from '../../core/session/session-client';
 import { RecipeDrafts } from '../../core/recipes/recipe-drafts';
 import { PendingInvitation } from '../../core/sites/pending-invitation';
@@ -131,6 +132,16 @@ class FakeAccounts {
   }
 }
 
+/** Enough of the profile for the account screen the menu leads to (PP5.19b); its own spec proves the rest. */
+class FakeProfiles {
+  private profile: AccountProfile = { displayName: null };
+  get = () => Promise.resolve({ ok: true as const, status: 200, value: this.profile });
+  set = (displayName: string | null) => {
+    this.profile = { displayName };
+    return Promise.resolve({ ok: true as const, status: 200, value: this.profile });
+  };
+}
+
 class FakeDocuments {
   readonly loaded: string[] = [];
   to(path: string): void {
@@ -159,6 +170,7 @@ async function open(url: string, prepare: (world: World) => void = () => undefin
       { provide: SitesClient, useValue: world.sites },
       { provide: SessionClient, useValue: world.sessions },
       { provide: AccountClient, useValue: world.accounts },
+      { provide: ProfileClient, useValue: new FakeProfiles() },
       { provide: DocumentLoad, useValue: world.documents },
       provideRouter([
         { path: 'sign-in', component: SignInStandIn },
@@ -227,9 +239,47 @@ async function violations(page: Page): Promise<string[]> {
   );
 }
 
+/** jsdom has no `showModal()`: opened and closed as a browser does, for these specs only. */
+function installDialogStandIn(): () => void {
+  const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+  const had = { showModal: proto['showModal'], close: proto['close'] };
+  proto['showModal'] = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  proto['close'] = function (this: HTMLDialogElement) {
+    if (this.hasAttribute('open')) {
+      this.removeAttribute('open');
+      this.dispatchEvent(new Event('close'));
+    }
+  };
+  return () => {
+    proto['showModal'] = had.showModal;
+    proto['close'] = had.close;
+  };
+}
+
+/**
+ * A window too narrow for the side bar, so the shell draws the bar and its menu instead (`mediaQuery`): a document
+ * with no `matchMedia` answers the wide fallback, which is what every other test here wants.
+ */
+function narrowWindow(): void {
+  const list: MediaQueryList = {
+    matches: false,
+    media: '',
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  };
+  vi.stubGlobal('matchMedia', () => list);
+}
+
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('the dashboard shell (PP3.9)', () => {
@@ -333,6 +383,45 @@ describe('the account menu (PP3.9)', () => {
     expect(page.root().querySelector('ppa-account-menu .caption')?.textContent).toBe(
       'Signed in as cook@example.test',
     );
+  });
+
+  // PP5.19b: the account's own screens are reached from here, not from a site's navigation.
+  it('offers Your name, and marks it on that screen', async () => {
+    const page = await open('/dashboard');
+    expect(page.links('ppa-account-menu')).toEqual([
+      { text: 'Your name', href: '/dashboard/account', current: null },
+    ]);
+
+    await page.go('/dashboard/account');
+    expect(page.h1()).toEqual(['Your name']);
+    expect(page.links('ppa-account-menu')).toEqual([
+      { text: 'Your name', href: '/dashboard/account', current: 'page' },
+    ]);
+  });
+
+  // PP5.19b: the account block holds a link now, so the narrow screen's menu must close behind it as the navigation
+  // does; otherwise the modal menu would stay over the screen it just opened.
+  it('closes the narrow screen menu when Your name is pressed in it', async () => {
+    narrowWindow();
+    const restoreDialogs = installDialogStandIn();
+    const page = await open('/dashboard');
+    page.button('Menu').click();
+    await page.settle();
+    const menu = page.root().querySelector('pp-drawer dialog[open]');
+    expect(menu).not.toBeNull();
+
+    const link = [...page.root().querySelectorAll<HTMLAnchorElement>('pp-drawer a')].find(
+      (candidate) => candidate.textContent?.trim() === 'Your name',
+    );
+    expect(link?.getAttribute('href')).toBe('/dashboard/account');
+    link?.click();
+    await page.settle();
+
+    expect(page.root().querySelector('pp-drawer dialog[open]')).toBeNull();
+    expect(page.button('Menu').getAttribute('aria-expanded')).toBe('false');
+    expect(page.url()).toBe('/dashboard/account');
+    expect(page.h1()).toEqual(['Your name']);
+    restoreDialogs();
   });
 
   it('signs out at the API, forgets a waiting invitation and unsaved recipe edits, and loads the home page as a new document', async () => {

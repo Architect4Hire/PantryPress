@@ -4,14 +4,16 @@ import { sameJson } from './editor/same-json';
 
 /**
  * A post's form as typed (POST-004): every field the editor screen shows. Text is kept as typed - a box left blank is
- * none - and the body is the editor's document. The byline is not a field here: a save sends back the one the post has
- * (PP5.6), and no screen offers another yet (PP5.20).
+ * none - and the body is the editor's document. `authorId` is the byline the editor holds (PP5.20): the account a post
+ * is by, or `''` for nobody, which is how an Owner or Editor's picker says "No one yet" and how a new post goes out
+ * with none. An Author's screen offers no choice, so their form carries the byline the post already has.
  */
 export interface PostFields {
   readonly title: string;
   readonly slug: string;
   readonly excerpt: string;
   readonly body: BlockDocument;
+  readonly authorId: string;
   readonly seoTitle: string;
   readonly metaDescription: string;
   readonly canonicalUrl: string;
@@ -26,6 +28,7 @@ export const POST_FIELDS: readonly PostField[] = [
   'slug',
   'excerpt',
   'body',
+  'authorId',
   'seoTitle',
   'metaDescription',
   'canonicalUrl',
@@ -44,6 +47,7 @@ export const EMPTY_FIELDS: PostFields = {
   slug: '',
   excerpt: '',
   body: EMPTY_BODY,
+  authorId: '',
   seoTitle: '',
   metaDescription: '',
   canonicalUrl: '',
@@ -72,6 +76,7 @@ export function fieldsFrom(post: PostDetail): PostFields {
     slug: post.slug,
     excerpt: post.excerpt ?? '',
     body: post.body,
+    authorId: post.authorId ?? '',
     seoTitle: post.seoTitle ?? '',
     metaDescription: post.metaDescription ?? '',
     canonicalUrl: post.canonicalUrl ?? '',
@@ -85,9 +90,10 @@ const orNull = (text: string) => (blank(text) ? null : text);
 
 /**
  * What a save sends: the whole post as the person sees it. A new post sends no address unless one was typed, so the
- * server makes it from the title; every save sends the byline it read back (PP5.6: a save without one clears it).
+ * server makes it from the title; every save sends the byline the form holds (PP5.6: a save without one clears it), so
+ * a new post with none - which is every new post, since no picker names one before the post exists - is the caller's.
  */
-export function contentOf(fields: PostFields, base: PostDetail | null): PostContent {
+export function contentOf(fields: PostFields): PostContent {
   // An address and a link are never words: white space around them is dropped, and a box left blank on a saved post
   // keeps the address it has (null), rather than sending one the server can only refuse.
   return {
@@ -95,7 +101,7 @@ export function contentOf(fields: PostFields, base: PostDetail | null): PostCont
     slug: orNull(fields.slug.trim()),
     excerpt: orNull(fields.excerpt),
     body: fields.body,
-    authorId: base?.authorId ?? null,
+    authorId: fields.authorId === '' ? null : fields.authorId,
     seoTitle: orNull(fields.seoTitle),
     metaDescription: orNull(fields.metaDescription),
     canonicalUrl: orNull(fields.canonicalUrl.trim()),
@@ -140,8 +146,15 @@ export function withFields(
   return merged as unknown as PostFields;
 }
 
-/** A form read back from a draft kept on this device, or null when it is not one. */
-export function restoreFields(value: Readonly<Record<string, unknown>>): PostFields | null {
+/**
+ * A form read back from a draft kept on this device, or null when it is not one. A draft kept before the byline was a
+ * field of its own (PP5.20) holds no `authorId`, so `author` - the byline the post itself has - is used for it: the
+ * post keeps the writer it had, and nobody's writing is thrown away over a field they never chose.
+ */
+export function restoreFields(
+  value: Readonly<Record<string, unknown>>,
+  author: string,
+): PostFields | null {
   const text = (name: string) => typeof value[name] === 'string';
   const ids = (name: string) =>
     Array.isArray(value[name]) && (value[name] as unknown[]).every((id) => typeof id === 'string');
@@ -150,12 +163,16 @@ export function restoreFields(value: Readonly<Record<string, unknown>>): PostFie
     typeof body === 'object' &&
     body !== null &&
     (body as Record<string, unknown>)['version'] === BLOCK_DOCUMENT_VERSION;
+  const kept = value['authorId'];
   const ok =
     ['title', 'slug', 'excerpt', 'seoTitle', 'metaDescription', 'canonicalUrl'].every(text) &&
     ids('categoryIds') &&
     ids('tagIds') &&
-    bodyOk;
-  return ok ? (value as unknown as PostFields) : null;
+    bodyOk &&
+    (kept === undefined || typeof kept === 'string');
+  return ok
+    ? ({ ...value, authorId: typeof kept === 'string' ? kept : author } as unknown as PostFields)
+    : null;
 }
 
 export function fieldsOf(names: readonly string[]): PostField[] {
@@ -173,7 +190,8 @@ export interface PlacedErrors {
 /**
  * Places the server's errors, keyed by JSON path (`title`, `content.slug`, `body.doc.content[2].attrs.href`,
  * `categoryIds[1]`), on the box each is about. A body error goes under the editor, whatever block it names; one about a
- * field this screen has no box for (the byline) is listed on its own.
+ * field with no box of its own is listed apart. A byline refusal is a field here (PP5.20), and the editor shows it
+ * beside the picker, or - for an Author, who is offered none - beside the sentence that says who the post is by.
  */
 export function placeErrors(errors: Readonly<Record<string, readonly string[]>>): PlacedErrors {
   const slots: Partial<Record<PostField, string>> = {};

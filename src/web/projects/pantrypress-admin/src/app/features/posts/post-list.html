@@ -1,0 +1,180 @@
+<pp-page-header heading="Posts" description="Every post on this site, most recently edited first.">
+  <a ppPageActions pp-button variant="primary" [routerLink]="link('new')">New post</a>
+</pp-page-header>
+
+<pp-tabs label="Which posts" [selected]="tab()" (selectedChange)="chooseTab($event)">
+  <pp-tab key="all" label="All posts">
+    @if (tab() === 'all') {
+      <ng-container *ngTemplateOutlet="list" />
+    }
+  </pp-tab>
+  @if (reviewer()) {
+    <pp-tab key="review" label="Waiting for review">
+      @if (tab() === 'review') {
+        <ng-container *ngTemplateOutlet="list" />
+      }
+    </pp-tab>
+  }
+  <pp-tab key="trash" label="Trash">
+    @if (tab() === 'trash') {
+      <ng-container *ngTemplateOutlet="list" />
+    }
+  </pp-tab>
+</pp-tabs>
+
+<ng-template #list>
+  <pp-list
+    [label]="
+      tab() === 'review'
+        ? 'Posts waiting for review'
+        : tab() === 'trash'
+          ? 'Posts in the trash'
+          : 'Posts'
+    "
+    [status]="status()"
+    [empty]="items().length === 0 && status() === 'ready' && refusal() === null"
+    [resultsText]="resultsText()"
+    loadingText="Loading posts"
+    errorText="Your posts couldn't be loaded. Check your connection and try again."
+    [page]="cursors().length"
+    [hasPrevious]="cursors().length > 1"
+    [hasNext]="nextCursor() !== null"
+    (pageChange)="turn($event)"
+    (retry)="reload()"
+  >
+    <pp-search-field
+      ppListSearch
+      label="Search posts"
+      hint="Searches post titles."
+      [query]="searchText()"
+      (queryChange)="searchText.set($event)"
+      (searched)="search($event)"
+    />
+
+    @if (refusal(); as refusal) {
+      <pp-notice tone="warning" announce>
+        @for (message of refusal; track $index) {
+          <p class="text">{{ message }}</p>
+        }
+        <button pp-button size="sm" (click)="clear()">Clear the search</button>
+      </pp-notice>
+    }
+
+    <ul class="rows">
+      @for (post of items(); track post.id) {
+        <li class="post">
+          <div class="about">
+            <a class="title" [routerLink]="link(post.id)">{{ post.title }}</a>
+            <span class="meta">
+              Edited <time [attr.datetime]="post.updatedAt">{{ edited(post.updatedAt) }}</time>
+              @if (writer(post); as writer) {
+                <span class="by">by {{ writer }}</span>
+              }
+            </span>
+          </div>
+          <span class="pills">
+            @if (tab() !== 'trash') {
+              @if (pill(post); as pill) {
+                <pp-status-pill [tone]="pill.tone">{{ pill.words }}</pp-status-pill>
+              }
+              @if (post.review === 'submitted') {
+                <pp-status-pill tone="info">Waiting for review</pp-status-pill>
+              } @else if (post.review === 'returned') {
+                <pp-status-pill tone="warning">Sent back</pp-status-pill>
+              }
+            }
+          </span>
+          <span class="act">
+            @if (tab() === 'trash') {
+              <button
+                pp-button
+                size="sm"
+                variant="quiet"
+                [busy]="working() === post.id"
+                [disabled]="working() !== null"
+                [attr.aria-label]="'Put back ' + post.title"
+                (click)="askToPutBack(post)"
+              >
+                Put back
+              </button>
+            } @else {
+              <button
+                pp-button
+                size="sm"
+                variant="quiet"
+                [busy]="working() === post.id"
+                [disabled]="working() !== null"
+                [attr.aria-label]="'Delete ' + post.title"
+                (click)="askToDelete(post)"
+              >
+                Delete
+              </button>
+            }
+          </span>
+        </li>
+      }
+    </ul>
+
+    @if (searching()) {
+      <pp-empty-state
+        ppListEmpty
+        heading="No posts match"
+        description="Try other words, or clear the search."
+        [level]="2"
+      >
+        <button pp-button (click)="clear()">Clear the search</button>
+      </pp-empty-state>
+    } @else if (tab() === 'review') {
+      <pp-empty-state
+        ppListEmpty
+        heading="Nothing waiting for review"
+        description="When a writer submits a post for review, it shows here."
+        [level]="2"
+      />
+    } @else if (tab() === 'trash') {
+      <pp-empty-state
+        ppListEmpty
+        heading="Nothing in the trash"
+        description="Posts you delete wait here, with every word kept, and you can put them back any time."
+        [level]="2"
+      />
+    } @else {
+      <pp-empty-state
+        ppListEmpty
+        heading="No posts yet"
+        description="Write your first post. It's saved as you type, and nobody sees it yet."
+        [level]="2"
+      >
+        <a pp-button [routerLink]="link('new')">New post</a>
+      </pp-empty-state>
+    }
+  </pp-list>
+</ng-template>
+
+<pp-dialog
+  [open]="asking() !== null"
+  (openChange)="closeQuestion($event)"
+  [heading]="askedHeading()"
+  kind="alert"
+>
+  @if (asking(); as question) {
+    <p class="text">“{{ question.post.title }}”</p>
+    <p class="text">{{ askedWords() }}</p>
+  }
+  <!-- The actions stay at the dialog's own root, so they land in its footer slot. -->
+  <div ppDialogActions class="buttons">
+    @if (asking(); as question) {
+      @if (question.kind === 'take-down') {
+        <a pp-button variant="primary" [routerLink]="link(question.post.id)">Open the post</a>
+        <button pp-button ppInitialFocus (click)="closeQuestion(false)">Close</button>
+      } @else {
+        <button pp-button variant="primary" [busy]="answering()" (click)="answer()">
+          {{ question.kind === 'delete' ? 'Move to trash' : 'Put it back' }}
+        </button>
+        <button pp-button ppInitialFocus [disabled]="answering()" (click)="closeQuestion(false)">
+          Cancel
+        </button>
+      }
+    }
+  </div>
+</pp-dialog>

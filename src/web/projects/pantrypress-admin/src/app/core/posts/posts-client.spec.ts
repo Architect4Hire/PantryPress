@@ -5,6 +5,7 @@ import { ApiResult } from '../api/api-problem';
 import {
   PostContent,
   PostsClient,
+  readPostAuthorPage,
   readPostChanged,
   readPostDetail,
   readPostPublished,
@@ -158,6 +159,52 @@ describe('PostsClient (PP5.11)', () => {
     });
   });
 
+  it('reads everyone a post may be by, page after page (PP5.19)', async () => {
+    const pages: ApiResult<unknown>[] = [
+      {
+        ok: true,
+        status: 200,
+        value: { items: [{ id: 'a1', name: 'Robin Baker' }], nextCursor: 'next' },
+      },
+      { ok: true, status: 200, value: { items: [{ id: 'a2', name: null }], nextCursor: null } },
+    ];
+    api.get = (path: ApiPath, options: ApiReadOptions = {}) => {
+      api.calls.push({ method: 'GET', path, options });
+      return Promise.resolve(pages.shift() ?? { ok: true, status: 200, value: null });
+    };
+
+    expect(await client.allPostAuthors('apple-pie')).toEqual({
+      ok: true,
+      status: 200,
+      value: [
+        { id: 'a1', name: 'Robin Baker' },
+        { id: 'a2', name: null },
+      ],
+    });
+    expect(api.calls).toEqual([
+      { method: 'GET', path: 'sites/apple-pie/post-authors', options: { query: { limit: 100 } } },
+      {
+        method: 'GET',
+        path: 'sites/apple-pie/post-authors',
+        options: { query: { limit: 100, cursor: 'next' } },
+      },
+    ]);
+  });
+
+  it('answers a page of writers it cannot read as unexpected, and gives up a failed page', async () => {
+    api.answer = { ok: true, status: 200, value: { items: [{ id: 'a1', name: 7 }] } };
+    expect(await client.allPostAuthors('apple-pie')).toEqual({
+      ok: false,
+      problem: expect.objectContaining({ code: 'unexpected-error' }),
+    });
+
+    api.answer = { ok: false, problem: { status: 403, code: 'site-role-required', title: 'No.' } };
+    expect(await client.allPostAuthors('apple-pie')).toEqual({
+      ok: false,
+      problem: expect.objectContaining({ code: 'site-role-required' }),
+    });
+  });
+
   // PP5.14: a post published and on its way to readers reads as such, not as a body the client cannot read.
   it('reads every status the API answers, publishing included', async () => {
     for (const status of ['draft', 'scheduled', 'published', 'unpublished', 'publishing']) {
@@ -304,6 +351,43 @@ const COMPARISON = {
   ],
 };
 
+describe('reading the people a post may be by (PP5.19)', () => {
+  it('reads a page field by field, and nothing that is not one', () => {
+    expect(
+      readPostAuthorPage({
+        items: [
+          { id: 'a1', name: 'Robin Baker' },
+          { id: 'a2', name: null },
+        ],
+        nextCursor: 'next',
+      }),
+    ).toEqual({
+      items: [
+        { id: 'a1', name: 'Robin Baker' },
+        { id: 'a2', name: null },
+      ],
+      nextCursor: 'next',
+    });
+    // A name left out is no name, as the API's own null is.
+    expect(
+      readPostAuthorPage({ items: [{ id: 'a1' }], nextCursor: null })?.items[0].name,
+    ).toBeNull();
+
+    expect(readPostAuthorPage({ nextCursor: null })).toBeNull();
+    expect(readPostAuthorPage({ items: {}, nextCursor: null })).toBeNull();
+    expect(readPostAuthorPage({ items: [], nextCursor: 7 })).toBeNull();
+    expect(readPostAuthorPage({ items: [{ id: 7, name: null }], nextCursor: null })).toBeNull();
+    expect(readPostAuthorPage({ items: [{ id: 'a1', name: 7 }], nextCursor: null })).toBeNull();
+    // The editor spells nobody as an empty id, so an empty one is not a person.
+    expect(readPostAuthorPage({ items: [{ id: '', name: null }], nextCursor: null })).toBeNull();
+    expect(readPostAuthorPage(null)).toBeNull();
+  });
+
+  it('takes a missing cursor as the last page', () => {
+    expect(readPostAuthorPage({ items: [] })).toEqual({ items: [], nextCursor: null });
+  });
+});
+
 describe('PostsClient history (PP5.12)', () => {
   let api: FakeApi;
   let client: PostsClient;
@@ -336,6 +420,37 @@ describe('PostsClient history (PP5.12)', () => {
       path: `sites/apple-pie/posts/${DETAIL.id}/revisions/compare`,
       options: { query: { from: VERSION_ID } },
     });
+  });
+
+  // PP5.21: a put-back settles one address - its own, one sent, or one asked for - and answers with the post.
+  it('puts a post back at its own address, at one sent, or at a new one', async () => {
+    api.answer = { ok: true, status: 200, value: DETAIL };
+
+    const back = await client.restore('apple-pie', DETAIL.id, 'k1');
+    await client.restore('apple-pie', DETAIL.id, 'k2', { slug: 'apple-pie-2' });
+    await client.restore('apple-pie', DETAIL.id, 'k3', { derive: true });
+    // "new" is an address a post may hold, so it can only ever mean an address here.
+    await client.restore('apple-pie', DETAIL.id, 'k4', { slug: 'new' });
+
+    expect(back.ok && back.value.slug).toBe('apple-pie');
+    expect(api.calls.map((call) => [call.method, call.path, call.options])).toEqual([
+      ['POST', `sites/apple-pie/posts/${DETAIL.id}/restore`, { idempotencyKey: 'k1' }],
+      [
+        'POST',
+        `sites/apple-pie/posts/${DETAIL.id}/restore`,
+        { body: { slug: 'apple-pie-2' }, idempotencyKey: 'k2' },
+      ],
+      [
+        'POST',
+        `sites/apple-pie/posts/${DETAIL.id}/restore`,
+        { body: { deriveSlug: true }, idempotencyKey: 'k3' },
+      ],
+      [
+        'POST',
+        `sites/apple-pie/posts/${DETAIL.id}/restore`,
+        { body: { slug: 'new' }, idempotencyKey: 'k4' },
+      ],
+    ]);
   });
 
   it('puts a version back with the version it read and its key', async () => {

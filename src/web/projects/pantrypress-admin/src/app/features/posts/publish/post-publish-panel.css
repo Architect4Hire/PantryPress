@@ -90,6 +90,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Who can put an item right, when the reader cannot (PP5.20): quieter than the item's own words. */
+.who {
+  color: var(--muted);
+}
+
 .time {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));

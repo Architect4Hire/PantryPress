@@ -32,6 +32,14 @@ const APPLE = {
 };
 const POST_ID = '5d1c9e2a-7b3f-4c6d-8e9f-0a1b2c3d4e5f';
 const RECIPE_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+/** The blog's other people (PP5.19): one who has set a name, one who has not. */
+const SAM = '3c2d1e0f-9a8b-4c7d-8e6f-5a4b3c2d1e0f';
+const NAMELESS = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+const WRITERS = [
+  { id: NAMELESS, name: null },
+  { id: SAM, name: 'Sam Crumb' },
+  { id: VIEW.accountId, name: 'Robin Baker' },
+];
 
 type Post = Record<string, unknown> & { id: string; version: string };
 
@@ -56,6 +64,8 @@ async function standIn(page: Page) {
     state.versions += 1;
     const named = (ids: unknown) =>
       ((ids as string[] | undefined) ?? []).map((term) => ({ id: term, name: term, slug: term }));
+    // The byline the save sent, named as the API names it (PP5.19); a post made with none is its maker's (PP5.6).
+    const authorId = (content['authorId'] as string | null) ?? VIEW.accountId;
     return {
       id,
       version: `v${state.versions}`,
@@ -63,8 +73,8 @@ async function standIn(page: Page) {
       slug: content['slug'] ?? 'apple-pie',
       excerpt: content['excerpt'] ?? null,
       body: content['body'],
-      authorId: VIEW.accountId,
-      authorName: 'Robin Baker',
+      authorId,
+      authorName: WRITERS.find((writer) => writer.id === authorId)?.name ?? null,
       seoTitle: content['seoTitle'] ?? null,
       metaDescription: content['metaDescription'] ?? null,
       canonicalUrl: content['canonicalUrl'] ?? null,
@@ -105,6 +115,10 @@ async function standIn(page: Page) {
     }
     if (path === 'sites/apple-pie/categories' || path === 'sites/apple-pie/tags') {
       return json(route, 200, { items: [], nextCursor: null });
+    }
+    if (path === 'sites/apple-pie/post-authors') {
+      // One page, unsorted, as the route gives them: the screen sorts for the reader.
+      return json(route, 200, { items: WRITERS, nextCursor: null });
     }
     if (path === 'sites/apple-pie/recipes' && method === 'GET') {
       return json(route, 200, {
@@ -279,6 +293,54 @@ test('asks before leaving with a change not saved, and stays by default', async 
   await page.getByRole('link', { name: 'All posts' }).click();
   await question.getByRole('button', { name: 'Leave anyway' }).click({ timeout: 10_000 });
   await expect(page.getByRole('heading', { level: 1, name: 'Posts' })).toBeVisible();
+});
+
+test('chooses who the post is by, by keyboard, and saves it (PP5.20)', async ({ page }) => {
+  const api = await standIn(page);
+  await page.goto('/dashboard/sites/apple-pie/posts/new');
+
+  // Nothing to choose before the post exists: its maker is its writer, and the screen says so.
+  await expect(page.getByText('Written by you.')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Writer' })).toBeHidden();
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Apple pie');
+  await expect(page).toHaveURL(new RegExp(`/posts/${POST_ID}$`));
+  await expect(page.locator('pp-save-status')).toContainText('Saved');
+
+  // Saved, so the picker is there, open on the person who made it.
+  const writer = page.getByRole('combobox', { name: 'Writer' });
+  await expect(writer).toBeVisible();
+  await expect(writer).toHaveValue(VIEW.accountId);
+  await expect(writer.locator('option')).toHaveText([
+    'Robin Baker (you)',
+    'Sam Crumb',
+    'Someone with no name yet',
+  ]);
+
+  // Reached by keyboard from the box before it, so the new control is in the sidebar's order.
+  await page.getByRole('textbox', { name: /^Excerpt/ }).focus();
+  await page.keyboard.press('Tab');
+  await expect(writer).toBeFocused();
+  // Chosen as a browser's own list is chosen from (`selectOption` is the engine's choice, not a key press).
+  await writer.selectOption({ label: 'Sam Crumb' });
+  await expect
+    .poll(
+      () =>
+        (api.saves.at(-1)?.body['content'] as Record<string, unknown> | undefined)?.['authorId'],
+    )
+    .toBe(SAM);
+  await expect(page.locator('pp-save-status')).toContainText('Saved');
+  await expect(writer).toHaveValue(SAM);
+
+  // A name is its writer's own, so the way to change your own is a link to Your name.
+  await expect(page.getByRole('link', { name: 'Change yours' })).toHaveAttribute(
+    'href',
+    '/dashboard/account',
+  );
+
+  // It is on the post after a reload, named by the account's name and never by an address.
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Writer' })).toHaveValue(SAM);
+  await expect(page.getByText('cook@example.test')).toBeHidden();
 });
 
 test.describe('axe, contrast included', () => {

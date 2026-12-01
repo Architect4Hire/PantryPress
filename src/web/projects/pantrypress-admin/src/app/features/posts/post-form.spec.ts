@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import {
   changedFields,
   contentOf,
+  differsFrom,
   EMPTY_FIELDS,
   fieldsFrom,
   placeErrors,
@@ -13,7 +14,7 @@ import { body, postDetail } from './post-fixtures.spec-helper';
 
 describe('the post form (PP5.11)', () => {
   it('sends a new post with no address unless one was typed, and blank boxes as none', () => {
-    const content = contentOf({ ...EMPTY_FIELDS, title: 'Pie', seoTitle: '   ' }, null);
+    const content = contentOf({ ...EMPTY_FIELDS, title: 'Pie', seoTitle: '   ' });
 
     expect(content).toEqual({
       title: 'Pie',
@@ -36,7 +37,7 @@ describe('the post form (PP5.11)', () => {
     });
     const fields = { ...fieldsFrom(post), excerpt: 'Flaky.' };
 
-    expect(contentOf(fields, post)).toEqual(
+    expect(contentOf(fields)).toEqual(
       expect.objectContaining({
         slug: 'apple-pie',
         authorId: 'someone-else',
@@ -46,21 +47,40 @@ describe('the post form (PP5.11)', () => {
       }),
     );
     // The name is the writer's account's to set, so a save never carries one (PP5.19).
-    expect(contentOf(fields, post)).not.toHaveProperty('authorName');
+    expect(contentOf(fields)).not.toHaveProperty('authorName');
+  });
+
+  it('sends the byline the picker holds, and nobody as none (PP5.20)', () => {
+    const post = postDetail({ authorId: 'someone-else' });
+
+    expect(contentOf({ ...fieldsFrom(post), authorId: 'chosen-one' }).authorId).toBe('chosen-one');
+    expect(contentOf({ ...fieldsFrom(post), authorId: '' }).authorId).toBeNull();
+    // A post with no writer reads back as none, so the form and the post agree and nothing is saved over it.
+    expect(fieldsFrom(postDetail({ authorId: null })).authorId).toBe('');
+  });
+
+  it('counts a byline as a change of its own, so choosing a writer is saved', () => {
+    const post = postDetail({ authorId: 'someone-else' });
+
+    expect(differsFrom(fieldsFrom(post), post)).toBe(false);
+    expect(differsFrom({ ...fieldsFrom(post), authorId: 'chosen-one' }, post)).toBe(true);
+    expect(changedFields(fieldsFrom(post), { ...fieldsFrom(post), authorId: '' })).toEqual([
+      'authorId',
+    ]);
   });
 
   it('sends no address for a blank box on a saved post, and trims an address and a link', () => {
     const post = postDetail();
     const fields = { ...fieldsFrom(post), slug: '  ', canonicalUrl: ' https://old.example/pie ' };
 
-    expect(contentOf(fields, post)).toEqual(
+    expect(contentOf(fields)).toEqual(
       expect.objectContaining({ slug: null, canonicalUrl: 'https://old.example/pie' }),
     );
-    expect(contentOf({ ...fields, slug: ' pie ' }, post).slug).toBe('pie');
+    expect(contentOf({ ...fields, slug: ' pie ' }).slug).toBe('pie');
   });
 
   it('keeps words as typed, white space and all', () => {
-    expect(contentOf({ ...EMPTY_FIELDS, title: '  Pie ' }, null).title).toBe('  Pie ');
+    expect(contentOf({ ...EMPTY_FIELDS, title: '  Pie ' }).title).toBe('  Pie ');
   });
 
   it('tells which fields differ, the body by value', () => {
@@ -88,6 +108,7 @@ describe('the post form (PP5.11)', () => {
         'body.doc.content[2].attrs.href': ['Link to a web address.'],
         'categoryIds[1]': ['That category is gone.'],
         authorId: ['Not a member.'],
+        'content.status': ['Not a status.'],
       }),
     ).toEqual({
       slots: {
@@ -95,22 +116,46 @@ describe('the post form (PP5.11)', () => {
         slug: 'That address is taken.',
         body: 'Link to a web address.',
         categoryIds: 'That category is gone.',
+        // The byline has a box of its own now (PP5.20), so its refusal is shown beside the picker.
+        authorId: 'Not a member.',
       },
-      elsewhere: ['Not a member.'],
+      elsewhere: ['Not a status.'],
     });
   });
 
   it('reads back only a form that is one', () => {
-    expect(restoreFields(EMPTY_FIELDS as unknown as Record<string, unknown>)).toEqual(EMPTY_FIELDS);
+    expect(restoreFields(EMPTY_FIELDS as unknown as Record<string, unknown>, '')).toEqual(
+      EMPTY_FIELDS,
+    );
     expect(
-      restoreFields({ ...EMPTY_FIELDS, title: 3 } as unknown as Record<string, unknown>),
+      restoreFields({ ...EMPTY_FIELDS, title: 3 } as unknown as Record<string, unknown>, ''),
     ).toBeNull();
     expect(
-      restoreFields({ ...EMPTY_FIELDS, body: { doc: {} } } as unknown as Record<string, unknown>),
+      restoreFields(
+        { ...EMPTY_FIELDS, body: { doc: {} } } as unknown as Record<string, unknown>,
+        '',
+      ),
     ).toBeNull();
     expect(
-      restoreFields({ ...EMPTY_FIELDS, tagIds: [1] } as unknown as Record<string, unknown>),
+      restoreFields({ ...EMPTY_FIELDS, tagIds: [1] } as unknown as Record<string, unknown>, ''),
     ).toBeNull();
+    expect(
+      restoreFields({ ...EMPTY_FIELDS, authorId: 3 } as unknown as Record<string, unknown>, ''),
+    ).toBeNull();
+  });
+
+  it('gives a draft kept before the byline was a field the writer the post has (PP5.20)', () => {
+    // A draft as this app kept one before the byline was a field of its own.
+    const kept: Record<string, unknown> = { ...EMPTY_FIELDS };
+    delete kept['authorId'];
+
+    // The post's own writer, so the next save sends them back rather than clearing the byline.
+    expect(restoreFields(kept, 'someone-else')?.authorId).toBe('someone-else');
+    expect(restoreFields(kept, '')?.authorId).toBe('');
+    // A draft that holds one keeps it, whatever the post says.
+    expect(restoreFields({ ...kept, authorId: 'chosen-one' }, 'someone-else')?.authorId).toBe(
+      'chosen-one',
+    );
   });
 });
 

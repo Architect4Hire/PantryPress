@@ -31,6 +31,12 @@ const APPLE = {
   createdAt: '2026-10-01T12:00:00Z',
 };
 const POST_ID = '5d1c9e2a-7b3f-4c6d-8e9f-0a1b2c3d4e5f';
+/** The blog's other writer (PP5.19), for the byline the readiness check asks for (PP5.20). */
+const SAM = '3c2d1e0f-9a8b-4c7d-8e6f-5a4b3c2d1e0f';
+const WRITERS = [
+  { id: SAM, name: 'Sam Crumb' },
+  { id: VIEW.accountId, name: 'Robin Baker' },
+];
 const EDITOR = `/dashboard/sites/apple-pie/posts/${POST_ID}`;
 const ACTION =
   /^sites\/apple-pie\/posts\/[0-9a-f-]+\/(publish|unpublish|approve|schedule|unschedule|submit|return)$/;
@@ -39,6 +45,7 @@ const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'tex
 
 interface Content {
   title: string;
+  authorId: string | null;
   metaDescription: string | null;
   body: { doc: { content: { content?: { text: string }[] }[] } };
 }
@@ -124,6 +131,16 @@ async function standIn(
         found.push(placeholder(`body.doc.content[${index}]`));
       }
     });
+    if (post['authorId'] === null) {
+      found.push({
+        code: 'author-missing',
+        severity: 'warning',
+        message: 'Choose who this post is by, so readers and search results can see it.',
+        path: 'authorId',
+        recipeId: null,
+        recipeIssue: null,
+      });
+    }
     if (!post['metaDescription']) {
       found.push({
         code: 'meta-description-missing',
@@ -154,6 +171,9 @@ async function standIn(
     if (path === 'sites/apple-pie/categories' || path === 'sites/apple-pie/tags') {
       return json(route, 200, { items: [], nextCursor: null });
     }
+    if (path === 'sites/apple-pie/post-authors') {
+      return json(route, 200, { items: WRITERS, nextCursor: null });
+    }
     if (path === 'sites/apple-pie/posts') {
       listed.push(url.searchParams.get('review'));
       return json(route, 200, { items: [], nextCursor: null });
@@ -170,6 +190,8 @@ async function standIn(
         move({
           title: content.title,
           excerpt: content['excerpt'] ?? null,
+          authorId: content.authorId,
+          authorName: WRITERS.find((writer) => writer.id === content.authorId)?.name ?? null,
           metaDescription: content.metaDescription,
           body: content.body,
         }),
@@ -272,6 +294,58 @@ async function openPanel(page: Page, button = 'Publish', heading = 'Publish') {
   await expect(panel).toBeVisible();
   return panel;
 }
+
+test('leads an Editor from "choose who this post is by" to the box, and tells an Author who can (PP5.20)', async ({
+  page,
+}) => {
+  await standIn(page, {
+    post: { authorId: null, authorName: null, metaDescription: 'A pie from home.' },
+  });
+  await page.goto(EDITOR);
+  await expect(page.getByRole('heading', { level: 1, name: 'Apple pie' })).toBeVisible();
+
+  const panel = await openPanel(page);
+  const item = panel.locator('.item', { hasText: 'Choose who this post is by' });
+  await expect(item).toContainText("Who it's by");
+  // Theirs to put right, so it says nothing about anybody else.
+  await expect(item).not.toContainText('An editor or');
+
+  await item.getByRole('button', { name: /^Show me/ }).click();
+  await expect(panel).toBeHidden();
+  const writer = page.getByRole('combobox', { name: 'Writer' });
+  await expect(writer).toBeFocused();
+  await expect(writer).toHaveValue('');
+
+  // Chosen here, the item goes: the check is of the post as it then stands.
+  await writer.selectOption({ label: 'Sam Crumb' });
+  await expect(page.locator('pp-save-status')).toContainText('Saved');
+  const again = await openPanel(page);
+  await expect(again.locator('.item', { hasText: 'Choose who this post is by' })).toHaveCount(0);
+});
+
+test('tells an Author who chooses the byline, with no way to it (PP5.20)', async ({ page }) => {
+  await standIn(page, {
+    post: {
+      authorId: null,
+      authorName: null,
+      metaDescription: 'A pie from home.',
+      // Nothing blocking left, so what the byline item does to the action is the only thing on trial.
+      body: { version: 1, doc: { type: 'doc', content: [paragraph('Preheat the oven.')] } },
+    },
+    site: { role: 'author' },
+  });
+  await page.goto(EDITOR);
+  await expect(page.getByRole('heading', { level: 1, name: 'Apple pie' })).toBeVisible();
+  // No picker for them: their byline is a sentence.
+  await expect(page.getByRole('combobox', { name: 'Writer' })).toBeHidden();
+
+  const panel = await openPanel(page);
+  const item = panel.locator('.item', { hasText: 'Choose who this post is by' });
+  await expect(item).toContainText("An editor or this blog's owner chooses who a post is by.");
+  await expect(item.getByRole('button', { name: /^Show me/ })).toHaveCount(0);
+  // A warning never holds publishing back.
+  await expect(panel.getByRole('button', { name: 'Publish now' })).toBeEnabled();
+});
 
 test('finds what must be fixed, goes to each place, and publishes by keyboard', async ({
   page,

@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { unsavedNameGuard } from '../account/unsaved-name-guard';
 import { unsavedPostGuard } from '../posts/unsaved-post-guard';
 
 /**
@@ -8,7 +9,8 @@ import { unsavedPostGuard } from '../posts/unsaved-post-guard';
  * exists.
  *
  * The shell (PP3.9) holds every screen. A site's screens are under `sites/{siteSlug}`, as the API's are, so a slug never
- * sits beside a word of the dashboard's own (`join`, `account`) where a site could take the same word.
+ * sits beside a word of the dashboard's own (`join`, `account`) where a site could take the same word. What belongs to
+ * the account rather than to a site is under `account` (PP5.19b).
  */
 const routes: Routes = [
   {
@@ -25,6 +27,14 @@ const routes: Routes = [
         path: 'join',
         title: 'Join a site - PantryPress',
         loadComponent: () => import('./join-site').then((m) => m.JoinSite),
+      },
+      {
+        // The account's own screens (PP5.19b): one name for every blog, so this sits beside no site. The security page
+        // that account emails link to (`account/security`) is not built yet, and meets the not-found screen below.
+        path: 'account',
+        title: 'Your name - PantryPress',
+        loadComponent: () => import('../account/your-name').then((m) => m.YourName),
+        canDeactivate: [unsavedNameGuard],
       },
       {
         path: 'sites/:siteSlug',

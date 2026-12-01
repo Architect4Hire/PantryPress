@@ -20,7 +20,8 @@ Read its section before changing routing, the session, or an editor screen.
   `pp-toast-region` is in `app.html`.
 - `signedInGuard` asks the gateway each time `/dashboard` is entered; refusals go to `/sign-in` with a `next` under
   `/dashboard`, never carrying a fragment.
-- Site screens are `/dashboard/sites/{siteSlug}/…`; the site comes from the route alone, never a stored choice.
+- Site screens are `/dashboard/sites/{siteSlug}/…`; the site comes from the route alone, never a stored choice. What
+  belongs to the account rather than a site is under `/dashboard/account/…`, reached from the account menu (PP5.19b).
 - Editors autosave (no Save button) and keep unsaved edits locally until the server has them; a `recipe-changed`
   conflict is never overwritten unasked.
 

@@ -8,11 +8,13 @@ import {
   mayRetry,
   missedWords,
   panelMode,
+  placeWords,
   refusalWords,
   targetOf,
   timeWords,
   todayIn,
   wallClock,
+  whoFixes,
   zoneWords,
 } from './publish-panel-state';
 
@@ -84,9 +86,30 @@ describe('where a readiness item is (PP5.13 hand-off)', () => {
     expect(targetOf('metaDescription')).toEqual({ kind: 'field', field: 'metaDescription' });
     expect(targetOf('content.slug')).toEqual({ kind: 'field', field: 'slug' });
     expect(targetOf('title')).toEqual({ kind: 'field', field: 'title' });
-    expect(targetOf('authorId')).toBeNull();
+    // The byline has a box of its own since PP5.20; who may use it is `whoFixes`, not this.
+    expect(targetOf('authorId')).toEqual({ kind: 'field', field: 'authorId' });
     expect(targetOf('categoryIds[0]')).toBeNull();
     expect(targetOf(null)).toBeNull();
+  });
+
+  it('names each box in words, the byline among them', () => {
+    expect(placeWords({ kind: 'field', field: 'authorId' })).toBe("Who it's by");
+    expect(placeWords({ kind: 'field', field: 'metaDescription' })).toBe('Search description');
+    expect(placeWords({ kind: 'block', index: 2 })).toBe('Part 3 of the post');
+  });
+});
+
+describe('who can put an item right (PP5.20)', () => {
+  it('is somebody else only for the byline, and only for an Author', () => {
+    expect(whoFixes('author-missing', 'author')).toBe(
+      "An editor or this blog's owner chooses who a post is by.",
+    );
+    expect(whoFixes('author-missing', 'editor')).toBeNull();
+    expect(whoFixes('author-missing', 'owner')).toBeNull();
+    // Everything else on the list is the caller's own to put right, whatever their role.
+    expect(whoFixes('meta-description-missing', 'author')).toBeNull();
+    expect(whoFixes('placeholder-left', 'author')).toBeNull();
+    expect(whoFixes(null, 'author')).toBeNull();
   });
 });
 

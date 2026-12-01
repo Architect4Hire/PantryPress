@@ -305,6 +305,140 @@ public sealed class PostsApiTwoSiteTests(MigratedDatabase database) : IAsyncLife
         Assert.Equal("lemon-tart", theirs.Slug);
     }
 
+    // PP5.21: two sites hold a post under the very same id and the very same address, and A's goes to the trash and comes
+    // back at a new address. The key leads with the site, so the put-back settles A's address by reading A's posts and A's
+    // redirects alone - B holds the very address it counts up to, as a post in one run and as a redirect's in the other,
+    // and A still takes it. B's post keeps its address, its place out of the trash, its version, and its history.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_put_back_at_a_new_address_settles_it_on_one_site_alone(bool bHoldsTheRedirect)
+    {
+        var world = await _harness.SeedAsync($"pap-back-{(bHoldsTheRedirect ? "redirect" : "post")}");
+        var id = new PostId(Guid.NewGuid());
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(Draft(id, "lemon-tart")));
+        await _harness.ChangeAsync(world.B.Id, db => db.Add(Draft(id, "lemon-tart")));
+
+        // B holds the next address along - the one A's put-back must settle on - so dropping the site from either read
+        // the settling makes would move A's post to a third address.
+        if (bHoldsTheRedirect)
+        {
+            await _harness.ChangeAsync(world.B.Id, db => db.Add(new PostRedirect
+            {
+                Id = new PostRedirectId(Guid.NewGuid()),
+                FromSlug = "lemon-tart-2",
+                PostId = id,
+                CreatedAt = PostRows.Published,
+            }));
+        }
+        else
+        {
+            await _harness.ChangeAsync(world.B.Id, db => db.Add(Draft(new PostId(Guid.NewGuid()), "lemon-tart-2")));
+        }
+
+        var onB = await RowAsync(world.B.Id, id);
+        var historyOnB = await RevisionsAsync(world.B.Id);
+
+        using var owner = _harness.ClientFor(world.A.Owner);
+        using var deleted = await SendAsync(owner, HttpMethod.Delete, $"{Posts(world.A.Slug)}/{id.Value:D}", null);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        // A second post of A's takes the address it let go, so A's put-back has to settle another.
+        var took = await CreateAsync(world.A, world.A.Owner, "lemon-tart");
+        using var back = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"{Posts(world.A.Slug)}/{id.Value:D}/restore",
+            new RestorePostRequest(null, true));
+
+        Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        var put = (await back.Content.ReadFromJsonAsync<PostDetail>(Web))!;
+        Assert.Equal(("lemon-tart-2", (DateTimeOffset?)null), (put.Slug, put.DeletedAt));
+        Assert.Equal("lemon-tart", took.Slug);
+
+        // The revision the move owes was written on A, under A's site, and B's history did not grow by a row.
+        Assert.Contains(await RevisionsAsync(world.A.Id), r => r.PostId == id && r.SiteId == world.A.Id);
+        Assert.Equal(historyOnB.Select(r => (r.Id, r.Number)), (await RevisionsAsync(world.B.Id)).Select(r => (r.Id, r.Number)));
+
+        // B's twin never moved: not its address, not its place out of the trash, not even its version.
+        var after = await RowAsync(world.B.Id, id);
+        Assert.Equal((onB.Slug, onB.DeletedAt, onB.UpdatedAt), (after.Slug, after.DeletedAt, after.UpdatedAt));
+        Assert.Equal(onB.Version, after.Version);
+        Assert.Equal("lemon-tart", after.Slug);
+    }
+
+    // The put-back takes no body at all as it always did, over HTTP as well as through the facade: the route reads an
+    // absent body as the put-back that asks for nothing, rather than refusing it for its missing content type.
+    [Fact]
+    public async Task A_put_back_with_no_body_at_all_puts_the_post_back_at_its_own_address()
+    {
+        var world = await _harness.SeedAsync("pap-back-bodyless");
+        var onA = await CreateAsync(world.A, world.A.Owner, "lemon-tart");
+        using var owner = _harness.ClientFor(world.A.Owner);
+        using var deleted = await SendAsync(owner, HttpMethod.Delete, $"{Posts(world.A.Slug)}/{onA.Id:D}", null);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Posts(world.A.Slug)}/{onA.Id:D}/restore");
+        using var back = await owner.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        var put = (await back.Content.ReadFromJsonAsync<PostDetail>(Web))!;
+        Assert.Equal(("lemon-tart", (DateTimeOffset?)null, (PostRevisionSaved?)null), (put.Slug, put.DeletedAt, put.Revision));
+    }
+
+    // PP5.21: the put-back answers with a post now, so a retry under one key replays that answer rather than settling a
+    // second address; the same key with a different body is another request, not a retry (PP1.9).
+    [Fact]
+    public async Task A_put_back_retried_under_one_key_replays_its_answer()
+    {
+        var world = await _harness.SeedAsync("pap-back-key");
+        var onA = await CreateAsync(world.A, world.A.Owner, "lemon-tart");
+        using var owner = _harness.ClientFor(world.A.Owner);
+        using var deleted = await SendAsync(owner, HttpMethod.Delete, $"{Posts(world.A.Slug)}/{onA.Id:D}", null);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        // Another post takes the address it let go, so the put-back has to settle another.
+        await CreateAsync(world.A, world.A.Owner, "lemon-tart");
+        var key = Guid.NewGuid().ToString("N");
+        var path = $"{Posts(world.A.Slug)}/{onA.Id:D}/restore";
+        var asked = new RestorePostRequest(null, true);
+
+        using var first = await SendAsync(owner, HttpMethod.Post, path, asked, key);
+        using var again = await SendAsync(owner, HttpMethod.Post, path, asked, key);
+        using var other = await SendAsync(owner, HttpMethod.Post, path, new RestorePostRequest("lemon-pie", null), key);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal("lemon-tart-2", (await first.Content.ReadFromJsonAsync<PostDetail>(Web))!.Slug);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.True(again.Headers.Contains("Idempotent-Replayed"));
+        Assert.Equal("lemon-tart-2", (await again.Content.ReadFromJsonAsync<PostDetail>(Web))!.Slug);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, other.StatusCode);
+        Assert.Equal("idempotency-key-reused", await other.CodeAsync());
+    }
+
+    // And an address only the other site holds is no address held here: A's put-back takes it, because a post's address is
+    // its host plus its slug (POST-007).
+    [Fact]
+    public async Task A_put_back_takes_an_address_only_the_other_site_holds()
+    {
+        var world = await _harness.SeedAsync("pap-back-sent");
+        var onA = await CreateAsync(world.A, world.A.Owner, "lemon-tart");
+        await CreateAsync(world.B, world.B.Owner, "rhubarb-tart");
+
+        using var owner = _harness.ClientFor(world.A.Owner);
+        using var deleted = await SendAsync(owner, HttpMethod.Delete, $"{Posts(world.A.Slug)}/{onA.Id:D}", null);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        using var back = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"{Posts(world.A.Slug)}/{onA.Id:D}/restore",
+            new RestorePostRequest("rhubarb-tart", null));
+
+        Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        Assert.Equal("rhubarb-tart", (await back.Content.ReadFromJsonAsync<PostDetail>(Web))!.Slug);
+    }
+
     // Every role on every route, over HTTP: any member writes their own posts, an Editor and an Owner write any, and
     // nobody outside the site reaches one (SITE-010, auth.md's policies).
     [Fact]
@@ -388,9 +522,23 @@ public sealed class PostsApiTwoSiteTests(MigratedDatabase database) : IAsyncLife
         yield return (HttpMethod.Put, $"/{post.Id:D}", new UpdatePostRequest(post.Version, Content("changed")));
         yield return (HttpMethod.Delete, $"/{post.Id:D}", null);
         yield return (HttpMethod.Post, $"/{post.Id:D}/restore", null);
+
+        // PP5.21: the put-back takes a body now, so the body-less call, one asking for a new address, and one sending an
+        // address - which is read before the post is - are each swept.
+        yield return (HttpMethod.Post, $"/{post.Id:D}/restore", new RestorePostRequest(null, true));
+        yield return (HttpMethod.Post, $"/{post.Id:D}/restore", new RestorePostRequest("swept-elsewhere", null));
     }
 
     private static PostContent Content(string slug) => PostRows.Content(slug: slug);
+
+    /// <summary>A draft under a given id, so both sites can hold the very same post id and address (PP5.21).</summary>
+    private static Post Draft(PostId id, string slug)
+    {
+        var post = PostRows.NewPost(id, slug);
+        post.Status = PostStatus.Draft;
+        post.FirstPublishedAt = null;
+        return post;
+    }
 
     private static string Posts(string slug) => $"/api/v1/sites/{slug}/posts";
 
@@ -443,6 +591,18 @@ public sealed class PostsApiTwoSiteTests(MigratedDatabase database) : IAsyncLife
         };
         await _harness.ChangeAsync(site.Id, db => db.Add(term));
         return term.Id.Value;
+    }
+
+    private async Task<IReadOnlyList<PostRevision>> RevisionsAsync(SiteId site)
+    {
+        await using var scope = _harness.In(site);
+        return await Db(scope).Set<PostRevision>().AsNoTracking().OrderBy(r => r.Number).ThenBy(r => r.Id).ToListAsync();
+    }
+
+    private async Task<Post> RowAsync(SiteId site, PostId post)
+    {
+        await using var scope = _harness.In(site);
+        return await Db(scope).Set<Post>().AsNoTracking().SingleAsync(p => p.Id == post);
     }
 
     private async Task<IReadOnlyList<Guid>> ListIdsAsync(HttpClient client, string slug, string? query = null)

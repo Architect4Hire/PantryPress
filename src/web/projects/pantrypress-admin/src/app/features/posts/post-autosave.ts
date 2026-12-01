@@ -6,7 +6,9 @@ import {
   POST_CHANGED_CODE,
   POST_DELETED_CODE,
   POST_NOT_FOUND_CODE,
+  POST_SLUG_TAKEN_CODE,
   type PostDetail,
+  type PostPutBackAddress,
   type PostRevisionRestored,
   type PostsClient,
 } from '../../core/posts/posts-client';
@@ -38,7 +40,8 @@ export const KEPT_HERE = 'Your changes are kept on this device.';
 export const FIX_MARKED = "Fix what's marked below.";
 export const NEEDS_TITLE = 'Give the post a title.';
 export const RESTORE_TAKEN =
-  "Another post now uses this post's web address. Change that post's address, or delete it, then put this one back.";
+  "Another post now uses this post's web address. Put this one back at a nearby address instead, or change that post's " +
+  'address and try again.';
 export const STALE_SAVE =
   "We couldn't confirm your last save. If this post is already in your list, open it there instead.";
 
@@ -205,7 +208,8 @@ export class PostAutosave {
   /** Starts on a new post: a draft started here before is picked up where it was left (and says so: true). */
   startNew(): boolean {
     const draft = this.deps.drafts.read(this.account, this.slug, null);
-    const fields = draft === null ? null : restoreFields(draft.fields);
+    // A post not made yet has no byline of its own: a draft without one is nobody, and the save settles it.
+    const fields = draft === null ? null : restoreFields(draft.fields, '');
     if (draft === null || fields === null) {
       return false;
     }
@@ -225,7 +229,7 @@ export class PostAutosave {
     this.baseState.set(post);
     this.fieldsState.set(fieldsFrom(post));
     const draft = this.deps.drafts.read(this.account, this.slug, post.id);
-    const fields = draft === null ? null : restoreFields(draft.fields);
+    const fields = draft === null ? null : restoreFields(draft.fields, post.authorId ?? '');
     if (draft === null || fields === null) {
       if (post.deletedAt !== null) {
         this.stopState.set('deleted');
@@ -301,7 +305,7 @@ export class PostAutosave {
 
   /** Puts back what `useSaved` let go: its undo. */
   bringBack(kept: PostDraft): void {
-    const fields = restoreFields(kept.fields);
+    const fields = restoreFields(kept.fields, this.baseState()?.authorId ?? '');
     if (fields === null) {
       return;
     }
@@ -316,16 +320,39 @@ export class PostAutosave {
     }
   }
 
-  /** Puts the post back from the trash, then saves the edits kept here over it. */
-  async restore(): Promise<boolean> {
+  /**
+   * The post has just been put in the trash from this screen (PP5.22), so saving stops as it would have on the next
+   * save's own answer: nothing in the trash is edited. Anything typed here stays on this device, and `restore` saves it
+   * over the post once it is back.
+   */
+  trashed(): void {
+    if (this.baseState() === null) {
+      return;
+    }
+    this.clearTimer();
+    this.waiting.set(false);
+    this.stopState.set('deleted');
+  }
+
+  /**
+   * Puts the post back from the trash, then saves the edits kept here over it. With no `address` it goes back to its own,
+   * which another post may have taken while it was in the trash (`RESTORE_TAKEN`, PP5.21); `{ derive: true }` has the
+   * server settle a free one near it instead, and the post comes back at whatever address the answer holds.
+   */
+  async restore(address?: PostPutBackAddress): Promise<boolean> {
     const base = this.baseState();
     if (base === null) {
       return false;
     }
-    const result = await this.deps.posts.restore(this.slug, base.id, this.deps.newKey());
+    const result = await this.deps.posts.restore(
+      this.slug,
+      base.id,
+      this.deps.newKey(),
+      ...(address === undefined ? [] : ([address] as const)),
+    );
     if (!result.ok) {
-      if (result.problem.code === 'post-slug-taken') {
-        // The address is this post's own and cannot be changed in the trash: the other post has to move.
+      if (result.problem.code === POST_SLUG_TAKEN_CODE) {
+        // Its own address is taken, and nothing in the trash is edited: the way on is another address (PP5.21).
         this.refusalState.set(RESTORE_TAKEN);
         return false;
       }
@@ -605,7 +632,7 @@ export class PostAutosave {
     this.outstandingState.set({
       key: this.deps.newKey(),
       version: base?.version ?? null,
-      content: contentOf(fields, base),
+      content: contentOf(fields),
       sentAt: new Date(this.now()).toISOString(),
     });
     this.keep();
@@ -651,6 +678,11 @@ export class PostAutosave {
     // The address the server made for a new post is the form's now, unless one was typed meanwhile.
     if (first && this.fieldsState().slug.trim() === '') {
       this.fieldsState.set({ ...this.fieldsState(), slug: post.slug });
+    }
+    // So is the writer it settled on (PP5.6: the person who made it). A new post's form holds none - no byline is
+    // chosen before a post exists (PP5.20) - and without this the next save would send none and clear it.
+    if (first && this.fieldsState().authorId === '') {
+      this.fieldsState.set({ ...this.fieldsState(), authorId: post.authorId ?? '' });
     }
     // What the answer does not hold yet is still to be saved: typed while the save was on its way.
     this.edited = new Set(changedFields(fieldsFrom(post), this.fieldsState()));

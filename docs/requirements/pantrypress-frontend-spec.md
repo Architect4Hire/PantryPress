@@ -136,21 +136,64 @@ false`), and hydration runs without event replay or incremental hydration (on by
   ones in the development sandbox. A recipe card names its recipe (RCP-009), picked from the site's recipes or made new
   from a title, at most ten a post; its title is read once per recipe for the editor alone. `/editor-sandbox` (development
   builds only) shows the editor on its own.
+- Your name (PP5.19b, POST-004, PNFR-007): the account's own screens are under `/dashboard/account`, beside no site, since
+  one name serves every blog the person writes for; the security page account emails link to
+  (`/dashboard/account/security`) is still unbuilt and meets the dashboard's not-found screen. `/dashboard/account` is one
+  box and one **Save**, reached from the account menu in both of its layouts (`Your name`, marked as where the reader is in
+  weight, a bar, and the tint, as the panel's own items are; in the narrow screen's drawer the shell closes the drawer on
+  the press, as it does for the navigation). The header says where the name shows - every post they wrote, on every blog,
+  the published ones included - before anything is saved, and nothing ever offers an email address as a name: the box
+  starts empty, with no placeholder and nothing drawn from the session. It says `(optional)`, because having no name is a
+  choice, and takes at most the 100 characters the API keeps, so a long paste is stopped at the box rather than refused.
+  The name is sent exactly as typed, since the API keeps it that way (PP5.19a), and an empty box is `null`, which goes
+  back to having no name; white space alone is sent as it stands and meets the API's own words under the box.
+  - Saving is a press, not an autosave, which would rename the person mid-word on every post they have written (PP5.19a's
+    hand-off). So a change the server does not have is kept on the screen, **Undo changes** beside Save puts the saved
+    name back, leaving asks in an alert dialog whose default is to stay - and that question names the name the posts
+    would keep - and closing the tab asks the browser. There is no local draft, so a reload drops an unsaved name, as the
+    sign-up and reset forms do. What a press came to is said beside the box and is taken down as soon as the box changes,
+    so "Your name is saved." never sits over a name that is not.
+  - Words typed while a save was on its way are the person's own: the box is put right only when it still holds what was
+    sent. `changed-elsewhere` means nothing was written, so the same name is sent once more rather than shown as a
+    failure; a save that would change nothing sends nothing and says so, about the screen's own state and never about
+    what the account holds now. No session (401) and an account closed as the request ran (`account-not-found`) both go
+    to `/sign-in` with `next=/dashboard/account`, never held up by the leave question, because neither can save a name;
+    any other failure is said in the API's words with the typed name kept, and a read that failed offers Try again.
 - The post editor (PP5.11, POST-003, POST-004, PNFR-007): the posts list is `/dashboard/sites/{siteSlug}/posts` (a page at
   a time, New post the one primary action) and a post is `…/posts/{id}`, or `…/posts/new` until its first save. The title
   and the block editor are the page; a sidebar holds the address (made from the title unless one is typed, shown as the
-  reader's address once there is one), the excerpt, the byline as a sentence, categories and tags as chips (an Editor or
+  reader's address once there is one), the excerpt, who the post is by, categories and tags as chips (an Editor or
   Owner adds a word by name), and what search engines show (title and description with their character counts against
   what results show, and the original address behind "First published somewhere else?", opened by a value or an error and
-  closed only by the person). Featured and pinnable images wait for the photo library, and the byline is not chosen here
-  until PP5.20: a save sends back the byline it read. A post and a list row read `authorName` (PP5.19), which is never sent
-  back. `PostAutosave` is the recipe editor's
+  closed only by the person). Featured and pinnable images wait for the photo library. A post and a list row read
+  `authorName` (PP5.19), which is never sent back. `PostAutosave` is the recipe editor's
   shape - 1.5 seconds after a pause, one save at a time, every edit kept at once in `PostDrafts` (local storage, filed by
   account, site slug, and post or `new`, forgotten on signing out), an unanswered save sent again exactly before anything
   newer, `post-changed` never overwritten unasked (Keep my changes, or Use the newer copy with Undo), a post in the trash
-  read-only until Put it back. Leaving with a change the server does not have yet waits up to three seconds for the save
+  read-only until Put it back - at a nearby address once its own has been found taken (PP5.21, PP5.22). Leaving with a
+  change the server does not have yet waits up to three seconds for the save
   on its way, then asks in an alert dialog whose default is to stay (`unsavedPostGuard`); closing the tab asks the browser
   to. Either way the change stays on this device.
+- Who a post is by (PP5.20, POST-004, POST-006): the sidebar's **Who it's by**. An Owner or Editor chooses from a list
+  (`GET …/post-authors`, every page, `bylinePicker`): "No one yet" only while the post has none, so choosing is never a
+  step back; themself first, as themself ("Robin Baker (you)", or "You" while their own name is not known); then the
+  blog's other people by name, with "Someone with no name yet" after them, never an address; and last, when the post is
+  already by somebody the blog no longer offers, that person, by the post's own `authorName`, kept selected so no save
+  hands their post away. The box's own hint carries what has to be read with it: where the name shows (once the post is
+  published), that an author can only open a post they are named on, so moving a byline moves who can open the post
+  (SITE-010), and - only when the list was read, since a list that failed knows nothing about anybody - that this post
+  is by somebody who does not write here now. The byline is a form field like any other, so a choice autosaves, a
+  refusal shows beside the box, and the trash makes it read-only. No picker before the post exists - a new
+  post is its maker's (PP5.6) and sends no `authorId`, their own included, which is what an Author's new post needs -
+  and the writer the first save settled on fills the box the moment the post has one. An Author reads a sentence
+  instead ("Written by Sam Crumb.", "No one is named as its writer yet."), since their posts are their own. A name is
+  its writer's account's, so the way to change your own is a link to Your name (`/dashboard/account`, the one
+  `ACCOUNT_PATH`), offered beside the picker and, in the sentence, only when the name in it is the reader's own;
+  nothing here edits anyone else's name.
+  - The readiness item "Choose who this post is by" (`author-missing`) is the panel's own place `Who it's by`, and
+    **Show me** closes the drawer and focuses the box. For an Author it is still listed - it is why their post's search
+    result is thin - but it says who chooses instead (`whoFixes`, the editor's one sentence) and offers no way on, since
+    they have no box for it.
 - A post's history (PP5.12, POST-003): **History** in the editor's header, once the post has been saved, opens the History
   drawer: the versions kept as it was written, newest first, a page at a time ("Show older versions", which takes focus
   to the first version it brought and says how many). Choosing one shows what differs from the post as it is now,
@@ -189,8 +232,28 @@ false`), and hydration runs without event replay or incremental hydration (on by
     over another copy only when its words are the same; otherwise saving stops and the person chooses. A 2xx that cannot be
     read is taken as landed, and the post is read again. One key per request, kept for a lost answer, new after a refusal.
   - A refusal that comes after the drawer was closed is said in a toast that stays. A question closes before the drawer.
-- The post list (PP5.18) gives an Editor or Owner **Waiting for review** (`?review=submitted`), their queue; an Author has no
-  such tab whatever the address says. Changing list starts again from its first page: no cursor crosses lists.
+- The post list (PP5.18, PP5.22) has three tabs: **All posts**, **Waiting for review** (`?review=submitted`) for an Editor
+  or Owner only - an Author has no such tab whatever the address says - and **Trash** (`?deleted=true`), which everyone
+  has, holding their own posts as the API answers them (SITE-010). It searches by title on the server (`?q=`), with "No
+  posts match" and Clear the search when nothing does, and says a refused search in the API's own words. The address
+  holds the tab and the search, never the page: changing list starts again from its first page, and no cursor crosses
+  lists - dropped as the list changes rather than when a page lands, so a list whose first read failed is tried again
+  from its own start. A row names its writer (`authorName`) for an Editor or Owner only, after the date it was edited;
+  an Author's rows are all their own, so it would say nothing to them (PP5.20's hand-off, decided at PP5.22).
+  - **Deleting** (PP5.22) is each row's quiet action on All posts, and **Delete** in the editor's header beside History.
+    It asks first in an alert dialog whose default is Cancel; a post readers see, or are about to, is told to be taken
+    down or unscheduled first instead, with a way to the post (the list) or to the Publish panel (the editor), and no
+    delete offered - and a `post-not-draft` answer, which is what a status moved in another tab gets, is said in the
+    API's words. A post that goes to the trash says so in a toast with **Undo**; from the editor the post stays on
+    screen, read-only, with its own "This post is in the trash" notice as the second way back. The trash is never
+    emptied, and nothing deletes a post for good.
+  - **Putting back** (PP5.22, PP5.21) is the Trash tab's row action, which asks for no address at all. When another post
+    took the address while it was in there (`post-slug-taken`), a second question offers the one way on - a nearby
+    address the server settles - and the toast then names where the post landed, because its address changed. The
+    editor's notice does the same once its own put-back has been refused. Typing a particular address is the editor's
+    Address field, afterwards.
+  - A row that leaves the list it was in moves focus to the list region, never to a button that is no longer there; a
+    reload after deleting or putting back says nothing of its own, so the toast and its Undo are not talked over.
 - The admin client's readers accept only the enum values they know (`UnscaledReason`, `RecipeJsonLdIssue`, severity,
   source, as `IngredientParseProblem` already does), so a new server value makes the whole answer unreadable until the
   client learns it. Admin and API ship together, so for this client a new enum value is shipped with its reader.

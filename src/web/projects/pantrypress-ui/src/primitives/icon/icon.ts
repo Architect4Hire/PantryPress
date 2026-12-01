@@ -17,6 +17,7 @@ export type PpIconName =
   | 'plus'
   | 'search'
   | 'external'
+  | 'account'
   | 'sign-out'
   | 'arrow-right'
   | 'selector'
@@ -73,6 +74,7 @@ const PATHS: Readonly<Record<PpIconName, readonly string[]>> = {
   plus: ['M12 5v14', 'M5 12h14'],
   search: ['M11 18a7 7 0 1 0 0-14a7 7 0 0 0 0 14z', 'M20 20l-4-4'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'],
+  account: ['M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8z'],
   'sign-out': ['M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3', 'M10 17l-5-5l5-5', 'M5 12h11'],
   'arrow-right': ['M5 12h14', 'M13 6l6 6l-6 6'],
   selector: ['M8 9l4-4l4 4', 'M8 15l4 4l4-4'],
@@ -95,6 +97,12 @@ const PATHS: Readonly<Record<PpIconName, readonly string[]>> = {
   quote: ['M5 17a3 3 0 0 0 3-3V8H4v6h3', 'M14 17a3 3 0 0 0 3-3V8h-4v6h3'],
   menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
 };
+
+/**
+ * Every name there is, in the order they are drawn: taken from the drawings themselves, so a gallery that lists them
+ * all (the showcase) can never fall behind the set.
+ */
+export const PP_ICON_NAMES: readonly PpIconName[] = Object.keys(PATHS) as PpIconName[];
 
 /**
  * A line icon from the library's closed set (`PpIconName`), in the current text color. It is always decoration: hidden

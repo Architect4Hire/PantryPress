@@ -7549,7 +7549,7 @@ planned, plus the review fixes below. No screen changed.
   - Nothing stops a name posing as someone else's or as PantryPress; the operator's console (PP19) is where that is acted on.
 - **Hand-offs** (each written into its prompt): PP5.19b, PP5.20, PP7.11, PP10.3, PP19.11a.
 
-### PP5.19b Your name, in the admin app
+### PP5.19b Your name, in the admin app - done
 
 ```text
 SCOPE: Add "Your name" to the account menu: a small screen where the signed-in person reads and changes the name on what
@@ -7566,7 +7566,53 @@ BEHAVIOR: Plan, wait for approval, implement with component tests, a Playwright 
 autosave, which would also rename the person mid-word everywhere. The allowance is the signed-in account's 30 a minute, shared
 with password and two-step changes. Build it before PP5.20, whose picker is nameless until people have names.
 
-### PP5.20 Choosing a post's author
+*PP5.19b delivery note (2026-11-30):* delivered as planned, plus the reviewers' fixes below. No server code changed.
+
+- **The screen.** `/dashboard/account` (`features/account/your-name.*`, `ppa-your-name`), the account's own address beside
+  no site; `account/security`, which account emails link to, is still unbuilt and still meets the dashboard's not-found
+  screen. One box, one **Save**, and **Undo changes** while there is a change. `ProfileClient` (`core/session/`) is the
+  typed client, reading `displayName` alone and nothing else.
+- **The menu.** `Your name` in both of `AccountMenu`'s layouts, marked as where the reader is; the shell's existing
+  close-on-press now covers the drawer's account block too, or the modal menu would stay over the screen it opened.
+- **The decisions.** Saving is a press, not an autosave (PP5.19a's hand-off), with the leave guard
+  (`unsavedNameGuard`), a `beforeunload` prompt, and no local draft - so a reload drops an unsaved name, as the auth forms
+  do; and emptying the box plus Save is how a name is removed. Both were put to the owner in the plan and approved.
+- **The library.** One new icon, `account`, and `PP_ICON_NAMES` exported so the showcase lists every icon from the
+  library's own set rather than a hand-kept copy (it had already fallen one behind).
+- **Reviewers.**
+  - `api-contract-checker`: no blockers or majors. Taken: `account-not-found` (404) now goes to sign-in like a 401,
+    rather than offering a Try again that can never work; the duplicate `validation-failed` and `changed-elsewhere`
+    constants are gone (the code is imported from `account-client`); the browser flow answers 401 and 429 too. **Recorded,
+    not changed:** the box states no character count and `Retry-After` is not reworded, because the server's titles say
+    both in words and `form-feedback` deliberately restates no rule of the API's.
+  - `design-review`: no blockers. Taken (the major): nothing had said a name was unsaved - a note now goes as soon as the
+    box changes, so "Your name is saved." cannot sit over a name that is not; **Undo changes** puts the saved name back;
+    and the leave question names the name the posts would keep. Taken (minors): `maxlength` of 100 and `(optional)` on the
+    box, the drawer link marked visibly and not only to assistive technology, the notice's spacing on the house pattern,
+    a superseded leave question answered rather than left hanging, and tests for the unload prompt and for the drawer
+    closing without device emulation. **Declined:** a "Posts will say: By …" preview, because the public byline's wording
+    is PP8's and inventing one here would promise a format that does not exist yet.
+  - Also fixed while reading: a save no longer writes over words typed while it was on its way.
+- **Tests.** `core/session/profile-client.spec.ts` (6) and `features/account/your-name.spec.ts` (23: every state, the
+  address nowhere on the screen, spaces kept, the clear, the no-change answer, the 409 resend and a second refusal, 401,
+  the account gone either way, undo, the stale note, the question's words, the unload prompt, both leave answers, and
+  axe); two added to `features/dashboard/dashboard.spec.ts` (the menu's item and the narrow drawer closing); and
+  `e2e/account.e2e.ts` (13 per browser: reached from the menu by keyboard, saved as typed with no idempotency key, read
+  back on a new document, cleared, refused, resent, 401, 429, offline, the leave question, axe with contrast in both
+  modes, and the phone's menu).
+- **Verification.** `npm run lint` clean; `npm test`: ui 193, admin 896, site 1. `npm run build` of the library and the
+  admin app, then `check:admin-build`: 7 documents, no inline script. Playwright `account.e2e.ts`: 25 passed, 1 skipped
+  (the phone test outside Chromium) in Chromium and WebKit. The whole browser suite in those two: 273 passed, 10 skipped,
+  5 failed - every one of them proven pre-existing by re-running them on a stash of this work (`post-publish` in both, and
+  `block-editor` Alt+F10 and the showcase's focus ring in WebKit).
+- **Not verified or left.** Firefox will not launch on this machine at all ("Could not find profile folder", before any
+  test runs, and it fails `dashboard.e2e.ts` the same way), so the flow is unproven there. `npm ci` had to be run first:
+  `@tiptap/*` was missing from `node_modules`. No walk-through under `aspire run`. A name still has no version, so
+  `changed-elsewhere` resent blind writes over a name set on another device a moment earlier - the hand-off asks for
+  exactly that.
+- **Hand-off** (written into its prompt): PP5.20.
+
+### PP5.20 Choosing a post's author - done
 
 ```text
 SCOPE: Let an Editor or Owner choose a post's author in the editor, from PP5.19's names.
@@ -7588,7 +7634,121 @@ list: keep it selected, shown by `authorName`. An Author is offered themself, bu
 sends any `authorId`, their own included (`PostEditor.TrySettleAuthor`, SITE-010's rule, left as it stands); an Author's
 editor sends none, or what it read. A save answers with the new `authorName`.
 
-### PP5.21 Put back with a new address
+*Hand-off from PP5.19b:* people can have names now, so the picker's "Someone with no name yet" is for an account that has
+not set one, never for a screen that does not exist; **Your name** at `/dashboard/account`, offered from the account menu,
+is where the caller sets their own, and a link to it is the way to answer "my name is wrong here". `ACCOUNT_PATH` lives in
+`features/account/your-name.ts` and `AccountMenu` spells the same address itself, since importing it would pull the screen
+into the menu's chunk; a third user of that address owes a shared constant.
+
+*PP5.20 delivery note (2026-11-30):* delivered as planned, with the two decisions below taken by the owner before any code
+was written. No server code changed; one server test gained the assertions the client now leans on
+(`PostAuthorsApiContractTests`).
+
+- **The decisions.** "No one" is offered **only while the post has none** (so choosing a writer is a step forward and
+  never a step back; taking a byline off a post on purpose is nobody's prompt yet), and the box sits in **a card of its
+  own**, so the readiness item has a heading to land on and the sidebar says where the writer is set.
+- **The PP5 audit's high 2 is half closed:** `author-missing` has a screen behind it now, so the check no longer tells a
+  blogger to choose something nothing offers. POST-004's other half, the featured and pinnable images, stays PP6.1's.
+- **The screen.** The sidebar's **Who it's by** (`post-byline-heading`), after Summary, which gave up the byline sentence
+  it held.
+  - An Owner or Editor gets `pp-field label="Writer"` over a native `select pp-select` (`data-field="authorId"`): the
+    caller first as themself ("Robin Baker (you)", or "You" while their own name is not known), the blog's other people
+    by name, then "Someone with no name yet" for an account that has set none - never an address - and, when the post is
+    already by somebody the blog no longer offers, that person last, by the post's own `authorName`, kept selected -
+    with the hint saying so, but only when the list was read, since a list that failed knows nothing about anybody.
+    "No one yet" is first while there is no writer and gone once there is one.
+  - An Author reads a sentence (`bylineWords`): "Written by you.", "Written by Sam Crumb.", "Written by another member of
+    this blog." for someone with no name, "No one is named as its writer yet." - and `WHO_CHOOSES`, the one sentence
+    saying whose choice it is, which the publish panel says too.
+  - No picker before the post exists: a new post is its maker's (PP5.6) and sends no `authorId`, their own included,
+    which is exactly what an Author's new post needs; the writer the first save settled on fills the box as the address
+    does (`PostAutosave.saved`, `created`). Without that, the next save would have sent none and cleared the byline.
+  - **Your name** is linked as the answer to "my name is wrong here": beside the picker always, and in the sentence only
+    where the name in it is the reader's own, so it never reads as an offer to change somebody else's byline.
+    `ACCOUNT_PATH` moved to
+    `core/navigation/account-path.ts` - the third user of that address, which PP5.19b said owes a shared constant - and
+    `AccountMenu` and `YourName` read it from there, with no screen pulled into another's chunk.
+- **The seam.** The byline became a real form field (`PostFields.authorId`, `''` for nobody), so it rides what posts
+  already have: a choice autosaves, `post-changed` keeps the person's own choice over a newer copy (`withFields`), a
+  refusal lands on the box (`placeErrors`, which no longer lists it apart), and the trash disables it as it does the
+  chips. `contentOf` sends the form's byline and lost its unused `base`. `restoreFields` takes the byline the post has,
+  so a draft kept on a device before this prompt keeps the post's writer rather than clearing it.
+- **The panel.** `authorId` joined `BOXES`, so **Show me** closes the drawer and focuses the box, and `placeWords` says
+  "Who it's by". `whoFixes(code, role)` is new: for an Author the `author-missing` item is still listed - it is why their
+  post's search result is thin - with `WHO_CHOOSES` and no way on, since they have no box for it. `showMarked` skips it
+  for them too.
+- **The client.** `PostsClient.postAuthors` (limit 100, cursor) and `allPostAuthors` (every page, the `allTerms` shape),
+  with `readPostAuthorPage` accepting `{ id, name }` and nothing else. The order the route gives says nothing, so the
+  screen sorts; `bylinePicker` is pure and tested on its own.
+- **States.** Loading says so beside the box; a failed read says it in a notice with **Try again** and still offers the
+  caller and the post's own writer, so a post can be taken on without the list; a 401 goes to sign in with
+  `next`; an Author's screen reads no list at all.
+- **Reviewers.**
+  - `design-review`: no blockers; two majors and eight minors. **Taken:** moving a byline moves who can open the post
+    (SITE-010), which nothing said - the field's hint now says "An author can only open a post they're named on", and
+    says "once it's published" of where the name shows; the kept-writer caveat moved into that hint, so a screen reader
+    meeting the box by **Show me** hears it with the box; an Author reading somebody else's name is no longer offered
+    "Change your name", which read as an offer to change the byline; the inline link takes a finger's target under a
+    coarse pointer, as the panel's links do; the Playwright flow now proves Tab reaches the box and no longer calls
+    `selectOption` a key press. **Recorded, not changed:** several people who have set no name all read "Someone with no
+    name yet" and are told apart only by position, since `post-authors` gives `{ id, name }` and nothing else by
+    design - telling them apart needs a field on that route, which is a prompt of its own; no way back to "No one yet"
+    (the owner's decision above) and no Undo for a byline; the picker stays live while the list loads, so an early
+    choice is honoured and a label may settle under it; `role="status"` on the loading note is created with its text, as
+    the categories note beside it is; and arrowing a closed list can save an intermediate writer if the hand rests
+    there for a second and a half.
+  - `api-contract-checker`: no blockers or majors; seven minors. **Taken:** the "doesn't write here now" line was
+    claimed from a list that had not been read, so a failed read called every other member departed - `keptAuthor` is
+    now only told when the list is known, with the writer's option kept either way, and both specs assert it; the page
+    reader is tested directly and refuses an empty id, which is the editor's own word for nobody; a spec proves an edit
+    to a post by a departed writer sends their id back; `PostAuthorsApiContractTests` now pins the page's `items` type
+    and its nullable `nextCursor`, and that the ceiling is 100, the number the client sends. **Recorded, not changed:**
+    the `limit` parameter carries no range in the document (the rule is the validator's, said in the 400), so pinning it
+    there would be a server change; a 429 from the writers read offers Try again without reading `Retry-After`, exactly
+    as the categories read does; and `allPostAuthors` stops after 50 pages, as `allTerms` does. It confirmed the role
+    cases: a new post sends no `authorId` for anybody, an Author re-sends only what they read, and an unchanged byline
+    is never asked about, which is what makes a departed writer's post safe to save.
+- **Tests.** `byline.spec.ts` (the options, their order, the kept writer, the unread list, the sentences),
+  `post-form.spec.ts` (the byline as a field, the draft written before it), `post-autosave.spec.ts` (the writer a create
+  settled on, the older draft), `publish-panel-state.spec.ts` (`targetOf`, `placeWords`, `whoFixes`),
+  `posts-client.spec.ts` (the paged read, the page reader field by field, and what each refuses), `post-editor.spec.ts`
+  (ten new: the options, no one yet and a save, the writer who left - with the save that keeps them and the hint the box
+  is described by - the failed read and Try again, an Author's sentence, no picker before a post exists, a refused
+  byline, the trash, a session ending, axe, and in the panel's own block the item leading to the box and an Author being
+  told who can), and `PostAuthorsApiContractTests` (the page's items and nullable cursor, and the ceiling the client
+  sends).
+- **Verification.** `npm run lint` clean; `prettier --check` clean; `npm test`: ui 193, admin 928, site 1. `ng build` of
+  the library and the admin app, then `check:admin-build`: 7 documents, no inline script. `dotnet build`: 0 warnings, 0
+  errors; `dotnet format --verify-no-changes` clean; `PostAuthorsApiContractTests` 6 of 6, the one C# file this prompt
+  touched (the whole C# project could not be got green on this machine today - see below). Playwright in Chromium and
+  WebKit: 279 passed, 10 skipped, 5 failed - every one of them pre-existing, each proven by running it with this work
+  stashed (`post-publish` "finds what must be fixed" in both, `block-editor` Alt+F10 and the showcase's focus ring in
+  WebKit; `recipe-editor` "makes a recipe by keyboard" failed in Chromium on one run, was proven pre-existing the same
+  way, and passed on the next). The new flows pass in both: `post-editor` "chooses who the post is by, by keyboard" and
+  `post-publish`'s two PP5.20 tests. Four mutations, each caught: the "No one" option always offered, the writer who
+  left dropped from the list, the writer a create settled on not taken, and `whoFixes` never answering.
+- **Not verified or left.** Firefox still will not launch on this machine (PP5.19b's note), so the flow is unproven
+  there. No walk-through under `aspire run`.
+  - **The whole C# suite is not green on this machine today, and this change is not why.** Four runs of all 5,829:
+    1,429 failed, then 1,516, then 22 with this work stashed, then 107 with it back. Every failure is a database one -
+    `SqlConnectionFactory.TryGetConnection` under `AccountApiFixture.RegisterAsync`, or `MigratedDatabase`'s fixture
+    finding the migration job exited 1, which fails its whole collection at once and is what makes the counts swing so
+    wide. None is in Posts, the byline, or the one test file this prompt touched (`PostAuthorsApiContractTests`, absent
+    from every failure list, and 6 of 6 when run alone). The owner's `aspire run` had been up for 45 hours and its SQL
+    container was OOM-killed (exit 137) during the first run: Docker here is given 7.7 GB, and the suite starts SQL
+    containers of its own beside it. Worth settling before the next prompt leans on the suite - more memory for Docker,
+    or the local run stopped first - and the 22-failure run is the floor to measure against, since those 22 fail without
+    this work.
+  - An Owner or Editor cannot take a byline off a post once it has one, by the decision above, and there is no Undo for
+    a byline beyond choosing again.
+  - Two people who have both set no name read the same in the picker and are told apart only by their place in it, which
+    cannot be mended in the client: the route gives `{ id, name }` on purpose.
+  - A name posing as somebody else's is still the operator console's (PP19). The admin app's `block-editor.css` budget
+    warning is pre-existing (the file is untouched).
+- **Hand-offs** (each written into its prompt): PP5.22 (whether a list row says who a post is by), PP18.6 (who a post
+  made by a publishing key is by, since a key has no caller account and a post made with no `authorId` is the caller's).
+
+### PP5.21 Put back with a new address - done
 
 ```text
 SCOPE: Let a post whose address was taken while it was in the trash be put back at another: the restore route takes an
@@ -7600,7 +7760,78 @@ UTILIZATION: site-isolation-auditor, api-contract-checker.
 BEHAVIOR: Plan, wait for approval, implement with two-site and twin-id tests.
 ```
 
-### PP5.22 Deleting posts, and the trash
+*PP5.21 delivery note (2026-11-30):* the plan put three judgment calls to the owner, who approved all three
+recommendations (the route answers the post; a settled address counts up from the post's own, not its title; a put-back that
+moves the post keeps the move in history). Delivered as planned, plus the reviewers' fixes below. No screen changed.
+
+- **The route.** `POST .../posts/{postId}/restore` takes an optional `RestorePostRequest { slug, deriveSlug }`
+  (`[FromBody(EmptyBodyBehavior.Allow)]`): **no body is the answer it always was**, a `slug` is settled as a sent address is,
+  and `deriveSlug` has the server settle one. Both together is a `slug` field error. No new error code.
+- **Breaking, on purpose and recorded:** the success answer is **200 with `PostDetail`**, not 204, because a put-back that
+  may land where nobody chose has to say where it landed; 415 joins its declared answers because it takes a body at all.
+  Admin v1 is pre-release, so the decision-log row, the contract tests, the OpenAPI document, and the admin client change
+  with it (api-contract.md).
+- **Settling, in the facade** (`PostsFacade.SettlePutBackAsync`): a sent address is checked against the site's posts alone,
+  as a save's is, and is accepted where a redirect leads from it; otherwise the post's own address when it is free and not a
+  word the blog has since kept - a redirect from it is no obstacle either, which is what a save keeping its post's address
+  does; and only then, if the caller asked, the first free address counting up through `PostSlugs.Candidates`, passing over
+  reserved words, the addresses the site's posts hold, and the ones its redirects lead from. Exhausted is a `slug` field
+  error. `PostEditor.PutBack` writes the address and clears the trash date, and says whether the post moved.
+- **History and redirects.** A move writes the draft revision it owes through the same coalescing a save follows (the slug is
+  part of `PostSnapshot`, and compare shows it); a put-back at its own address writes nothing, as before. Neither writes a
+  redirect: the address a 301 is owed from is the one readers were last shown, so a post never published owes none and one
+  that was leaves it behind at its next publish, which `PostRedirects.Plan` already decides.
+- **Not a rename.** A put-back of a post that is not in the trash changes nothing, whatever the body asks for, and the route
+  takes no version, because nothing in the trash is edited.
+- **Reviewers.**
+  - `site-isolation-auditor`: **no hole.** Five minors, all taken: the twin-id test is now a theory where site B holds the
+    very address A counts up to - as a post in one leg, as a redirect's in the other - and `IgnoreQueryFilters()` on either
+    read fails the matching leg; it also asserts the new revision landed under A's site and B's history did not grow; the
+    redirect repository joined the "no site throws" test; the sweep gained a sent-address put-back. The fifth was a
+    behaviour nuance, now decided and pinned: the post's **own** address is taken back though one of the blog's redirects
+    leads from it (`A_put_back_goes_back_to_its_own_address_though_a_redirect_leads_from_it`), recorded in `content.md` and
+    the facade's own words.
+  - `api-contract-checker`: one **major**, fixed - the admin client's `'new'` sentinel for "settle one" collided with
+    `/new/`, a perfectly legal post address, and would have sent `deriveSlug` for it. The argument is now
+    `PostPutBackAddress` (`{ slug } | { derive: true }`), with `{ slug: 'new' }` tested. Minors taken: the binder's own 400
+    is described, the 400 and 409 say a corrected put-back needs a new `Idempotency-Key`, `deriveSlug: false` is defined,
+    the answer's `revision` is described, and an HTTP test now covers the body-less call (the one layer
+    `EmptyBodyBehavior` lives in). **Recorded, not changed:** Recipes' own `restore` still answers 204 - a different job,
+    and the decision log says why the put-back must say where it landed; and the convention-added 422 carries no
+    description on any admin route, which is uniform and pre-existing.
+- **Tests.** `Posts/PostsFacadeTests` (nine put-back cases: sent, settled, own-when-free, a word the blog since kept, the
+  redirect it passes over and the sent one it does not, taken, the three field errors, history kept, and the live post that
+  changes nothing), `Posts/PostEditorTests.A_put_back_writes_its_address_and_says_whether_the_post_moved`,
+  `Posts/PostRedirectsFacadeTests` (three: no redirect from the put-back, the next publish leaves it, a post never published
+  owes none, and the own-address case), `Api/PostsApiContractTests.Putting_back_says_how_its_address_is_settled`,
+  `TwoSite/PostsApiTwoSiteTests` (the twin-id theory, an address only the other site holds, the key replay, the body-less
+  call), `TwoSite/PostsTwoSiteTests`, and `posts-client.spec.ts`.
+- **Verification.**
+  - `dotnet format --verify-no-changes`: clean. `npm run lint`, `npm run format:check`: clean. `npm run build` and
+    `check:admin-build`: 7 documents, no inline script.
+  - `npm test`: ui 193, admin 929, site 1, all passed.
+  - Every Posts and two-site suite, and the posts' contract suites (`~Posts|~TwoSite|~Api.Post`): **1,835 of 1,835**.
+  - Two mutations, each caught by the leg that owns it: `IgnoreQueryFilters()` on the address read
+    (`PostRepository.HeldSlugsAsync`) and on the redirect read (`PostRedirectRepository.HeldFromSlugsAsync`).
+  - The whole C# project: 5,761 of 5,849, and **not one of the 88 is a Posts, Recipes, or Sites test**. Eighty-six are
+    the Identity and session suites (registration answering 500 from their shared fixture) and they pass when those
+    suites run on their own, 93 of 95: the full suite's parallel SQL fixtures exhaust Docker's 8 GB beside a running
+    `aspire run`. A second full run was worse and was abandoned for that reason, and the test containers it orphaned were
+    removed. The other two are `MigrationWorkerTests`, which fail alone with Docker idle too, and sit in no path this
+    change touches - nothing of this prompt is under `MigrationService/`, `Managers/Persistence/`, or
+    `Tests/Persistence/`; their loopback endpoint's reset is not seen as a transient SQL error on this machine, so no
+    retry is logged and the two-minute backstop fires.
+  - **Not verified:** those two against a clean checkout - `main` carries no `src/` and a `dev` worktree would not
+    compile here, and the tree's other uncommitted work was not set aside to get a baseline; a walk-through under
+    `aspire run`; Playwright, which has no trash flow to run (the trash is still reachable only through the API, so no
+    screen exercises any of this yet).
+- **Hand-off to PP5.22:** the screen. `post-autosave.restore()` still dead-ends on `RESTORE_TAKEN` though the route now
+  offers a way out, and `PostsClient.restore` takes the address nobody passes yet; the editor and the trash tab are where
+  "Put it back" learns to offer another address, and the frontend spec's sentence about the trash is PP5.22's to extend. A
+  moved put-back inside the five-minute coalescing window leaves the revision unwritten, as any save in that window does;
+  no test pins that, and PP5.4's rule is why.
+
+### PP5.22 Deleting posts, and the trash - done
 
 ```text
 SCOPE: Delete a post from its editor and from the list, and add the trash tab with put back - at a new address when the old
@@ -7611,6 +7842,57 @@ never emptied. No cursor crosses lists (PP5.18).
 UTILIZATION: design-review, api-contract-checker.
 BEHAVIOR: Plan, wait for approval, implement with component tests, a Playwright flow, and axe in both themes.
 ```
+
+*Hand-off from PP5.20:* a post's writer can be chosen in its editor now, but no list row says who a post is by, though
+`authorName` has been on every summary since PP5.19. The list is this prompt's to change, so decide here whether a row
+names its writer (and, for an Owner or Editor looking at a blog with several, whether that is worth a column of its own);
+an Author's rows are all their own, so it would say nothing to them.
+
+*PP5.22 delivery note (2026-12-01):* the plan put three judgment calls to the owner, who approved all three recommendations
+(the writer in the row's meta line for an Editor or Owner; one question offering a nearby address when a put-back's own is
+taken; Delete as a quiet button in the editor's header). Delivered as planned. PP5.20's hand-off above is answered by the
+first of them. No server change: every route this screen uses was already there (PP5.6, PP5.21).
+
+- **The list** is now `post-list.{ts,html,css}` with its first spec, `post-list.spec.ts`, and three tabs: **All posts**,
+  **Waiting for review** (an Editor's or Owner's, as before), and **Trash** (`?deleted=true`), which everyone has - the API
+  answers an Author only their own posts (SITE-010). **Search by title** is the server's (`?q=`), with "No posts match" and
+  Clear the search, and a refused search said in the API's words with the same way out.
+- **The address holds the tab and the search, never the page.** Changing list drops the cursors as it changes rather than
+  when a page lands, so a list whose first read failed is tried again from its own start: no cursor crosses lists (PP5.18).
+- **A row names its writer** for an Editor or Owner, after the date it was edited, with the dot between them drawn in CSS so
+  it is seen and not read out.
+- **Deleting asks first**, in an alert dialog whose default is Cancel, from a row or from the editor's header; a post readers
+  see, or are about to, is told to take it down or cancel its time first and pointed at the post or the Publish panel, with
+  no delete offered and the API's `post-not-draft` as the backstop for a status moved in another tab. A post that goes to the
+  trash says so in a toast with **Undo**. The trash is never emptied, and nothing deletes a post for good.
+- **The editor** keeps the post on screen after a delete, read-only under its own "This post is in the trash" notice, which
+  is the second way back; `PostAutosave.trashed()` stops saving exactly as the next save's answer would, and every word typed
+  stays on the device until the put-back saves it over the post (`post-autosave.spec.ts` proves both).
+- **Putting back** asks for no address. Once another post is found at it (`post-slug-taken`), one question offers the one way
+  on - a nearby address the server settles (PP5.21) - and the toast names where the post landed, because its address changed.
+  `RESTORE_TAKEN`'s dead end is closed in the editor too.
+- **Client.** `PostsClient.delete` (204) and `PostAutosave.restore(address?)`. `PostPutBackAddress` moved beside the list's
+  own contracts, where PP5.21 had left its doc comment orphaned from `POST_SLUG_TAKEN_CODE`.
+- **Tests.** `post-list.spec.ts` (21 cases: the tabs by role, the writer's name and its absence for an Author, the address's
+  tab and search, searching and emptying the box, no match, a refused search, no cursor across lists, the delete question
+  and its cancel, the trash with Undo, a key per press, a live post told to be taken down, `post-not-draft`, the put-back and
+  its taken-address question, the trash's own empty state and no pills, Try again, the 401 hand-off, and axe with a question
+  open and without); `post-trash.e2e.ts` (7 flows: delete with Undo and the Trash tab by keyboard, the new address, search,
+  the live post, delete from the editor, and axe in light and dark); and `post-editor.spec.ts`'s author-queue case now
+  expects the trash tab it has.
+- **Verification.**
+  - `npm run lint`, `npm run format:check`: clean. `npm run build` and `check:admin-build`: 7 documents, no inline script.
+  - `npm test`: ui 193, admin 952 (23 new), site 1, all passed.
+  - Playwright in Chromium: `post-trash` 7 of 7; with `post-editor` and `post-history` beside it, 20 of 20.
+  - **Pre-existing, not this prompt's:** `post-publish.e2e.ts`'s "finds what must be fixed…" fails on the block editor's
+    caret after **Show me** - typing lands at the end of the first paragraph instead of the named block, so the placeholder
+    stays and the check still says "Must fix". It fails identically with this prompt's editor changes stripped out, so it
+    belongs to the uncommitted PP5.19/PP5.20 work in the tree; `block-editor.spec.ts`'s Alt+F10 case flaked once in the same
+    area and passed on its own and on every rerun.
+  - **Not verified:** a walk-through under `aspire run`; Firefox and WebKit, and the phone projects, for the new flow.
+- **Left for later, deliberately:** no status filter on the list (the client has one; no prompt asks for a screen), no
+  "empty the trash" (never), and no address box in the put-back question - the editor's Address field is where a particular
+  address is typed, once the post is back.
 
 ## PP6 — Media library
 
@@ -9268,6 +9550,12 @@ RESTRICTION: Never overwrites a draft edited in PantryPress since the last API w
 conflict (DECIDE: conflict or create a new revision).
 BEHAVIOR: Plan, wait for approval, implement with replay, conflict, and two-site tests.
 ```
+
+*Hand-off from PP5.20:* a post made with no `authorId` is the caller's own (`PostEditor.TrySettleAuthor`, the one place
+the caller is the answer), which an editor's save relies on and the byline picker is built around. A publishing key has
+no caller account, so this prompt owes a decision on who a Publish Format post is by when the format names nobody - the
+key's creator, the site's owner, or nobody at all - and on whether the format may name a writer, which only a member may
+be (`PostMessages.UnknownAuthor`). Nothing may make a key able to name somebody the editor could not.
 
 ### PP18.7 Publish, schedule, unpublish, and status endpoints
 

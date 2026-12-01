@@ -701,6 +701,193 @@ public sealed class PostsFacadeTests(MigratedDatabase database) : IAsyncLifetime
         Assert.NotNull((await RowAsync(world.A.Id, new PostId(made.Id))).DeletedAt);
     }
 
+    // PP5.21: the way out of a taken address from inside the trash - an address the caller sends, settled exactly as a
+    // save settles one it is sent.
+    [Fact]
+    public async Task A_put_back_takes_the_address_it_is_sent()
+    {
+        var world = await _harness.SeedAsync("pf-back-sent");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+        Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content(title: "Another tart")));
+
+        var back = Succeeded(await RestoreAsync(
+            world,
+            world.A.Owner,
+            new PostId(made.Id),
+            new RestorePostRequest("lemon-tart-again", null)));
+
+        Assert.Equal("lemon-tart-again", back.Slug);
+        Assert.Null(back.DeletedAt);
+        Assert.Equal(("lemon-tart-again", null), ((await RowAsync(world.A.Id, new PostId(made.Id))).Slug, back.DeletedAt));
+    }
+
+    // Asked to settle one, the server counts up from the post's own address, so the post lands next door to where its
+    // readers knew it rather than somewhere its title alone would suggest.
+    [Fact]
+    public async Task A_put_back_asked_for_a_new_address_counts_up_from_the_posts_own()
+    {
+        var world = await _harness.SeedAsync("pf-back-derived");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content(slug: "best-lemon-tart")));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+        Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content(title: "Another tart", slug: "best-lemon-tart")));
+
+        var back = Succeeded(await RestoreAsync(world, world.A.Owner, new PostId(made.Id), new RestorePostRequest(null, true)));
+
+        Assert.Equal("best-lemon-tart-2", back.Slug);
+        Assert.Null(back.DeletedAt);
+    }
+
+    // And when its own address is free, that is the address it settles on: a put-back that can go back where it was
+    // always does, so asking for a new one is safe to send whatever the trash holds.
+    [Fact]
+    public async Task A_put_back_asked_for_a_new_address_goes_back_to_its_own_when_it_is_free()
+    {
+        var world = await _harness.SeedAsync("pf-back-free");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+
+        var back = Succeeded(await RestoreAsync(world, world.A.Owner, new PostId(made.Id), new RestorePostRequest(null, true)));
+
+        // Back where it was: nothing of the post changed, so nothing was kept and history stands where the save left it.
+        Assert.Equal(("lemon-tart", (DateTimeOffset?)null, (PostRevisionSaveOutcome?)null), (back.Slug, back.DeletedAt, Revision(back)));
+        Assert.Single(await RevisionsAsync(world.A.Id, new PostId(made.Id)));
+    }
+
+    // A settled address passes over the ones the blog's redirects lead from (PP5.15), so a put-back never lands where
+    // another post's readers are still being sent; one the caller sends is accepted there, exactly as a save's is.
+    [Fact]
+    public async Task A_settled_address_passes_over_one_a_redirect_leads_from_and_a_sent_one_does_not()
+    {
+        var world = await _harness.SeedAsync("pf-back-redirect");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+        var other = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content(title: "Rhubarb", slug: "rhubarb")));
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(new PostRedirect
+        {
+            Id = new PostRedirectId(Guid.NewGuid()),
+            FromSlug = "lemon-tart-2",
+            PostId = new PostId(other.Id),
+            CreatedAt = Start,
+        }));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+        Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content(title: "Another tart")));
+
+        var settled = Succeeded(await RestoreAsync(world, world.A.Owner, new PostId(made.Id), new RestorePostRequest(null, true)));
+        Assert.Equal("lemon-tart-3", settled.Slug);
+
+        // The same address, sent rather than settled, is the caller's own choice and is taken.
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+        var sent = Succeeded(await RestoreAsync(
+            world,
+            world.A.Owner,
+            new PostId(made.Id),
+            new RestorePostRequest("lemon-tart-2", null)));
+        Assert.Equal("lemon-tart-2", sent.Slug);
+    }
+
+    // An address the site has kept for its own pages since the post went to the trash is not one it can go back to, so a
+    // put-back asked to settle one moves past it (POST-007).
+    [Fact]
+    public async Task A_put_back_never_settles_on_a_word_the_blog_keeps_for_itself()
+    {
+        var world = await _harness.SeedAsync("pf-back-reserved");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+
+        // The list grows with each public route PP8 adds, so a post in the trash can hold a word the blog has since kept;
+        // the address is written behind the facade, because no save would take one.
+        await using (var scope = _harness.In(world.A.Id))
+        {
+            await Db(scope).Database.ExecuteSqlAsync($"UPDATE [Posts] SET [Slug] = 'search' WHERE [Id] = {made.Id}");
+        }
+
+        var back = Succeeded(await RestoreAsync(world, world.A.Owner, new PostId(made.Id), new RestorePostRequest(null, true)));
+
+        Assert.Equal("search-2", back.Slug);
+    }
+
+    // An address another post holds is refused, sent or not: the post stays in the trash, and nothing of it moves.
+    [Fact]
+    public async Task A_put_back_refuses_an_address_another_post_holds()
+    {
+        var world = await _harness.SeedAsync("pf-back-taken");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+        Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content(title: "Rhubarb", slug: "rhubarb")));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+
+        var refused = await RestoreAsync(world, world.A.Owner, new PostId(made.Id), new RestorePostRequest("rhubarb", null));
+
+        Assert.Equal("post-slug-taken", refused.Error!.Code);
+        var row = await RowAsync(world.A.Id, new PostId(made.Id));
+        Assert.Equal(("lemon-tart", true), (row.Slug, row.DeletedAt is not null));
+    }
+
+    // The shape and the blog's own words are the save's rules, at the same field; and one address is settled, by the
+    // caller or by the server, never both.
+    [Fact]
+    public async Task A_put_back_holds_a_sent_address_to_the_rules_a_save_holds_one_to()
+    {
+        var world = await _harness.SeedAsync("pf-back-shape");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+        var post = new PostId(made.Id);
+
+        AssertField(
+            await RestoreAsync(world, world.A.Owner, post, new RestorePostRequest("Lemon Tart", null)),
+            "slug",
+            PostSlugs.InvalidMessage);
+        AssertField(
+            await RestoreAsync(world, world.A.Owner, post, new RestorePostRequest("search", null)),
+            "slug",
+            PostSlugs.ReservedMessage);
+        AssertField(
+            await RestoreAsync(world, world.A.Owner, post, new RestorePostRequest("lemon-pie", true)),
+            "slug",
+            PostMessages.PutBackAddressTwice);
+
+        // None of them put the post back, and none of them moved a word of it.
+        var row = await RowAsync(world.A.Id, post);
+        Assert.Equal(("lemon-tart", true), (row.Slug, row.DeletedAt is not null));
+    }
+
+    // A put-back that lands somewhere new changed one of the post's words, so history keeps that change: a later compare
+    // shows the move, and the revision holds the address the post now has. One that comes back where it was keeps nothing.
+    [Fact]
+    public async Task A_put_back_that_lands_somewhere_new_keeps_the_address_change_in_history()
+    {
+        var world = await _harness.SeedAsync("pf-back-history");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+        Succeeded(await DeleteAsync(world, world.A.Owner, new PostId(made.Id)));
+        Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content(title: "Another tart")));
+
+        // Past the coalescing window, so the put-back's revision stands beside the one the post was made with.
+        _clock.Now = Start.AddMinutes(10);
+        var back = Succeeded(await RestoreAsync(world, world.A.Owner, new PostId(made.Id), new RestorePostRequest(null, true)));
+
+        Assert.Equal(PostRevisionSaveOutcome.Created, Revision(back));
+        var revisions = await RevisionsAsync(world.A.Id, new PostId(made.Id));
+        Assert.Equal(2, revisions.Count);
+        Assert.Contains("lemon-tart-2", revisions[^1].Snapshot, StringComparison.Ordinal);
+        Assert.Equal(PostRevisionKind.Draft, revisions[^1].Kind);
+    }
+
+    // A put-back is never a second way to move a live post's address: the post is not in the trash, so nothing changes,
+    // whatever the body asks for, and a retry hears the same answer.
+    [Fact]
+    public async Task A_put_back_of_a_post_that_is_not_in_the_trash_changes_nothing_whatever_it_asks_for()
+    {
+        var world = await _harness.SeedAsync("pf-back-live");
+        var made = Succeeded(await CreateAsync(world, world.A.Owner, PostRows.Content()));
+
+        foreach (var request in new[] { new RestorePostRequest("rhubarb", null), new RestorePostRequest(null, true) })
+        {
+            var back = Succeeded(await RestoreAsync(world, world.A.Owner, new PostId(made.Id), request));
+            Assert.Equal((made.Version, "lemon-tart", (PostRevisionSaved?)null), (back.Version, back.Slug, back.Revision));
+        }
+
+        Assert.Single(await RevisionsAsync(world.A.Id, new PostId(made.Id)));
+    }
+
     [Fact]
     public async Task The_list_reads_most_recently_saved_first_a_page_at_a_time()
     {
@@ -913,7 +1100,13 @@ public sealed class PostsFacadeTests(MigratedDatabase database) : IAsyncLifetime
             new UpdatePostRequest(version, PostRows.Content()),
             default));
         await Assert.ThrowsAnyAsync<Exception>(() => facade.DeleteAsync(world.A.Owner, world.A.Slug, id, default));
-        await Assert.ThrowsAnyAsync<Exception>(() => facade.RestoreAsync(world.A.Owner, world.A.Slug, id, default));
+        await Assert.ThrowsAnyAsync<Exception>(() => facade.RestoreAsync(world.A.Owner, world.A.Slug, id, null, default));
+        await Assert.ThrowsAnyAsync<Exception>(() => facade.RestoreAsync(
+            world.A.Owner,
+            world.A.Slug,
+            id,
+            new RestorePostRequest(null, true),
+            default));
     }
 
     // A caller who is no member of the site the route names is told the site is not there, not that the post is.
@@ -1021,10 +1214,14 @@ public sealed class PostsFacadeTests(MigratedDatabase database) : IAsyncLifetime
         return await Facade(scope).DeleteAsync(account, world.A.Slug, post, CancellationToken.None);
     }
 
-    private async Task<Result> RestoreAsync(TwoSiteWorld world, AccountId account, PostId post)
+    private async Task<Result<PostDetail>> RestoreAsync(
+        TwoSiteWorld world,
+        AccountId account,
+        PostId post,
+        RestorePostRequest? request = null)
     {
         await using var scope = _harness.In(world.A.Id);
-        return await Facade(scope).RestoreAsync(account, world.A.Slug, post, CancellationToken.None);
+        return await Facade(scope).RestoreAsync(account, world.A.Slug, post, request, CancellationToken.None);
     }
 
     private async Task<Post> RowAsync(SiteId site, PostId post)
@@ -1064,6 +1261,8 @@ public sealed class PostsFacadeTests(MigratedDatabase database) : IAsyncLifetime
 
     private static PantryPressDbContext Db(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<PantryPressDbContext>();
+
+    private static PostRevisionSaveOutcome? Revision(PostDetail post) => post.Revision?.Outcome;
 
     private static T Succeeded<T>(Result<T> result)
     {

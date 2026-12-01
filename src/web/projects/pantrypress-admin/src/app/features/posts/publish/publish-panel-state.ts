@@ -6,11 +6,13 @@ import {
   POST_NOT_SUBMITTED_CODE,
   POST_SCHEDULED_CODE,
   type PostDetail,
+  type PostReadinessCode,
   type PostReadinessItem,
   type PostStatus,
   REVIEW_REQUIRED_CODE,
 } from '../../../core/posts/posts-client';
 import type { SiteRole } from '../../../core/sites/sites-client';
+import { WHO_CHOOSES } from '../byline';
 import type { PpTone } from '@pantrypress/ui';
 import type { PostField } from '../post-form';
 
@@ -108,15 +110,29 @@ export type ItemTarget =
   | { readonly kind: 'field'; readonly field: PostField }
   | { readonly kind: 'block'; readonly index: number };
 
-/** The boxes a person can be taken to: every field with a box of its own on the editor screen. */
+/**
+ * The boxes a person can be taken to: every field with a box of its own on the editor screen. `authorId` is one for an
+ * Owner or Editor, who choose the byline (PP5.20); an Author is offered no box, which is why a target is taken away
+ * from an item they cannot act on (`whoFixes`).
+ */
 const BOXES: readonly PostField[] = [
   'title',
   'slug',
   'excerpt',
+  'authorId',
   'seoTitle',
   'metaDescription',
   'canonicalUrl',
 ];
+
+/**
+ * Who can put a readiness item right, when the caller cannot: a sentence naming them, or null when it is the caller's
+ * own to do (PP5.20). Only the byline is somebody else's: an Author's posts are theirs to write, and who a post is by
+ * is an Editor's or the Owner's to choose, so the item is still listed - never hidden - and says so, with no way on.
+ */
+export function whoFixes(code: PostReadinessCode | null, role: SiteRole): string | null {
+  return code === 'author-missing' && role === 'author' ? WHO_CHOOSES : null;
+}
 
 /**
  * The place a readiness item's path names (PP5.13): paths are relative to the post's content, as a save's field errors
@@ -145,6 +161,7 @@ const BOX_WORDS: Readonly<Partial<Record<PostField, string>>> = {
   title: 'Title',
   slug: 'Address',
   excerpt: 'Excerpt',
+  authorId: "Who it's by",
   seoTitle: 'Search title',
   metaDescription: 'Search description',
   canonicalUrl: 'Original address',

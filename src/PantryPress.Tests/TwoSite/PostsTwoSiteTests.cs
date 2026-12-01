@@ -255,6 +255,7 @@ public sealed class PostsTwoSiteTests(MigratedDatabase database) : IAsyncLifetim
         await using var scope = _harness.Scope();
         var posts = scope.ServiceProvider.GetRequiredService<PostRepository>();
         var terms = scope.ServiceProvider.GetRequiredService<PostTermRepository>();
+        var redirects = scope.ServiceProvider.GetRequiredService<PostRedirectRepository>();
 
         await Assert.ThrowsAnyAsync<Exception>(() => posts.FindLockedAsync(post.Id, default));
         await Assert.ThrowsAnyAsync<Exception>(() => posts.FindAsync(post.Id, default));
@@ -264,6 +265,11 @@ public sealed class PostsTwoSiteTests(MigratedDatabase database) : IAsyncLifetim
         await Assert.ThrowsAnyAsync<Exception>(() => terms.HeldIdsAsync(PostTermKind.Category, [term.Id], default));
         await Assert.ThrowsAnyAsync<Exception>(() => terms.FiledUnderAsync(post.Id, PostTermKind.Category, default));
         await Assert.ThrowsAnyAsync<Exception>(() => terms.FilingAsync(post.Id, default));
+
+        // The redirects a derived address and a put-back (PP5.21) pass over: with no site, an answer of "free" would
+        // land a post where another site's readers are being sent.
+        await Assert.ThrowsAnyAsync<Exception>(() => redirects.HeldFromSlugsAsync(["pst-nosite"], default));
+        await Assert.ThrowsAnyAsync<Exception>(() => redirects.ForPostAsync(post.Id, default));
     }
 
     // The one question Posts asks Sites about somebody else (PP5.6): it takes no site, so it can only ever answer about

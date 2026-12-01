@@ -27,18 +27,22 @@ import {
   PpPageHeader,
   PpProgress,
   PpSaveStatus,
+  PpSelect,
   PpStatusPill,
   PpTextarea,
   PpTextField,
   PpToaster,
 } from '@pantrypress/ui';
 import type { ApiProblem } from '../../core/api/api-problem';
+import { ACCOUNT_PATH } from '../../core/navigation/account-path';
 import { SAME_SCREEN_STATE } from '../../core/navigation/same-screen';
 import type { BlockDocument } from '../../core/posts/block-document';
 import { PostDrafts } from '../../core/posts/post-drafts';
 import {
   POST_NOT_FOUND_CODE,
+  type PostAuthor,
   type PostDetail,
+  type PostPutBackAddress,
   type PostTerm,
   type PostTermKind,
   type PostTermRef,
@@ -47,9 +51,10 @@ import {
 import { SessionClient } from '../../core/session/session-client';
 import { signInFor } from '../../core/session/session-guards';
 import { DashboardSites } from '../dashboard/dashboard-sites';
+import { bylinePicker, bylineWords, WHO_CHOOSES } from './byline';
 import { BlockEditor } from './editor/block-editor';
 import { PostHistory, type VersionChoice } from './history/post-history';
-import { PostAutosave, type VersionRestore } from './post-autosave';
+import { PostAutosave, RESTORE_TAKEN, type VersionRestore } from './post-autosave';
 import { EMPTY_FIELDS, type PostField, type PostFields, POST_LIMITS } from './post-form';
 import { PostPublishPanel } from './publish/post-publish-panel';
 import { isMissed, type ItemTarget, statusPill } from './publish/publish-panel-state';
@@ -109,6 +114,12 @@ type Terms =
   | { readonly kind: 'ready'; readonly items: readonly PostTerm[] }
   | { readonly kind: 'failed' };
 
+/** The people this blog's posts may be by (PP5.19), read only for a caller who may choose one. */
+type Writers =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly items: readonly PostAuthor[] }
+  | { readonly kind: 'failed' };
+
 /**
  * The post editor (PP5.11, POST-003, POST-004, PNFR-007): one page for one post, under
  * `/dashboard/sites/{siteSlug}/posts/{id}`, or `…/posts/new` for one not made yet. The title and the block editor are
@@ -136,6 +147,7 @@ type Terms =
     PpPageHeader,
     PpProgress,
     PpSaveStatus,
+    PpSelect,
     PpStatusPill,
     PpTextarea,
     PpTextField,
@@ -165,19 +177,35 @@ export class PostEditor {
     const current = this.sites.current();
     return current.kind === 'ready' ? current.site : null;
   });
-  /** Only an Editor or Owner adds a category or tag (PP5.5); every member files a post under them. */
-  protected readonly canAddWords = computed(() => {
+  /** Whether the caller holds a role above an Author's. Two separate rules read it; neither is the other's. */
+  private readonly aboveAuthor = computed(() => {
     const role = this.site()?.role;
     return role === 'owner' || role === 'editor';
   });
+  /** Only an Editor or Owner adds a category or tag (PP5.5); every member files a post under them. */
+  protected readonly canAddWords = this.aboveAuthor;
+  /**
+   * Who may choose a post's byline (SITE-010, PP5.6): an Owner or Editor, over the blog's active members. An Author's
+   * posts are their own, so they read the byline as a sentence and the picker is never drawn for them.
+   */
+  protected readonly canChooseWriter = this.aboveAuthor;
+  /** Where the person sets their own name (PP5.19b), linked from under the picker. */
+  protected readonly accountPath = ACCOUNT_PATH;
+  /** What an Author is told about the byline, the one sentence the publish panel says too. */
+  protected readonly whoChooses = WHO_CHOOSES;
 
   protected readonly loading = signal<Loading>({ kind: 'loading' });
   protected readonly autosave = signal<PostAutosave | null>(null);
   protected readonly resumed = signal(false);
   protected readonly deciding = signal(false);
   protected readonly restoring = signal(false);
+  /** The delete question in view (PP5.22): the trash, or what to do first with a post readers see. */
+  protected readonly askingDelete = signal<'delete' | 'take-down' | null>(null);
+  protected readonly deleting = signal(false);
   protected readonly categories = signal<Terms>({ kind: 'loading' });
   protected readonly tags = signal<Terms>({ kind: 'loading' });
+  /** Who the blog's posts may be by (PP5.20): read only for a caller who may choose, so an Author asks for nothing. */
+  protected readonly writers = signal<Writers>({ kind: 'loading' });
   protected readonly adding = signal<PostTermKind | null>(null);
   protected readonly addError = signal<Partial<Record<PostTermKind, string>>>({});
   protected readonly leaving = signal(false);
@@ -219,6 +247,7 @@ export class PostEditor {
     title: new FormControl('', { nonNullable: true }),
     slug: new FormControl('', { nonNullable: true }),
     excerpt: new FormControl('', { nonNullable: true }),
+    authorId: new FormControl('', { nonNullable: true }),
     seoTitle: new FormControl('', { nonNullable: true }),
     metaDescription: new FormControl('', { nonNullable: true }),
     canonicalUrl: new FormControl('', { nonNullable: true }),
@@ -248,6 +277,39 @@ export class PostEditor {
     () => this.stop() === 'deleted' || this.stop() === 'gone' || this.restoringVersion(),
   );
   protected readonly hasEdits = computed(() => this.autosave()?.hasEdits() ?? false);
+
+  /**
+   * Whether this post can be deleted at all from here (PP5.22): one that has been saved, is not already in the trash,
+   * and is not one readers see or are about to - which is said when the question is asked, never by hiding the action.
+   */
+  protected readonly canDelete = computed(
+    () =>
+      this.loading().kind === 'ready' &&
+      !this.isNew() &&
+      this.stop() !== 'gone' &&
+      this.stop() !== 'deleted',
+  );
+
+  /** What the delete question says: the trash's own words, or what to do first (PP5.14, PP5.16). */
+  protected readonly deleteWords = computed(() => {
+    if (this.askingDelete() !== 'take-down') {
+      return (
+        'Its words, its history, and the categories and tags it carries are all kept, and you can put it back from ' +
+        'the trash. Readers see nothing of it while it is in there.'
+      );
+    }
+    switch (this.base()?.status) {
+      case 'scheduled':
+        return 'This post is set to publish later. Cancel its time first, then delete it.';
+      case 'publishing':
+        return 'This post is on its way to your readers. Take it down first, then delete it.';
+      default:
+        return 'Readers can see this post. Take it down first, then delete it.';
+    }
+  });
+
+  /** Its own web address was taken while it was in the trash, so putting it back means taking a nearby one (PP5.21). */
+  protected readonly addressTaken = computed(() => this.refusal() === RESTORE_TAKEN);
 
   /** Publishing is offered for a post the server has, while saving it has not stopped (a conflict is decided first). */
   protected readonly canPublish = computed(
@@ -307,15 +369,42 @@ export class PostEditor {
     return host && slug ? `${host}/${slug}/` : null;
   });
 
-  protected readonly byline = computed(() => {
+  /** The byline in a sentence, which is what an Author reads (PP5.20): they choose none. */
+  protected readonly byline = computed(() =>
+    bylineWords(this.base(), this.sessions.session()?.accountId ?? null),
+  );
+
+  /**
+   * The names the picker offers: the blog's people when they could be read, and otherwise the caller and whoever the
+   * post is already by, so a post can always be taken on even while the list is on its way or could not be read.
+   */
+  protected readonly picker = computed(() => {
+    const writers = this.writers();
+    return bylinePicker({
+      writers: writers.kind === 'ready' ? writers.items : [],
+      known: writers.kind === 'ready',
+      me: this.sessions.session()?.accountId ?? null,
+      authorId: this.fields().authorId,
+      authorName: this.base()?.authorName ?? null,
+    });
+  });
+  protected readonly writerOptions = computed(() => this.picker().options);
+  /**
+   * What the picker says about itself, under the box so a screen reader meets it with the box (the publish panel's
+   * "Show me" lands straight on the control): where the name shows, that moving a byline moves who can open the post
+   * (SITE-010), and - when it is so - that the post is by somebody the blog no longer offers.
+   */
+  protected readonly writerHint = computed(() => {
+    const kept = this.picker().keptAuthor
+      ? " This post is by someone who doesn't write here now; it keeps their name unless you choose someone else."
+      : '';
+    return `Shown on the post and in search results once it's published. An author can only open a post they're named on.${kept}`;
+  });
+  /** Whether the byline sentence is about the person reading it, so "Change your name" belongs beside it. */
+  protected readonly bylineIsMine = computed(() => {
     const base = this.base();
     const me = this.sessions.session()?.accountId ?? null;
-    if (base === null || base.authorId === me) {
-      return 'Written by you.';
-    }
-    return base.authorId === null
-      ? 'No one is named as its writer yet.'
-      : 'Written by another member of this blog.';
+    return base === null || (me !== null && base.authorId === me);
   });
 
   protected readonly categoryOptions = computed(() =>
@@ -391,6 +480,13 @@ export class PostEditor {
       }
     });
 
+    // The people a post may be by (PP5.20), asked for only by a caller who may choose one.
+    effect(() => {
+      if (this.site() !== null && this.canChooseWriter()) {
+        untracked(() => void this.loadWriters());
+      }
+    });
+
     effect(() => {
       if (this.error('canonicalUrl') || this.fields().canonicalUrl !== '') {
         untracked(() => this.moreOpen.set(true));
@@ -450,18 +546,75 @@ export class PostEditor {
     });
   }
 
-  protected async restore(): Promise<void> {
+  /**
+   * Puts the post back from the trash, at its own address or - once that has been found taken - at one the server
+   * settles near it (PP5.21). Either way the edits kept here are saved over it.
+   */
+  protected async restore(address?: PostPutBackAddress): Promise<void> {
     const autosave = this.autosave();
     if (autosave === null || this.restoring()) {
       return;
     }
     this.restoring.set(true);
     try {
-      await autosave.restore();
+      await autosave.restore(address);
     } finally {
       this.restoring.set(false);
     }
     this.sync();
+  }
+
+  /** Asks before deleting, because the question is the person's; a post readers see is told what to do first. */
+  protected askToDelete(): void {
+    const status = this.base()?.status;
+    this.askingDelete.set(status === 'draft' || status === 'unpublished' ? 'delete' : 'take-down');
+  }
+
+  protected closeDelete(open: boolean): void {
+    if (!open && !this.deleting()) {
+      this.askingDelete.set(null);
+    }
+  }
+
+  /** From the take-down question to the panel that takes a post down or cancels its time (PP5.14, PP5.16). */
+  protected showWhatToDo(): void {
+    this.askingDelete.set(null);
+    this.openPublish();
+  }
+
+  /** The question's one action: the post goes to the trash, and this screen says so until it is put back. */
+  protected async deletePost(): Promise<void> {
+    const autosave = this.autosave();
+    const post = this.base();
+    const site = this.site();
+    if (autosave === null || post === null || site === null || this.deleting()) {
+      return;
+    }
+    this.deleting.set(true);
+    const result = await this.posts.delete(
+      site.slug,
+      post.id,
+      `post-delete-${crypto.randomUUID()}`,
+    );
+    this.deleting.set(false);
+    if (!result.ok) {
+      if (result.problem.status === 401) {
+        this.signedOut(result.problem);
+        return;
+      }
+      // Published or scheduled somewhere else since this post was read: the API's own words say what to do.
+      this.askingDelete.set(null);
+      this.toaster.show({ message: result.problem.title, tone: 'danger' });
+      return;
+    }
+    this.askingDelete.set(null);
+    autosave.trashed();
+    this.sync();
+    this.toaster.show({
+      message: `“${post.title}” is in the trash.`,
+      tone: 'success',
+      action: { label: 'Undo', run: () => void this.restore() },
+    });
   }
 
   protected openPublish(): void {
@@ -949,10 +1102,14 @@ export class PostEditor {
   private created(post: PostDetail): void {
     this.resumed.set(false);
     const slug = this.site()?.slug;
-    // The address the server made shows in its box, unless one is being typed.
+    // The address the server made shows in its box, unless one is being typed; the writer it settled on fills the
+    // picker, which this is the first moment the screen can show (PP5.20).
     const fields = this.autosave()?.fields();
-    if (fields !== undefined && this.form.controls.slug.value.trim() === '') {
-      this.form.controls.slug.setValue(fields.slug, { emitEvent: false });
+    if (fields !== undefined) {
+      if (this.form.controls.slug.value.trim() === '') {
+        this.form.controls.slug.setValue(fields.slug, { emitEvent: false });
+      }
+      this.form.controls.authorId.setValue(fields.authorId, { emitEvent: false });
       this.fields.set(fields);
     }
     if (slug !== undefined) {
@@ -975,6 +1132,7 @@ export class PostEditor {
         title: fields.title,
         slug: fields.slug,
         excerpt: fields.excerpt,
+        authorId: fields.authorId,
         seoTitle: fields.seoTitle,
         metaDescription: fields.metaDescription,
         canonicalUrl: fields.canonicalUrl,
@@ -988,12 +1146,17 @@ export class PostEditor {
     this.lock(this.locked());
   }
 
+  /** What cannot be saved cannot be chosen: the chips and the byline picker have no readonly of their own. */
   private lock(locked: boolean): void {
-    for (const chip of [this.form.controls.categoryIds, this.form.controls.tagIds]) {
-      if (locked && chip.enabled) {
-        chip.disable({ emitEvent: false });
-      } else if (!locked && chip.disabled) {
-        chip.enable({ emitEvent: false });
+    for (const control of [
+      this.form.controls.categoryIds,
+      this.form.controls.tagIds,
+      this.form.controls.authorId,
+    ]) {
+      if (locked && control.enabled) {
+        control.disable({ emitEvent: false });
+      } else if (!locked && control.disabled) {
+        control.enable({ emitEvent: false });
       }
     }
   }
@@ -1022,6 +1185,33 @@ export class PostEditor {
         target.set({ kind: 'failed' });
       }
     }
+  }
+
+  /**
+   * Everyone the blog's posts may be by (PP5.19), page after page. A failure is said beside the picker, which still
+   * offers the caller and whoever the post is by, so the byline can be set without the list.
+   */
+  private async loadWriters(): Promise<void> {
+    const site = this.site();
+    if (site === null) {
+      return;
+    }
+    this.writers.set({ kind: 'loading' });
+    const result = await this.posts.allPostAuthors(site.slug);
+    if (site.slug !== this.site()?.slug) {
+      return;
+    }
+    if (result.ok) {
+      this.writers.set({ kind: 'ready', items: result.value });
+    } else if (result.problem.status === 401) {
+      await this.signIn(result.problem);
+    } else {
+      this.writers.set({ kind: 'failed' });
+    }
+  }
+
+  protected retryWriters(): void {
+    void this.loadWriters();
   }
 
   /**

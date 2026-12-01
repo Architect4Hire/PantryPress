@@ -144,6 +144,13 @@ export interface PostSummaryPage {
   readonly nextCursor: string | null;
 }
 
+/**
+ * Which address a put-back asks for (PP5.21): `{ slug }` for one the person chose, which the server never moves for
+ * them, or `{ derive: true }` to have the server settle the first free one counting up from the post's own. Left out
+ * altogether, the post goes back to its own address or hears that another post has it.
+ */
+export type PostPutBackAddress = { readonly slug: string } | { readonly derive: true };
+
 /** Which posts to list (`ListPostsQuery`). A cursor continues only the list it came from. */
 export interface PostListQuery {
   readonly limit?: number;
@@ -174,6 +181,21 @@ export interface PostTermPage {
   readonly nextCursor: string | null;
 }
 
+/**
+ * Someone a post may be by (`PostAuthor`, PP5.19): who they are to a byline, and nothing else about them. `name` is the
+ * name on their account, null while they have not set one; there is never an address, a role, or a status here.
+ */
+export interface PostAuthor {
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/** A page of the people a post may be by; `nextCursor` is null on the last. */
+export interface PostAuthorPage {
+  readonly items: readonly PostAuthor[];
+  readonly nextCursor: string | null;
+}
+
 /** No post on this site has that id - unknown, another site's, or for an Author someone else's (404): one answer. */
 export const POST_NOT_FOUND_CODE = 'post-not-found';
 /** The post changed since this version was read (409). Read it again; save with a new `Idempotency-Key`. */
@@ -182,6 +204,8 @@ export const POST_CHANGED_CODE = 'post-changed';
 export const POST_DELETED_CODE = 'post-deleted';
 /** Another post of the blog is at that address (409). */
 export const POST_SLUG_TAKEN_CODE = 'post-slug-taken';
+/** Readers see the post, or soon will, so it is taken down or unscheduled before it is deleted (409). */
+export const POST_NOT_DRAFT_CODE = 'post-not-draft';
 /** That post has no version with that id - unknown, or another post's (404). */
 export const POST_REVISION_NOT_FOUND_CODE = 'post-revision-not-found';
 
@@ -431,10 +455,42 @@ export class PostsClient {
     );
   }
 
-  /** Puts a post back from the trash (204), if its address is still free. */
-  async restore(slug: string, id: string, idempotencyKey: string): Promise<ApiResult<void>> {
+  /**
+   * Puts the post in the trash and frees its web address (204). Its words, its history, and the words it is filed under
+   * are all kept, and `restore` brings it back. Deleting a post already in the trash changes nothing. Only a post no
+   * reader sees goes in it: one readers see, or are about to, is `post-not-draft` until it is taken down or unscheduled.
+   */
+  async delete(slug: string, id: string, idempotencyKey: string): Promise<ApiResult<void>> {
     return empty(
-      await this.api.post<unknown>(apiPath`sites/${slug}/posts/${id}/restore`, { idempotencyKey }),
+      await this.api.delete<unknown>(apiPath`sites/${slug}/posts/${id}`, { idempotencyKey }),
+    );
+  }
+
+  /**
+   * Puts a post back from the trash and answers with the post as it now stands (PP5.21). Its address was freed when it
+   * went to the trash, so `address` says which one it comes back at: left out for its own, which is `post-slug-taken`
+   * when another post took it; `{ slug }` for that address, which is never moved for you; or `{ derive: true }` to have
+   * the first free address counting up from its own. An object either way, never a bare word, because every word a
+   * caller could mean as a sign is also an address a post may hold.
+   */
+  async restore(
+    slug: string,
+    id: string,
+    idempotencyKey: string,
+    address?: PostPutBackAddress,
+  ): Promise<ApiResult<PostDetail>> {
+    const body =
+      address === undefined
+        ? undefined
+        : 'derive' in address
+          ? { deriveSlug: true }
+          : { slug: address.slug };
+    return read(
+      await this.api.post<unknown>(apiPath`sites/${slug}/posts/${id}/restore`, {
+        ...(body === undefined ? {} : { body }),
+        idempotencyKey,
+      }),
+      readPostDetail,
     );
   }
 
@@ -608,6 +664,40 @@ export class PostsClient {
     return { ok: true, status: 200, value: all };
   }
 
+  /**
+   * A page of the people this caller's posts may be by (PP5.19): an Owner or Editor the blog's active members, an
+   * Author themself alone. Someone already a post's author who has been suspended or has left is in no page.
+   */
+  async postAuthors(slug: string, cursor?: string): Promise<ApiResult<PostAuthorPage>> {
+    const query: Record<string, string | number> = { limit: 100 };
+    if (cursor) {
+      query['cursor'] = cursor;
+    }
+    return read(
+      await this.api.get<unknown>(apiPath`sites/${slug}/post-authors`, { query }),
+      readPostAuthorPage,
+    );
+  }
+
+  /** Everyone the caller's posts may be by, page after page: the order the route gives says nothing, so sort to show. */
+  async allPostAuthors(slug: string): Promise<ApiResult<readonly PostAuthor[]>> {
+    const all: PostAuthor[] = [];
+    let cursor: string | undefined;
+    // A blog's members are few; the loop stops at the last page, or at a page that does not move on.
+    for (let page = 0; page < 50; page++) {
+      const result = await this.postAuthors(slug, cursor);
+      if (!result.ok) {
+        return result;
+      }
+      all.push(...result.value.items);
+      if (result.value.nextCursor === null || result.value.nextCursor === cursor) {
+        break;
+      }
+      cursor = result.value.nextCursor;
+    }
+    return { ok: true, status: 200, value: all };
+  }
+
   /** Adds a category or tag (201), its address made from its name. Editors and Owners only. */
   async createTerm(
     slug: string,
@@ -683,6 +773,27 @@ const readTermRef: Reader<PostTermRef> = (body) =>
   isRecord(body) && isString(body['id']) && isString(body['name']) && isString(body['slug'])
     ? { id: body['id'], name: body['name'], slug: body['slug'] }
     : null;
+
+/**
+ * One person a post may be by: an id, and a name that is theirs or null. Anything else is not one. An empty id is not
+ * one either: the editor spells nobody that way (PP5.20), so reading one would show a real person as "No one yet".
+ */
+const readPostAuthor: Reader<PostAuthor> = (body) => {
+  if (!isRecord(body) || !isString(body['id']) || body['id'] === '') {
+    return null;
+  }
+  const name = optional(body['name'], isString);
+  return name === undefined ? null : { id: body['id'], name };
+};
+
+export const readPostAuthorPage: Reader<PostAuthorPage> = (body) => {
+  if (!isRecord(body)) {
+    return null;
+  }
+  const items = listOf(body['items'], readPostAuthor);
+  const nextCursor = optional(body['nextCursor'], isString);
+  return items === null || nextCursor === undefined ? null : { items, nextCursor };
+};
 
 /**
  * The stored body: the envelope this app writes. Its tree is the server's canonical form of what it accepted (PP5.2),

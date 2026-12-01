@@ -101,6 +101,9 @@
                       }
                       {{ shown.item.message }}
                     </p>
+                    @if (shown.who; as who) {
+                      <p class="text who">{{ who }}</p>
+                    }
                     @if (shown.target; as target) {
                       <button pp-button size="sm" variant="quiet" (click)="show(target)">
                         Show me<span class="visually-hidden"

@@ -7,6 +7,7 @@ import axe from 'axe-core';
 import type { ApiResult } from '../../core/api/api-problem';
 import { DocumentLoad } from '../../core/navigation/document-load';
 import {
+  type PostAuthor,
   type PostChanged,
   type PostContent,
   type PostDetail,
@@ -30,6 +31,10 @@ import { BLOCK_EDITOR_LOADER } from './editor/block-editor';
 import { buildBlockEditor } from './editor/block-editor-engine';
 import { SAVE_DELAY_MS } from './post-autosave';
 import { ACCOUNT, POST_ID, postDetail } from './post-fixtures.spec-helper';
+
+/** Two more of the blog's people: one who has set a name, one who has not (PP5.19b). */
+const SAM = '3c2d1e0f-9a8b-4c7d-8e6f-5a4b3c2d1e0f';
+const NAMELESS_ID = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 
 @Component({ template: '<p>Sign in</p>' })
 class SignInStandIn {}
@@ -102,6 +107,14 @@ class FakePosts {
   };
   categories: PostTerm[] = [term('c1', 'category', 'Dessert'), term('c2', 'category', 'Fall')];
   tags: PostTerm[] = [];
+  /** Who the blog's posts may be by (PP5.19), in the order the route gives: no order at all. */
+  writers: PostAuthor[] = [
+    { id: NAMELESS_ID, name: null },
+    { id: SAM, name: 'Sam Crumb' },
+    { id: ACCOUNT, name: 'Robin Baker' },
+  ];
+  writerAnswers: ApiResult<readonly PostAuthor[]>[] = [];
+  writerReads = 0;
   restored = 0;
   readonly versionRestores: { revision: string; version: string; key: string }[] = [];
   restoreAnswers: ApiResult<PostRevisionRestored>[] = [];
@@ -305,6 +318,12 @@ class FakePosts {
     this.getAnswer = { ok: true, status: 200, value: postDetail({ deletedAt: null }) };
     return Promise.resolve({ ok: true as const, status: 204, value: undefined });
   };
+  allPostAuthors = (): Promise<ApiResult<readonly PostAuthor[]>> => {
+    this.writerReads++;
+    return Promise.resolve(
+      this.writerAnswers.shift() ?? { ok: true as const, status: 200, value: this.writers },
+    );
+  };
   allTerms = (_slug: string, kind: 'category' | 'tag') =>
     Promise.resolve({
       ok: true as const,
@@ -316,9 +335,13 @@ class FakePosts {
 
   private echo(content: PostContent, version: string): PostDetail {
     const named = (ids: readonly string[]) => ids.map((id) => ({ id, name: id, slug: id }));
+    // The byline the save sent, named as the server would name it now (PP5.19): a new post with none is the caller's.
+    const authorId = content.authorId ?? (this.saves.at(-1)?.kind === 'create' ? ACCOUNT : null);
     return postDetail({
       version,
       title: content.title,
+      authorId,
+      authorName: this.writers.find((writer) => writer.id === authorId)?.name ?? null,
       slug: content.slug ?? 'apple-pie',
       excerpt: content.excerpt,
       body: content.body,
@@ -441,6 +464,23 @@ async function open(
     control.dispatchEvent(new Event('input'));
     await settle();
   };
+  const select = (label: string) => {
+    const match = [...main().querySelectorAll('pp-field')].find(
+      (f) => f.querySelector('label')?.textContent?.replace('(optional)', '').trim() === label,
+    );
+    return (match?.querySelector('select') ?? null) as HTMLSelectElement | null;
+  };
+  const options = (label: string) =>
+    [...(select(label)?.options ?? [])].map((option) => option.textContent?.trim());
+  const pick = async (label: string, value: string) => {
+    const control = select(label);
+    if (control === null) {
+      throw new Error(`No list named '${label}'.`);
+    }
+    control.value = value;
+    control.dispatchEvent(new Event('change'));
+    await settle();
+  };
   const button = (name: string, within: ParentNode = root()) => {
     const match = [...within.querySelectorAll<HTMLElement>('button, a')].find(
       (b) => b.textContent?.trim() === name,
@@ -470,6 +510,9 @@ async function open(
     main,
     input,
     type,
+    select,
+    options,
+    pick,
     button,
     pause,
     h1: () => main().querySelector('h1')?.textContent?.trim(),
@@ -527,7 +570,7 @@ describe('the post editor (PP5.11)', () => {
     });
     expect(page.h1()).toBe('Apple pie');
     expect(page.input('Excerpt').value).toBe('Flaky.');
-    expect(page.main().textContent).toContain('Written by you.');
+    expect(page.select('Writer')?.value).toBe(ACCOUNT);
 
     await page.type(page.input('Search title'), 'The best apple pie');
     await page.pause();
@@ -699,6 +742,226 @@ describe('the post editor (PP5.11)', () => {
         (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('who a post is by, in the editor (PP5.20, POST-004)', () => {
+  const words = (element: Element) => element.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+  it("offers an Editor the blog's people, the caller first, and no way back to nobody", async () => {
+    const page = await open(EDITOR_URL);
+
+    expect(page.options('Writer')).toEqual([
+      'Robin Baker (you)',
+      'Sam Crumb',
+      'Someone with no name yet',
+    ]);
+    expect(page.select('Writer')?.value).toBe(ACCOUNT);
+    expect(page.main().textContent).toContain("Each name is that writer's own.");
+    // One read of the list, however often the screen renders.
+    expect(page.posts.writerReads).toBe(1);
+  });
+
+  it('offers no one yet for a post with no writer, and saves the one chosen', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ authorId: null, authorName: null }),
+      };
+    });
+    expect(page.options('Writer')?.[0]).toBe('No one yet');
+    expect(page.select('Writer')?.value).toBe('');
+
+    await page.pick('Writer', SAM);
+    await page.pause();
+
+    expect(page.posts.saves).toEqual([
+      expect.objectContaining({
+        kind: 'update',
+        content: expect.objectContaining({ authorId: SAM }),
+      }),
+    ]);
+    // The answer's own byline is what the box shows: the server decides, and "No one yet" is gone.
+    expect(page.select('Writer')?.value).toBe(SAM);
+    expect(page.options('Writer')).not.toContain('No one yet');
+    expect(page.status()).toContain('Saved');
+  });
+
+  it('keeps a writer the blog no longer offers, and says what that means', async () => {
+    const gone = 'c0ffee00-0000-4000-8000-000000000000';
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ authorId: gone, authorName: 'Dana Fields' }),
+      };
+    });
+
+    expect(page.options('Writer')?.at(-1)).toBe('Dana Fields');
+    expect(page.select('Writer')?.value).toBe(gone);
+    // Said in the box's own hint, so it is read out with the box - which is where "Show me" drops focus.
+    const box = page.select('Writer')!;
+    const described = (box.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => page.main().querySelector(`#${id}`)?.textContent ?? '')
+      .join(' ');
+    expect(described).toContain("doesn't write here now");
+    expect(described).toContain("An author can only open a post they're named on.");
+    // Nothing is saved by showing it: the byline moves only when somebody chooses.
+    await page.pause();
+    expect(page.posts.saves).toEqual([]);
+
+    // An edit sends their id back, which is what keeps the post theirs (the server asks about membership only
+    // when a byline moves).
+    await page.type(page.input('Excerpt'), 'Flaky.');
+    await page.pause();
+    expect(page.posts.saves.at(-1)?.content.authorId).toBe(gone);
+  });
+
+  it("says when the blog's people could not be read, offers the caller all the same, and tries again", async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ authorId: SAM, authorName: 'Sam Crumb' }),
+      };
+      posts.writerAnswers.push({
+        ok: false,
+        problem: { status: 503, code: 'unavailable', title: 'Not now.' },
+      });
+    });
+
+    expect(page.notices().join(' ')).toContain("The people who write here couldn't be loaded");
+    // Without the list there is still a way to take the post on, and the writer it has is never dropped.
+    expect(page.options('Writer')).toEqual(['You', 'Sam Crumb']);
+    // A list that could not be read knows nothing about who writes here, so it says nothing about this writer.
+    expect(page.main().textContent).not.toContain("doesn't write here now");
+
+    page.button('Try again').click();
+    await page.settle();
+
+    expect(page.posts.writerReads).toBe(2);
+    expect(page.options('Writer')).toEqual([
+      'Robin Baker (you)',
+      'Sam Crumb',
+      'Someone with no name yet',
+    ]);
+    expect(page.notices().join(' ')).not.toContain("couldn't be loaded");
+  });
+
+  it('shows an Author the byline as a sentence, and asks nobody who may write here', async () => {
+    const page = await open(
+      EDITOR_URL,
+      (posts) => {
+        posts.getAnswer = {
+          ok: true,
+          status: 200,
+          value: postDetail({ authorId: SAM, authorName: 'Sam Crumb' }),
+        };
+      },
+      { ...APPLE, role: 'author' },
+    );
+
+    expect(page.select('Writer')).toBeNull();
+    expect(page.main().textContent).toContain('Written by Sam Crumb.');
+    expect(page.main().textContent).toContain(
+      "An editor or this blog's owner chooses who a post is by.",
+    );
+    // An Author is offered only themself (PP5.19), so the list is worth nothing to this screen.
+    expect(page.posts.writerReads).toBe(0);
+
+    // Their save sends the byline it read, so nothing of theirs moves it.
+    await page.type(page.input('Excerpt'), 'Flaky.');
+    await page.pause();
+    expect(page.posts.saves.at(-1)?.content.authorId).toBe(SAM);
+  });
+
+  it('offers no choice before a post exists, then the writer the save settled on', async () => {
+    const page = await open('/dashboard/sites/apple-pie/posts/new');
+
+    expect(page.select('Writer')).toBeNull();
+    expect(page.main().textContent).toContain('Written by you.');
+    expect(page.main().textContent).toContain("You can give it to someone else once it's saved.");
+
+    await page.type(page.input('Title'), 'Apple pie');
+    await page.pause();
+
+    // A new post sends no byline (PP5.6: it is the person who made it), and the picker opens on them.
+    expect(page.posts.saves).toEqual([
+      expect.objectContaining({
+        kind: 'create',
+        content: expect.objectContaining({ authorId: null }),
+      }),
+    ]);
+    expect(page.select('Writer')?.value).toBe(ACCOUNT);
+
+    // The byline the server settled is sent back by the next save, never cleared by it.
+    await page.type(page.input('Excerpt'), 'Flaky.');
+    await page.pause();
+    expect(page.posts.saves.at(-1)).toEqual(
+      expect.objectContaining({
+        kind: 'update',
+        content: expect.objectContaining({ authorId: ACCOUNT }),
+      }),
+    );
+  });
+
+  it('shows a refused byline beside the picker', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.answers.push({
+        ok: false,
+        problem: {
+          status: 400,
+          code: 'validation-failed',
+          title: 'Check what you typed.',
+          errors: { 'content.authorId': ['They no longer write here.'] },
+        },
+      }),
+    );
+
+    await page.pick('Writer', SAM);
+    await page.pause();
+
+    const field = [...page.main().querySelectorAll('pp-field')].find((f) =>
+      f.querySelector('select'),
+    );
+    expect(words(field!)).toContain('They no longer write here.');
+  });
+
+  it('cannot be chosen while the post is in the trash', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ deletedAt: '2026-11-27T10:00:00Z' }),
+      };
+    });
+
+    expect(page.select('Writer')?.disabled).toBe(true);
+  });
+
+  it('sends the person to sign in when the writers answer that the session ended', async () => {
+    const page = await open(EDITOR_URL, (posts) =>
+      posts.writerAnswers.push({
+        ok: false,
+        problem: { status: 401, code: 'session-ended', title: 'Sign in again.' },
+      }),
+    );
+
+    expect(page.router.url).toBe(
+      `/sign-in?next=${encodeURIComponent(EDITOR_URL)}&reason=signed-out`,
+    );
+  });
+
+  it('passes axe with the picker showing (contrast is the browser run’s)', async () => {
+    const page = await open(EDITOR_URL);
+    const results = await axe.run(page.main(), {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      rules: { 'color-contrast': { enabled: false } },
+    });
+
+    expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 });
 
@@ -1085,6 +1348,82 @@ describe('publishing from the editor (PP5.18; POST-005, POST-006, POST-010, BIZ-
     expect(panel.querySelector('dialog')?.hasAttribute('open')).toBe(false);
     expect(document.activeElement?.getAttribute('data-field')).toBe('metaDescription');
     expect(ofKind(page, 'publish')).toEqual([]);
+  });
+
+  it('takes an Editor from "choose who this post is by" to the box that does it (PP5.20)', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ authorId: null, authorName: null }),
+      };
+      posts.readinessAnswers.push({
+        ok: true,
+        status: 200,
+        value: {
+          ...READY,
+          items: [
+            readinessItem({
+              code: 'author-missing',
+              path: 'authorId',
+              message: 'Choose who this post is by, so readers and search results can see it.',
+            }),
+          ],
+        },
+      });
+    });
+    const panel = await openPanel(page);
+
+    const item = panel.querySelector('.item') as HTMLElement;
+    expect(words(item)).toContain("Who it's by");
+    expect(words(item)).toContain('Choose who this post is by');
+    // It is theirs to put right, so nothing says otherwise.
+    expect(words(item)).not.toContain('An editor');
+
+    (item.querySelector('button') as HTMLButtonElement).click();
+    await page.settle();
+    await vi.advanceTimersByTimeAsync(1);
+    await page.settle();
+
+    expect(panel.querySelector('dialog')?.hasAttribute('open')).toBe(false);
+    expect(document.activeElement?.getAttribute('data-field')).toBe('authorId');
+  });
+
+  it('tells an Author who chooses the byline, and offers them no way to it (PP5.20)', async () => {
+    const page = await open(
+      EDITOR_URL,
+      (posts) => {
+        posts.getAnswer = {
+          ok: true,
+          status: 200,
+          value: postDetail({ authorId: null, authorName: null }),
+        };
+        posts.readinessAnswers.push({
+          ok: true,
+          status: 200,
+          value: {
+            ...READY,
+            items: [
+              readinessItem({
+                code: 'author-missing',
+                path: 'authorId',
+                message: 'Choose who this post is by, so readers and search results can see it.',
+              }),
+            ],
+          },
+        });
+      },
+      { ...APPLE, role: 'author' },
+    );
+    const panel = await openPanel(page);
+
+    const item = panel.querySelector('.item') as HTMLElement;
+    // Shown, never hidden - it is why the post's search result is thin - but it says whose it is to put right.
+    expect(words(item)).toContain('Choose who this post is by');
+    expect(words(item)).toContain("An editor or this blog's owner chooses who a post is by.");
+    expect(words(item)).not.toContain('Show me');
+    // A warning never holds publishing back.
+    expect((page.button('Publish now', panel) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('reads the check again after a refusal, and asks again under a new key; a lost answer keeps its key', async () => {
@@ -1607,7 +1946,10 @@ describe("a reviewer's queue in the post list (PP5.17 hand-off)", () => {
       role: 'author',
     });
 
-    expect(page.main().querySelector('[role="tab"]')).toBeNull();
+    // An Author has the trash like anybody (PP5.22), and no reviewer's queue whatever the address asks for.
+    expect(
+      [...page.main().querySelectorAll('[role="tab"]')].map((tab) => tab.textContent?.trim()),
+    ).toEqual(['All posts', 'Trash']);
     expect(page.posts.listed).toEqual([{}]);
   });
 });

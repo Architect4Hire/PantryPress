@@ -127,6 +127,20 @@ internal static class PostMessages
     /// </summary>
     public const string SlugExhausted = "Give this post a web address of its own: the ones made from its title are taken.";
 
+    /// <summary>
+    /// What a put-back hears when it asked for a new address and every one counting up from the post's own is taken too
+    /// (PP5.21), which takes a hundred posts along one address.
+    /// </summary>
+    public const string PutBackExhausted =
+        "Give this post a web address of its own: its old one and the hundred next to it are taken.";
+
+    /// <summary>
+    /// What a put-back hears when it both sends an address and asks for a new one (PP5.21). One address is settled, by the
+    /// caller or by the server, and a request that asked for both would leave which of them won to be guessed at.
+    /// </summary>
+    public const string PutBackAddressTwice =
+        "Send a web address for this post, or ask for a new one, not both.";
+
     /// <summary>Something was written: not missing, and not white space alone, which the table refuses too.</summary>
     public static bool BeWritten(string? value) => !string.IsNullOrWhiteSpace(value);
 

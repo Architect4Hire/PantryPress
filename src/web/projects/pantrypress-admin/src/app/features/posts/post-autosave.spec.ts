@@ -73,10 +73,11 @@ class FakePosts {
       },
     );
   };
-  restore = (): Promise<ApiResult<void>> => {
+  // Since PP5.21 the put-back answers the post as it now stands, its address among it.
+  restore = (): Promise<ApiResult<PostDetail>> => {
     this.calls.push({ kind: 'restore' });
     this.latest = { ...this.latest, deletedAt: null };
-    return Promise.resolve({ ok: true as const, status: 204, value: undefined });
+    return Promise.resolve({ ok: true as const, status: 200, value: this.latest });
   };
 }
 
@@ -146,6 +147,16 @@ const typed = (fields: Partial<PostFields>, from: PostFields = EMPTY_FIELDS): Po
   ...from,
   ...fields,
 });
+
+/** A draft as this app kept one before the byline was a field of its own (PP5.20). */
+const withoutByline = (fields: PostFields): Record<string, unknown> => {
+  const kept: Record<string, unknown> = { ...fields };
+  delete kept['authorId'];
+  return kept;
+};
+
+/** What a save sent, for a call that is one. */
+const sent = (call: Call | undefined): PostContent => (call as { content: PostContent }).content;
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -303,6 +314,42 @@ describe('the post autosave (PP5.11, PNFR-007)', () => {
     expect(second.posts.calls).toEqual([]);
   });
 
+  it("keeps the post's own writer for a draft kept before the byline was a field (PP5.20)", async () => {
+    const { autosave, posts, drafts } = setUp();
+    const post = postDetail({ authorId: 'someone-else', authorName: 'Sam Crumb' });
+    // A draft written by the app as it was before PP5.20: every field but the byline.
+    const older = withoutByline(typed({ excerpt: 'Kept' }, fieldsFrom(post)));
+    drafts.kept.set(POST_ID, {
+      postId: POST_ID,
+      baseVersion: post.version,
+      fields: older,
+      edited: ['excerpt'],
+      outstanding: null,
+    });
+
+    expect(autosave.startWith(post)).toBe(true);
+    expect(autosave.fields().authorId).toBe('someone-else');
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+
+    // The byline goes back as it stands; nothing here clears it.
+    expect(sent(posts.calls.at(-1)).authorId).toBe('someone-else');
+  });
+
+  it('takes the writer the server settled on for a new post (PP5.20)', async () => {
+    const { autosave, posts } = setUp();
+    autosave.edit(typed({ title: 'Apple pie' }));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+
+    // A new post names nobody, so it is its maker's (PP5.6), and the form holds that writer from now on.
+    expect(sent(posts.calls[0]).authorId).toBeNull();
+    expect(autosave.fields().authorId).toBe(ACCOUNT);
+    expect(autosave.hasEdits()).toBe(false);
+
+    autosave.edit(typed({ title: 'Apple pie', excerpt: 'Flaky.' }, autosave.fields()));
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(sent(posts.calls.at(-1)).authorId).toBe(ACCOUNT);
+  });
+
   it('lets go of a kept save older than the server remembers its key, and says so', () => {
     const { autosave, drafts, later } = setUp();
     drafts.kept.set('new', {
@@ -366,6 +413,36 @@ describe('the post autosave (PP5.11, PNFR-007)', () => {
     autosave.edit(typed({ excerpt: 'After' }, autosave.fields()));
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
     expect(posts.calls).toHaveLength(1);
+  });
+
+  // PP5.22: the screen has just put the post in the trash, so saving stops here as the next save's own answer would stop
+  // it - and every word typed waits on this device for the put-back to save over the post.
+  it('stops saving when the post is put in the trash from this screen, and keeps the words', async () => {
+    const { autosave, posts } = setUp();
+    autosave.startWith(postDetail());
+    autosave.edit(typed({ excerpt: 'Kept here' }, autosave.fields()));
+
+    autosave.trashed();
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
+
+    expect(autosave.stop()).toBe('deleted');
+    expect(posts.calls).toHaveLength(0);
+    expect(autosave.fields().excerpt).toBe('Kept here');
+    expect(autosave.hasEdits()).toBe(true);
+
+    // Putting it back saves them over the post, in one save.
+    posts.latest = postDetail();
+    expect(await autosave.restore()).toBe(true);
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(autosave.stop()).toBeNull();
+    expect(posts.calls.map((call) => call.kind)).toEqual(['restore', 'get', 'update']);
+  });
+
+  // Nothing to stop: a post that has not been saved yet has no row to put in the trash.
+  it('ignores a trashing before the post exists', () => {
+    const { autosave } = setUp();
+    autosave.trashed();
+    expect(autosave.stop()).toBeNull();
   });
 
   it('says another post must move when putting this one back finds its address taken', async () => {

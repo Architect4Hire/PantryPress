@@ -88,6 +88,27 @@
   font-size: var(--text-1);
 }
 
+/* A link inside a note - Your name, from the byline (PP5.20) - reads as a link, not as the quiet words round it. */
+.note > .link {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.note > .link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Touch: a link in a sentence is given a target's height, as the panel's and the header's links are. */
+@media (pointer: coarse) {
+  .note > .link {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-block-size: var(--target-h);
+  }
+}
+
 /* The new word's box takes the column's width, so a phone shows what is typed; its button stays its own size. */
 .add {
   display: grid;

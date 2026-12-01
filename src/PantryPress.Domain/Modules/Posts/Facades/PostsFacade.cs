@@ -22,6 +22,7 @@ internal sealed class PostsFacade(
     IValidator<PostContent> contentValidator,
     IValidator<UpdatePostRequest> updateValidator,
     IValidator<ListPostsQuery> listValidator,
+    IValidator<RestorePostRequest> restoreValidator,
     PostsDataLayer data,
     PostRecipeCards cards,
     ISiteMembershipFacade memberships,
@@ -261,17 +262,10 @@ internal sealed class PostsFacade(
         return await DetailAsync(saved, cancellationToken);
     }
 
-    public Task<Result> DeleteAsync(AccountId account, string siteSlug, PostId post, CancellationToken cancellationToken) =>
-        SetDeletedAsync(account, siteSlug, post, delete: true, cancellationToken);
-
-    public Task<Result> RestoreAsync(AccountId account, string siteSlug, PostId post, CancellationToken cancellationToken) =>
-        SetDeletedAsync(account, siteSlug, post, delete: false, cancellationToken);
-
-    private async Task<Result> SetDeletedAsync(
+    public async Task<Result> DeleteAsync(
         AccountId account,
         string siteSlug,
         PostId post,
-        bool delete,
         CancellationToken cancellationToken)
     {
         var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
@@ -281,7 +275,6 @@ internal sealed class PostsFacade(
         }
 
         var now = clock.UtcNow;
-        string? slug = null;
         return await data.RunLockedAsync<Result>(
             async token =>
             {
@@ -291,45 +284,175 @@ internal sealed class PostsFacade(
                     return PostErrors.PostNotFound;
                 }
 
-                // Already where it was asked to be: nothing changes, so a retry hears the same answer. Neither deleting nor
-                // putting back is an edit of the post, so its place in the list (UpdatedAt) stays where it was.
-                if ((row.DeletedAt is not null) == delete)
+                // Already in the trash: nothing changes, so a retry hears the same answer. Deleting is not an edit of the
+                // post, so its place in the list (UpdatedAt) stays where it was.
+                if (row.DeletedAt is not null)
                 {
                     return Result.Success;
                 }
 
-                if (delete)
+                // Only a post no reader sees: a draft, or one taken down first (PP5.14).
+                if (row.Status is not (PostStatus.Draft or PostStatus.Unpublished))
                 {
-                    // Only a post no reader sees: a draft, or one taken down first (PP5.14).
-                    if (row.Status is not (PostStatus.Draft or PostStatus.Unpublished))
-                    {
-                        return PostErrors.PostNotDraft;
-                    }
-
-                    row.DeletedAt = now;
-
-                    // A post in the trash waits for no reviewer (PP5.17); putting it back does not ask for one again.
-                    PostReview.Clear(row);
-                    data.StageChangedPost(row);
-                    return Result.Success;
+                    return PostErrors.PostNotDraft;
                 }
 
-                // Its address was released when it was deleted, so it has to be free again before it comes back; the
-                // database says the same thing if another post takes it in this moment.
-                slug = row.Slug;
-                if (await data.SlugHeldAsync(row.Slug, row.Id, token))
-                {
-                    return PostErrors.PostSlugTaken;
-                }
+                row.DeletedAt = now;
 
-                row.DeletedAt = null;
+                // A post in the trash waits for no reviewer (PP5.17); putting it back does not ask for one again.
+                PostReview.Clear(row);
                 data.StageChangedPost(row);
                 return Result.Success;
             },
-            async token => slug is not null && await data.SlugHeldAsync(slug, post, token)
-                ? PostErrors.PostSlugTaken
-                : throw new UnexplainedPostSave(),
             cancellationToken);
+    }
+
+    public async Task<Result<PostDetail>> RestoreAsync(
+        AccountId account,
+        string siteSlug,
+        PostId post,
+        RestorePostRequest? request,
+        CancellationToken cancellationToken)
+    {
+        // No body is a put-back that asks for nothing, so there is nothing to check (PP5.21).
+        if (request is not null && await restoreValidator.CheckAsync(request, cancellationToken) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var role = await caller.RoleAsync(account, siteSlug, cancellationToken);
+        if (!role.IsSuccess)
+        {
+            return role.Error;
+        }
+
+        // Minted before the first attempt, so an attempt run again after a commit that landed meets its own revision
+        // rather than writing a second one.
+        var revisionId = new PostRevisionId(Guid.NewGuid());
+        var now = clock.UtcNow;
+
+        // What the refusal callback needs to explain itself: the address this put-back settled on, and whether the server
+        // settled it rather than the caller. The address is read inside the attempt, so it is held here for the callback
+        // that runs after it.
+        string? settled = null;
+        var serverSettled = request?.Slug is null && request?.DeriveSlug is true;
+
+        var saved = await data.RunLockedAsync<Result<PostSaved>>(
+            async token =>
+            {
+                if (await data.FindLockedAsync(post, token) is not { } row
+                    || !PostEditor.Reaches(role.Value, account, row.AuthorAccountId))
+                {
+                    return PostErrors.PostNotFound;
+                }
+
+                // Not in the trash: nothing changes, whatever the body asked for, so a retry hears the same answer and a
+                // put-back is never a second way to move a live post's address (PP5.21). Putting back is not an edit of
+                // the post, so its place in the list (UpdatedAt) stays where it was either way.
+                if (row.DeletedAt is null)
+                {
+                    return new PostSaved(row, await LandedRevisionAsync(revisionId, post, token));
+                }
+
+                var address = await SettlePutBackAsync(request, row, token);
+                if (!address.IsSuccess)
+                {
+                    return address.Error;
+                }
+
+                settled = address.Value;
+                var moved = PostEditor.PutBack(row, settled);
+                data.StageChangedPost(row);
+
+                // A put-back that lands somewhere new changed one of the post's words, so it owes the draft revision that
+                // change owes, under the same coalescing a save follows; one that comes back where it was changed nothing
+                // to keep. The snapshot is taken after the address is written, so it is the post as it now stands.
+                return new PostSaved(
+                    row,
+                    moved
+                        ? await StageRevisionAsync(post, revisionId, PostSnapshotJson.Write(PostSnapshot.Of(row)), now, token)
+                        : null);
+            },
+            async token => await PutBackRefusedAsync(settled, serverSettled, post, token),
+            cancellationToken);
+
+        return await DetailAsync(saved, cancellationToken);
+    }
+
+    /// <summary>
+    /// The address a put-back lands at (PP5.21), settled the way a save settles one. The post's own comes first, because a
+    /// put-back that can go back where it was always should: that address is what its readers and search engines hold, and
+    /// a redirect leading from it does not stand in its way, exactly as none stands in the way of a save keeping the
+    /// address its post already has. An address the caller sent is only ever checked against the site's posts, never moved
+    /// for them. A new one asked for is counted up from the post's own, and that counting passes over the addresses the
+    /// site's posts hold and the ones its redirects lead from (PP5.15), so a put-back never lands on an address of
+    /// <b>another</b> post's that readers are still being sent from.
+    /// </summary>
+    private async Task<Result<string>> SettlePutBackAsync(
+        RestorePostRequest? request,
+        Post row,
+        CancellationToken cancellationToken)
+    {
+        if (request?.Slug is { } sent)
+        {
+            // The shape and the site's own words were refused by the validator; only another post can refuse it here. A
+            // redirect leading from it is no refusal, exactly as it is none for an address a save sends.
+            return await data.SlugHeldAsync(sent, row.Id, cancellationToken)
+                ? PostErrors.PostSlugTaken
+                : sent;
+        }
+
+        // Its own address was released when it was deleted. Free again - and still an address a post may hold, which a
+        // word the site has kept for itself since is not - and the post simply goes back to it, whatever a redirect of
+        // the site's may lead from it in the meantime: going back where its own readers knew it wins, which is the same
+        // thing a save does when it keeps the address the post already has.
+        if (!PostSlugs.IsReserved(row.Slug) && !await data.SlugHeldAsync(row.Slug, row.Id, cancellationToken))
+        {
+            return row.Slug;
+        }
+
+        if (request?.DeriveSlug is not true)
+        {
+            return PostErrors.PostSlugTaken;
+        }
+
+        var candidates = PostSlugs.Candidates(row.Slug)
+            .Where(candidate => !string.Equals(candidate, row.Slug, StringComparison.Ordinal))
+            .ToList();
+        var held = (await data.HeldSlugsAsync(candidates, cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        return candidates.FirstOrDefault(candidate => !held.Contains(candidate)) is { } free
+            ? free
+            : Error.Validation(new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [PostMessages.SlugField] = [PostMessages.PutBackExhausted],
+            });
+    }
+
+    /// <summary>
+    /// What a put-back answers when the database refused it, asked of the database rather than read off the failure: the
+    /// address, when another post holds it now. An address the caller sent, and the post's own that a put-back asking for
+    /// nothing goes back to, are both answered as a taken address, which is what a caller can do something about. One the
+    /// <b>server</b> settled is nobody's choice, so being told to pick a different one would be nonsense, and they are
+    /// asked for an address of their own instead, exactly as a save's derived address does. Anything else is a bug and
+    /// throws, rather than telling a blogger that a post nothing edited had changed.
+    /// </summary>
+    private async Task<Result<PostSaved>> PutBackRefusedAsync(
+        string? settled,
+        bool serverSettled,
+        PostId post,
+        CancellationToken cancellationToken)
+    {
+        if (settled is not null && await data.SlugHeldAsync(settled, post, cancellationToken))
+        {
+            return serverSettled
+                ? Error.Validation(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    [PostMessages.SlugField] = [PostMessages.PutBackExhausted],
+                })
+                : PostErrors.PostSlugTaken;
+        }
+
+        throw new UnexplainedPostSave();
     }
 
     /// <summary>What a save answers with: the post as its caller now reads it, or the refusal.</summary>

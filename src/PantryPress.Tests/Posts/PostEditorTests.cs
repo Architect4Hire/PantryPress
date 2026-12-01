@@ -176,6 +176,24 @@ public sealed class PostEditorTests
         Assert.Empty(PostEditor.UnknownTerms(edit, categories.ToHashSet(), new HashSet<PostTermId>(), "content."));
     }
 
+    // PP5.21: a put-back writes the address it settled on and takes the post out of the trash, and says whether the post
+    // moved - which is what decides the revision it owes. Nothing else of the post is touched, its place in the list
+    // (UpdatedAt) included, because putting back is not an edit.
+    [Theory]
+    [InlineData("lemon-tart", false)]
+    [InlineData("lemon-tart-2", true)]
+    public void A_put_back_writes_its_address_and_says_whether_the_post_moved(string slug, bool moved)
+    {
+        var post = PostRows.NewPost(slug: "lemon-tart");
+        post.DeletedAt = PostRows.Published;
+        var before = (post.Title, post.AuthorAccountId, post.Status, post.UpdatedAt, post.ReviewState);
+
+        Assert.Equal(moved, PostEditor.PutBack(post, slug));
+
+        Assert.Equal((slug, (DateTimeOffset?)null), (post.Slug, post.DeletedAt));
+        Assert.Equal(before, (post.Title, post.AuthorAccountId, post.Status, post.UpdatedAt, post.ReviewState));
+    }
+
     private static List<PostTermId> NewTerms(int count) =>
         [.. Enumerable.Range(0, count).Select(_ => new PostTermId(Guid.NewGuid()))];
 

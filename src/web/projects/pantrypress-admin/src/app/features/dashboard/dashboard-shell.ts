@@ -131,6 +131,7 @@ export class DashboardShell {
   /**
    * A link pressed in the menu closes it now, before the move ends: the menu gives focus back to its button as it
    * closes, and the move then takes it on to the new screen's heading. A press on the link to this screen closes it too.
+   * It is on the navigation and on the account block alike, since both hold links (PP5.19b).
    */
   protected chosen(event: Event): void {
     if (event.target instanceof Element && event.target.closest('a[href]')) {

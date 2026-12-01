@@ -402,6 +402,74 @@ public sealed class PostRedirectsFacadeTests(MigratedDatabase database) : IAsync
         Assert.Equal(["prf-saves-a"], (await RedirectsAsync(world.A)).Select(r => r.FromSlug));
     }
 
+    // PP5.21: a redirect leading from the post's own address never keeps it out of it. The post was there first, and a
+    // save that keeps the address its post already has is not asked about redirects either; a live post at an address
+    // comes before a redirect from it (PP8.9).
+    [Fact]
+    public async Task A_put_back_goes_back_to_its_own_address_though_a_redirect_leads_from_it()
+    {
+        var world = await SeedAsync("prf-back-own");
+        var mine = Succeeded(await CreateAsync(world.A, PostRows.Content(slug: "prf-back-own-a")));
+        var post = new PostId(mine.Id);
+        Assert.True((await DeleteAsync(world.A, post)).IsSuccess);
+
+        // Another post takes the freed address, publishes there, then moves on - leaving its own redirect from it.
+        var other = Succeeded(await CreateAsync(world.A, PostRows.Content(title: "Another tart", slug: "prf-back-own-a")));
+        Succeeded(await PublishAsync(world.A, new PostId(other.Id)));
+        await MoveAndPublishAsync(world.A, new PostId(other.Id), "prf-back-own-b");
+        Assert.Equal(["prf-back-own-a"], (await RedirectsAsync(world.A)).Select(r => r.FromSlug));
+
+        var back = Succeeded(await RestoreAsync(world.A, post, new RestorePostRequest(null, true)));
+
+        Assert.Equal("prf-back-own-a", back.Slug);
+        Assert.Equal(["prf-back-own-a"], (await RedirectsAsync(world.A)).Select(r => r.FromSlug));
+    }
+
+    // PP5.21: a put-back that lands at a new address writes no redirect of its own. The address a 301 is owed from is the
+    // one readers were last shown, so the post that was published before leaves it behind at its next publish - and the
+    // post that never was leaves none at all.
+    [Fact]
+    public async Task A_put_back_at_a_new_address_leaves_its_redirect_to_the_next_publish()
+    {
+        var world = await SeedAsync("prf-back");
+        var made = Succeeded(await CreateAsync(world.A, PostRows.Content(slug: "prf-back-a")));
+        var post = new PostId(made.Id);
+        Succeeded(await PublishAsync(world.A, post));
+        Succeeded(await UnpublishAsync(world.A, post));
+
+        // In the trash, its address taken, and back at another: the put-back itself owes nothing.
+        Assert.True((await DeleteAsync(world.A, post)).IsSuccess);
+        Succeeded(await CreateAsync(world.A, PostRows.Content(title: "Another tart", slug: "prf-back-a")));
+        var back = Succeeded(await RestoreAsync(world.A, post, new RestorePostRequest(null, true)));
+        Assert.Equal("prf-back-a-2", back.Slug);
+        Assert.Empty(await RedirectsAsync(world.A));
+
+        // The publish that follows leaves the redirect, from where readers last saw it.
+        _clock.Now = Start.AddDays(1);
+        Succeeded(await PublishAsync(world.A, post));
+
+        var redirect = Assert.Single(await RedirectsAsync(world.A));
+        Assert.Equal(("prf-back-a", post), (redirect.FromSlug, redirect.PostId));
+    }
+
+    [Fact]
+    public async Task A_put_back_of_a_post_never_published_owes_no_redirect_at_all()
+    {
+        var world = await SeedAsync("prf-back-new");
+        var made = Succeeded(await CreateAsync(world.A, PostRows.Content(slug: "prf-back-new-a")));
+        var post = new PostId(made.Id);
+
+        Assert.True((await DeleteAsync(world.A, post)).IsSuccess);
+        Succeeded(await CreateAsync(world.A, PostRows.Content(title: "Another tart", slug: "prf-back-new-a")));
+        var back = Succeeded(await RestoreAsync(world.A, post, new RestorePostRequest(null, true)));
+        Assert.Equal("prf-back-new-a-2", back.Slug);
+
+        // Its first publish has nowhere it was before, so it leaves nothing behind either.
+        Succeeded(await PublishAsync(world.A, post));
+
+        Assert.Empty(await RedirectsAsync(world.A));
+    }
+
     // The editor's list carries the date too, from the row.
     [Fact]
     public async Task The_list_reads_the_updated_on_date()
@@ -510,6 +578,19 @@ public sealed class PostRedirectsFacadeTests(MigratedDatabase database) : IAsync
     }
 
     private async Task<byte[]> VersionAsync(SeededSite site, PostId post) => (await RowAsync(site, post)).Version;
+
+    private async Task<Result> DeleteAsync(SeededSite site, PostId post)
+    {
+        await using var scope = _harness.In(site.Id);
+        return await scope.ServiceProvider.GetRequiredService<IPostsFacade>().DeleteAsync(site.Owner, site.Slug, post, default);
+    }
+
+    private async Task<Result<PostDetail>> RestoreAsync(SeededSite site, PostId post, RestorePostRequest? request)
+    {
+        await using var scope = _harness.In(site.Id);
+        return await scope.ServiceProvider.GetRequiredService<IPostsFacade>()
+            .RestoreAsync(site.Owner, site.Slug, post, request, default);
+    }
 
     private async Task<List<PostRedirect>> RedirectsAsync(SeededSite site)
     {

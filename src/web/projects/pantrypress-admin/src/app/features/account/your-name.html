@@ -1,0 +1,73 @@
+<pp-page-header
+  heading="Your name"
+  description="This is the name on the posts you write - on every blog you write for, and on the posts you have already published."
+/>
+
+<pp-card>
+  @switch (stage()) {
+    @case ('loading') {
+      <pp-progress label="Reading your name" />
+    }
+    @case ('failed') {
+      <pp-notice tone="danger" heading="We couldn't read your name" announce>
+        @if (loadProblem(); as problem) {
+          <p class="text">{{ problem.title }}</p>
+        }
+        <button pp-button variant="secondary" size="sm" type="button" (click)="load()">
+          Try again
+        </button>
+      </pp-notice>
+    }
+    @default {
+      @if (saved() === null) {
+        <p class="text">
+          You don't have a name yet, so the posts you write don't show one. Add yours here.
+        </p>
+      }
+      @if (feedback().notice; as notice) {
+        <pp-notice tone="danger" announce>{{ notice }}</pp-notice>
+      }
+      @if (note(); as note) {
+        <pp-notice [tone]="note.tone" announce>{{ note.text }}</pp-notice>
+      }
+      <form class="form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+        <pp-field
+          label="Your name"
+          hint="Shown exactly as you type it. Empty the box and save to go back to having no name."
+          optional
+          [error]="feedback().fields.displayName"
+        >
+          <input
+            pp-text-field
+            type="text"
+            autocomplete="nickname"
+            data-field="displayName"
+            formControlName="displayName"
+            [attr.maxlength]="maxName"
+          />
+        </pp-field>
+        <div class="actions">
+          <button pp-button variant="primary" type="submit" [busy]="busy()">Save</button>
+          @if (unsaved()) {
+            <button pp-button variant="quiet" type="button" (click)="undo()">Undo changes</button>
+          }
+        </div>
+      </form>
+    }
+  }
+</pp-card>
+
+<pp-dialog
+  [open]="leaving()"
+  (openChange)="leaveClosed($event)"
+  heading="Your name isn't saved yet"
+  kind="alert"
+>
+  <p class="text">{{ leaveWords() }}</p>
+  <div ppDialogActions class="buttons">
+    <button pp-button variant="primary" ppInitialFocus (click)="answer(false)">
+      Stay on this page
+    </button>
+    <button pp-button (click)="answer(true)">Leave anyway</button>
+  </div>
+</pp-dialog>

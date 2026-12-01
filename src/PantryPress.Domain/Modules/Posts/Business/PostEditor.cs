@@ -93,6 +93,22 @@ internal static class PostEditor
     }
 
     /// <summary>
+    /// Takes <paramref name="post"/> out of the trash at <paramref name="slug"/> - the address the put-back settled on
+    /// (PP5.21), its own or another - and nothing else: not its words, not its byline, not what it is filed under, and not
+    /// where it stands with its readers. Whether the post moved, and so whether the put-back owes a revision, is what it
+    /// answers; putting back is not an edit, so <c>UpdatedAt</c> stays where the last save left it either way.
+    /// </summary>
+    public static bool PutBack(Post post, string slug)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(slug);
+        var moved = !string.Equals(post.Slug, slug, StringComparison.Ordinal);
+        post.Slug = slug;
+        post.DeletedAt = null;
+        return moved;
+    }
+
+    /// <summary>
     /// The rows that file <paramref name="post"/> under the words <paramref name="edit"/> names, in the blogger's order:
     /// the categories counted from 0, then the tags counted from 0, because a position belongs to a kind and the kind is
     /// the word's, not the row's (PP5.5).

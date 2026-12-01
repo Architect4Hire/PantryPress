@@ -32,6 +32,25 @@ internal sealed class UpdatePostRequestValidator : AbstractValidator<UpdatePostR
     }
 }
 
+/// <summary>
+/// A put-back (PP5.21): the address it asks for, held to exactly the shape and the reserved words a save's is, and never
+/// both an address and a request for a new one.
+/// </summary>
+internal sealed class RestorePostRequestValidator : AbstractValidator<RestorePostRequest>
+{
+    public RestorePostRequestValidator() =>
+        RuleFor(r => r).Custom((request, context) =>
+        {
+            if (request.Slug is not null && request.DeriveSlug is true)
+            {
+                context.AddFailure(new ValidationFailure(PostMessages.SlugField, PostMessages.PutBackAddressTwice));
+                return;
+            }
+
+            PostContentRules.CheckSlug(request.Slug, PostMessages.SlugField, context.AddFailure);
+        });
+}
+
 /// <summary>A page of a site's posts: a size inside the contract's ceiling, a cursor this server made, and a real status.</summary>
 internal sealed class ListPostsQueryValidator : AbstractValidator<ListPostsQuery>
 {
@@ -102,6 +121,31 @@ internal sealed class ListPostAuthorsQueryValidator : AbstractValidator<ListPost
 /// </summary>
 internal static class PostContentRules
 {
+    /// <summary>
+    /// The one rule for an address a caller <b>sent</b>, wherever it was sent from - a create, a save, or a put-back
+    /// (PP5.21) - so all three refuse the same addresses with the same sentences. None is no address asked for, which is
+    /// each caller's own to make sense of. Pure.
+    /// </summary>
+    public static void CheckSlug(string? slug, string path, Action<ValidationFailure> addFailure)
+    {
+        ArgumentNullException.ThrowIfNull(addFailure);
+        if (slug is null)
+        {
+            return;
+        }
+
+        // The shape is checked before anything else is done with the address, and the shape is what checks for ASCII,
+        // so no look-alike letter is ever folded into a real one (PP2.8's lesson, PP5.3's column).
+        if (!PostSlugs.IsWellFormed(slug))
+        {
+            addFailure(new ValidationFailure(path, PostSlugs.InvalidMessage));
+        }
+        else if (PostSlugs.IsReserved(slug))
+        {
+            addFailure(new ValidationFailure(path, PostSlugs.ReservedMessage));
+        }
+    }
+
     public static void Check(PostContent content, string prefix, Action<ValidationFailure> addFailure)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -136,7 +180,7 @@ internal static class PostContentRules
             PostMessages.ExcerptBlank,
             PostMessages.MetaDescriptionTooLong);
 
-        Slug(content.Slug, prefix + PostMessages.SlugField);
+        CheckSlug(content.Slug, prefix + PostMessages.SlugField, addFailure);
         CanonicalUrl(content.CanonicalUrl, prefix + "canonicalUrl");
         Author(content.AuthorId, prefix + PostMessages.AuthorField);
         Terms(content.CategoryIds, prefix + PostMessages.CategoryField, PostLimits.MaxCategoriesPerPost, PostMessages.TooManyCategories, PostMessages.CategoryTwice);
@@ -176,25 +220,6 @@ internal static class PostContentRules
             else if (!PostMessages.BeReadable(value))
             {
                 Fail(path, PostMessages.Unreadable);
-            }
-        }
-
-        void Slug(string? slug, string path)
-        {
-            if (slug is null)
-            {
-                return;
-            }
-
-            // The shape is checked before anything else is done with the address, and the shape is what checks for ASCII,
-            // so no look-alike letter is ever folded into a real one (PP2.8's lesson, PP5.3's column).
-            if (!PostSlugs.IsWellFormed(slug))
-            {
-                Fail(path, PostSlugs.InvalidMessage);
-            }
-            else if (PostSlugs.IsReserved(slug))
-            {
-                Fail(path, PostSlugs.ReservedMessage);
             }
         }
 

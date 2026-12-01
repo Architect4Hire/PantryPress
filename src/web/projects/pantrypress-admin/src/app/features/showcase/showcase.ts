@@ -26,7 +26,7 @@ import {
   PpFieldset,
   PpIcon,
   PpIconButton,
-  PpIconName,
+  PP_ICON_NAMES,
   PpList,
   PpNotice,
   PpPageHeader,
@@ -103,31 +103,8 @@ type PageMode = 'auto' | 'light' | 'dark';
 export class Showcase {
   protected readonly panels = [new ShowcasePanel('light'), new ShowcasePanel('dark')] as const;
 
-  protected readonly iconNames: readonly PpIconName[] = [
-    'sites',
-    'overview',
-    'recipes',
-    'posts',
-    'pages',
-    'media',
-    'design',
-    'settings',
-    'members',
-    'plus',
-    'search',
-    'external',
-    'sign-out',
-    'arrow-right',
-    'selector',
-    'bold',
-    'italic',
-    'link',
-    'undo',
-    'redo',
-    'list-bulleted',
-    'list-numbered',
-    'quote',
-  ];
+  // The library's own list, so the gallery documents every icon there is (design-system.md).
+  protected readonly iconNames = PP_ICON_NAMES;
 
   protected readonly pageModes: readonly PpRadioOption<PageMode>[] = [
     { value: 'auto', label: 'Follow this device' },

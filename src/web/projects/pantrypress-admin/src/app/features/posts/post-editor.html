@@ -18,6 +18,9 @@
     @if (loading().kind === 'ready' && !isNew()) {
       <button pp-button size="sm" (click)="openHistory()">History</button>
     }
+    @if (canDelete()) {
+      <button pp-button size="sm" variant="quiet" (click)="askToDelete()">Delete</button>
+    }
     @if (canPublish()) {
       <button pp-button size="sm" variant="primary" (click)="openPublish()">
         {{ submits() ? 'Submit' : 'Publish' }}
@@ -74,9 +77,24 @@
         @case ('deleted') {
           <pp-notice tone="info" heading="This post is in the trash" announce>
             <p class="text">Put it back to make changes. Its words are all kept.</p>
-            <button pp-button size="sm" [busy]="restoring()" (click)="restore()">
-              Put it back
-            </button>
+            <div class="buttons">
+              @if (addressTaken()) {
+                <!-- Its own address went to another post while it was in here, so a nearby one is the way back (PP5.21). -->
+                <button
+                  pp-button
+                  size="sm"
+                  variant="primary"
+                  [busy]="restoring()"
+                  (click)="restore({ derive: true })"
+                >
+                  Put it back at a new address
+                </button>
+              } @else {
+                <button pp-button size="sm" [busy]="restoring()" (click)="restore()">
+                  Put it back
+                </button>
+              }
+            </div>
           </pp-notice>
         }
         @case ('gone') {
@@ -208,8 +226,56 @@
                 [readonly]="locked()"
               ></textarea>
             </pp-field>
-            <p class="note">{{ byline() }}</p>
             <p class="note">Featured and pinnable images arrive with your photo library.</p>
+          </section>
+        </pp-card>
+
+        <pp-card>
+          <section class="section" aria-labelledby="post-byline-heading">
+            <h2 class="section-heading" id="post-byline-heading">Who it's by</h2>
+            @if (canChooseWriter() && !isNew()) {
+              @if (writers().kind === 'failed') {
+                <pp-notice tone="info" announce>
+                  <p class="text">
+                    The people who write here couldn't be loaded. You can still give this post to
+                    yourself, and it keeps the writer it has.
+                  </p>
+                  <button pp-button size="sm" (click)="retryWriters()">Try again</button>
+                </pp-notice>
+              }
+              @if (writers().kind === 'loading') {
+                <p class="note" role="status">Loading the people who write here…</p>
+              }
+              <pp-field label="Writer" [hint]="writerHint()" [error]="error('authorId')">
+                <select pp-select formControlName="authorId" data-field="authorId">
+                  @for (writer of writerOptions(); track writer.value) {
+                    <option [value]="writer.value">{{ writer.label }}</option>
+                  }
+                </select>
+              </pp-field>
+              <p class="note">
+                Each name is that writer's own.
+                <a class="link" [routerLink]="accountPath">Change yours</a>.
+              </p>
+            } @else {
+              <p class="note">{{ byline() }}</p>
+              @if (error('authorId'); as message) {
+                <pp-notice tone="danger" announce>
+                  <p class="text">{{ message }}</p>
+                </pp-notice>
+              }
+              <p class="note">
+                @if (canChooseWriter()) {
+                  You can give it to someone else once it's saved.
+                } @else {
+                  {{ whoChooses }}
+                }
+                <!-- The link answers "my name is wrong here", so it belongs only where the name is the reader's own. -->
+                @if (bylineIsMine()) {
+                  <a class="link" [routerLink]="accountPath">Change your name</a>.
+                }
+              </p>
+            }
           </section>
         </pp-card>
 
@@ -424,6 +490,30 @@
     <button pp-button ppInitialFocus [disabled]="restoringVersion()" (click)="confirmClosed(false)">
       Cancel
     </button>
+  </div>
+</pp-dialog>
+
+<pp-dialog
+  [open]="askingDelete() !== null"
+  (openChange)="closeDelete($event)"
+  [heading]="
+    askingDelete() === 'take-down' ? 'Take this post down first' : 'Move this post to the trash?'
+  "
+  kind="alert"
+>
+  <p class="text">{{ deleteWords() }}</p>
+  <div ppDialogActions class="buttons">
+    @if (askingDelete() === 'take-down') {
+      <button pp-button variant="primary" (click)="showWhatToDo()">See what to do</button>
+      <button pp-button ppInitialFocus (click)="closeDelete(false)">Close</button>
+    } @else {
+      <button pp-button variant="primary" [busy]="deleting()" (click)="deletePost()">
+        Move to trash
+      </button>
+      <button pp-button ppInitialFocus [disabled]="deleting()" (click)="closeDelete(false)">
+        Cancel
+      </button>
+    }
   </div>
 </pp-dialog>
 

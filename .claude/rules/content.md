@@ -47,8 +47,17 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
   title counts up to the first free address, and `ReservedPostSlugs` (code-only, versioned) keeps the words the public site
   answers on at the root, which PP8 extends with each route it adds.
 - Deleting a draft is a soft delete (`DeletedAt`), because history is append-only: the row stays, `UX_Posts_Slug` is
-  filtered on the posts that are not deleted so the address is released, and restoring one needs that address free again.
+  filtered on the posts that are not deleted so the address is released, and restoring one needs an address free again.
   Only a `Draft` or an `Unpublished` post is deleted; a post readers see, or are about to, is unpublished first (PP5.14).
+- A put-back settles **one** address (PP5.21), the way a save settles one: its own when that is still free and still an
+  address a post may hold - a redirect leading from it is no obstacle, as none is to a save keeping the address its post
+  already has - the one the caller sent, never moved for them and checked against posts alone (`post-slug-taken` when
+  another post has it), or, when the caller asks for a new one, the first free address **counting up** from its own, and
+  that counting passes over the site's own words, the addresses its posts hold, and the ones its redirects lead from. A
+  put-back that asks for nothing is the answer it always was. Landing somewhere new writes the draft revision that
+  address change owes, so history never claims an address the post no longer has; it writes no redirect, because the
+  address a 301 is owed from is the one readers were last shown, which the next publish compares. A put-back of a post
+  that is **not** in the trash changes nothing, whatever it asks for: moving a live post's address is the editor's.
 - One lock, one token. Every save of a post takes its row lock and moves its row in the same transaction - its words, its
   byline, and the words it is filed under are all guarded by its one version - and writes its draft revision there too, so
   the working copy and its history are never half a save apart. A stale version is `post-changed`, never last-write-wins.

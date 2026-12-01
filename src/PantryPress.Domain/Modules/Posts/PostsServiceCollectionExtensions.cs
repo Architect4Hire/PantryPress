@@ -18,7 +18,8 @@ public static class PostsServiceCollectionExtensions
     /// edge; the post's table (PP5.3), which the model picks up from its configuration; a post's draft history
     /// (PP5.4) through <see cref="IPostRevisionsFacade"/>, on the request's site; and a site's categories and tags
     /// (PP5.5) through <see cref="IPostTermsFacade"/>, whose routes this host serves; and a site's posts as its members
-    /// write them (PP5.6) through <see cref="IPostsFacade"/>, whose routes this host serves too; and a post's publish
+    /// write them (PP5.6) through <see cref="IPostsFacade"/>, whose routes this host serves too - a put-back among them,
+    /// which may take a new address when the old one was taken while the post was in the trash (PP5.21); and a post's publish
     /// readiness (POST-006; PP5.13) through <see cref="IPostReadinessFacade"/>, which asks Accounts whether the caller may
     /// publish and Recipes what its cards' recipes lack; and publishing and taking down (PP5.14) through
     /// <see cref="IPostPublishingFacade"/>, which freezes the cards' recipes through Recipes and stages the page build's
@@ -64,6 +65,7 @@ public static class PostsServiceCollectionExtensions
         services.AddScoped<IValidator<PostContent>, PostContentValidator>();
         services.AddScoped<IValidator<UpdatePostRequest>, UpdatePostRequestValidator>();
         services.AddScoped<IValidator<ListPostsQuery>, ListPostsQueryValidator>();
+        services.AddScoped<IValidator<RestorePostRequest>, RestorePostRequestValidator>();
         services.AddScoped<IPostsFacade, PostsFacade>();
         services.AddScoped<PostChecklist>();
         services.AddScoped<IPostReadinessFacade, PostReadinessFacade>();

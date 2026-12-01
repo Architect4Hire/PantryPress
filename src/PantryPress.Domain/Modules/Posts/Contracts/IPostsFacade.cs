@@ -85,15 +85,49 @@ public interface IPostsFacade
     Task<Result> DeleteAsync(AccountId account, string siteSlug, PostId post, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Takes the post out of the trash, with the words and the filing it had. Restoring a post that is not in the trash
-    /// changes nothing. Its web address has to be free: <see cref="PostErrors.PostSlugTaken"/> when another post took it
-    /// while this one was deleted - and because nothing in the trash is edited, the way out is to move <b>that</b> post to
-    /// another address, or delete it, and then put this one back. A post in the trash keeping an address it cannot be given
-    /// back is the one rough edge of releasing the address at all; PP5.11's screen says which post holds it, and a restore
-    /// that could take a new address with it is PP5.15's to weigh against the redirect it would owe.
+    /// Takes the post out of the trash, with the words and the filing it had, and answers with the post as it now stands -
+    /// its address above all, which the put-back may have had to settle (PP5.21). Putting back a post that is <b>not</b> in
+    /// the trash changes nothing, whatever <paramref name="request"/> asks for: a put-back is never a second way to move a
+    /// live post's address, which is the editor's own.
+    /// <para>
+    /// Its address was released when it was deleted, so one has to be settled for it again, the way a save settles one: the
+    /// post's own when it is still free, the one <paramref name="request"/> sends, or - when it asks for a new one - the
+    /// first free address counting up from the post's own. <see cref="PostErrors.PostSlugTaken"/> when another post holds
+    /// the address asked for, and for a put-back that asked for nothing and found its own address taken, which is still
+    /// today's answer to a body-less call.
+    /// </para>
+    /// <para>
+    /// A put-back that lands somewhere new writes the draft revision that address change owes, under the same coalescing a
+    /// save follows, so the post's words and its history never disagree about where it is. It owes no redirect: the address
+    /// a 301 is owed from is the one readers were last shown - the latest published revision's - so a post never published
+    /// owes none at all, and one that was gets its redirect when it is next published (POST-007; PP5.15).
+    /// </para>
     /// </summary>
-    Task<Result> RestoreAsync(AccountId account, string siteSlug, PostId post, CancellationToken cancellationToken);
+    Task<Result<PostDetail>> RestoreAsync(
+        AccountId account,
+        string siteSlug,
+        PostId post,
+        RestorePostRequest? request,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// What a put-back asks for the post's address (POST-007; PP5.21). Every field is optional, and no body at all is the
+/// put-back that asks for nothing: the post goes back to its own address, or hears that another post has it.
+/// </summary>
+/// <param name="Slug">
+/// The address to put the post back at, in place of its own: 1 to 100 lower-case ASCII letters, digits, and single
+/// hyphens, and not one of the words the blog keeps for its own pages. An address a caller sends is never moved for them -
+/// another post holding it is <see cref="PostErrors.PostSlugTaken"/> - and it is accepted even where a redirect of the
+/// blog's leads from it, exactly as a save accepts one.
+/// </param>
+/// <param name="DeriveSlug">
+/// True to have the server settle the address instead: the post's own when it is free, and otherwise the first free one
+/// counting up from it - <c>lemon-tart</c>, then <c>lemon-tart-2</c>, <c>lemon-tart-3</c> - passing over the blog's own
+/// words, the addresses its posts hold, and the ones its redirects lead from. Not to be sent with
+/// <paramref name="Slug"/>: one address is settled, by the caller or by the server, never both.
+/// </param>
+public sealed record RestorePostRequest(string? Slug, bool? DeriveSlug);
 
 /// <summary>
 /// The whole of a post as a caller sends it (POST-004; PP5.6). A save replaces the working copy with it, so anything left
@@ -206,7 +240,9 @@ public sealed record ListPostsQuery(
 /// <param name="UpdatedAt">When its working copy was last saved (UTC).</param>
 /// <param name="Revision">
 /// What the save that answered with this did to the post's history (POST-003): a version kept, a save that belongs with
-/// the last one, or nothing to keep. None on a read, which writes no history.
+/// the last one, or nothing to keep. None on a read, which writes no history, and none on a put-back that came back to
+/// the post's own address, which changed nothing of it; a put-back that landed somewhere new answers as a save does
+/// (PP5.21).
 /// </param>
 public sealed record PostDetail(
     Guid Id,

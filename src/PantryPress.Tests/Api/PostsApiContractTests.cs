@@ -20,7 +20,8 @@ public sealed class PostsApiContractTests
         { OnePost, "get", ["200", "401", "404", "413", "429", "500", "502", "504"] },
         { OnePost, "put", ["200", "400", "401", "403", "404", "409", "413", "415", "422", "429", "500", "502", "504"] },
         { OnePost, "delete", ["204", "400", "401", "403", "404", "409", "413", "422", "429", "500", "502", "504"] },
-        { Restore, "post", ["204", "400", "401", "403", "404", "409", "413", "422", "429", "500", "502", "504"] },
+        // 415 since PP5.21: the put-back takes a body now, optional though it is.
+        { Restore, "post", ["200", "400", "401", "403", "404", "409", "413", "415", "422", "429", "500", "502", "504"] },
     };
 
     [Theory]
@@ -116,12 +117,62 @@ public sealed class PostsApiContractTests
         Assert.Contains("post-not-draft", Description(delete, "409"), StringComparison.Ordinal);
         Assert.Contains("changes nothing and answers 204", delete.GetProperty("description").GetString(), StringComparison.Ordinal);
         Assert.Contains("post-slug-taken", Description(restore, "409"), StringComparison.Ordinal);
-        Assert.Contains("changes nothing and answers 204", restore.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.Contains("changes nothing, whatever the body asks for", restore.GetProperty("description").GetString(), StringComparison.Ordinal);
 
-        // Nothing in the trash is edited, so the way out of a taken address is to move the other post: advice that told a
-        // blogger to re-address this one would be a closed loop with the save's own refusal.
-        Assert.Contains("move that other post", Description(restore, "409"), StringComparison.Ordinal);
-        Assert.Contains("A post in the trash cannot be edited", Description(restore, "409"), StringComparison.Ordinal);
+        // PP5.21: the way out of a taken address is now the put-back's own - another address, sent or settled here - and
+        // moving the post that holds it is the other way, since nothing in the trash is edited.
+        var takenBack = Description(restore, "409");
+        Assert.Contains("put it back at another address", takenBack, StringComparison.Ordinal);
+        Assert.Contains("move that other post", takenBack, StringComparison.Ordinal);
+        Assert.Contains("Nothing in the trash is edited", takenBack, StringComparison.Ordinal);
+    }
+
+    // PP5.21: a put-back settles one address, and the document says which three ways it can be settled, what each refuses,
+    // and that the body is optional - a client written from this document must be able to send nothing at all.
+    [Fact]
+    public async Task Putting_back_says_how_its_address_is_settled()
+    {
+        using var document = await AdminDocumentAsync();
+        var restore = document.RootElement.GetProperty("paths").GetProperty(Restore).GetProperty("post");
+        var description = restore.GetProperty("description").GetString() ?? string.Empty;
+
+        Assert.Contains("send nothing to have it back at its own", description, StringComparison.Ordinal);
+        Assert.Contains("never moved for you", description, StringComparison.Ordinal);
+        Assert.Contains("first free address counting up from its own", description, StringComparison.Ordinal);
+        Assert.Contains("not both", description, StringComparison.Ordinal);
+
+        Assert.Contains("deriveSlug false says nothing", description, StringComparison.Ordinal);
+
+        // The redirect a moved post owes is the publish's, not the put-back's (POST-007; PP5.15).
+        Assert.Contains("when it is next published, not here", description, StringComparison.Ordinal);
+
+        // A put-back that moved the post changed one of its words, so it answers about history as a save does.
+        Assert.Contains("revision says what it kept", description, StringComparison.Ordinal);
+
+        // And it takes a body, so the binder's own refusal is described here as the create's and the save's are.
+        Assert.Contains("wrong JSON kind", description, StringComparison.Ordinal);
+
+        // What the 400 refuses, each in the caller's own words.
+        var invalid = Description(restore, "400");
+        Assert.Contains("one the blog keeps for its own pages", invalid, StringComparison.Ordinal);
+        Assert.Contains("both a slug and deriveSlug", invalid, StringComparison.Ordinal);
+        Assert.Contains("every address along the post's own already taken", invalid, StringComparison.Ordinal);
+
+        // A refusal is an answer a key replays, so a corrected put-back needs a key of its own (PP1.9), as the save says.
+        Assert.Contains("a new Idempotency-Key", invalid, StringComparison.Ordinal);
+        Assert.Contains("a new Idempotency-Key", Description(restore, "409"), StringComparison.Ordinal);
+
+        // The body is the one the client is written from, and sending none is the put-back that asks for nothing.
+        Assert.Equal(
+            ["slug", "deriveSlug"],
+            Properties(document.RootElement.GetProperty("components").GetProperty("schemas"), "RestorePostRequest"));
+        Assert.False(restore.GetProperty("requestBody").TryGetProperty("required", out var required) && required.GetBoolean());
+
+        // And the answer is the post itself, so a caller learns the address its put-back settled on without reading again.
+        Assert.Contains(
+            "PostDetail",
+            restore.GetProperty("responses").GetProperty("200").GetRawText(),
+            StringComparison.Ordinal);
     }
 
     // The limits are written out by hand in the descriptions, since an attribute cannot build them; this keeps them true.

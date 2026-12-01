@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using PantryPress.ApiService.Hosting;
 using PantryPress.ApiService.Http;
@@ -212,28 +213,49 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
         ForAccount(account => posts.DeleteAsync(account, siteSlug, new PostId(postId), cancellationToken), NoContentOr);
 
     /// <summary>
-    /// Takes the post out of the trash, with the words and the filing it had. Putting back a post that is not in the trash
-    /// changes nothing.
+    /// Takes the post out of the trash, with the words and the filing it had, at its own web address or at another, and
+    /// answers with the post as it now stands. Putting back a post that is not in the trash changes nothing.
     /// </summary>
     [HttpPost(One + "/restore")]
     [Authorize(Policy = SitePolicies.SiteAuthor)]
     [Idempotent]
     [EnableRateLimiting(ApiRateLimits.PostSave)]
-    [EndpointDescription("Safe to retry: putting back a post that is not in the trash changes nothing and answers 204 again.")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, ApiProblems.ContentType, Description = KeyInvalid)]
+    [EndpointDescription(
+        "The post comes back with the words and the filing it had, and the answer is the post as it now stands - its "
+        + "slug above all, which the put-back may have had to settle. Its address was freed when it went to the trash, so "
+        + "send nothing to have it back at its own; send slug to put it back at that address, which is never moved for you; "
+        + "or send deriveSlug true to have the first free address counting up from its own - its own, then -2, -3 - passing "
+        + "over the words the blog keeps for its own pages, the addresses its posts hold, and the ones its redirects lead "
+        + "from. Send one or the other, not both; deriveSlug false says nothing, exactly as leaving it out does. A post "
+        + "that was published before owes a redirect from the address readers were last shown, and leaves it behind when "
+        + "it is next published, not here. A put-back that lands somewhere new changed one of the post's words, so "
+        + "revision says what it kept of it, as a save's answer does; one that comes back where it was keeps nothing. "
+        + "Safe to retry: putting back a post that is not in the trash changes nothing, whatever the body asks for, and "
+        + "answers the post again. " + Binder)]
+    [ProducesResponseType<PostDetail>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        ApiProblems.ContentType,
+        Description = "validation-failed, at slug: a web address that is not 1 to 100 lower-case letters, digits, and "
+            + "single hyphens, or that is one the blog keeps for its own pages; both a slug and deriveSlug, since one "
+            + "address is settled, by you or by us, never both; or - for a put-back that asked us to settle one - every "
+            + "address along the post's own already taken, which asks for one of your own. Send a corrected put-back with "
+            + "a new Idempotency-Key, since this answer is replayed for the old one. " + KeyInvalid)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, ApiProblems.ContentType, Description = PostMissing)]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status409Conflict,
         ApiProblems.ContentType,
-        Description = "post-slug-taken: another post took this one's web address while it was in the trash. A post in the "
-            + "trash cannot be edited, so move that other post to a different address - or delete it - and then put this one "
-            + "back. " + KeyInUse)]
+        Description = "post-slug-taken: another post holds the web address this one asked for - the address it had, when "
+            + "the put-back asked for nothing, or the one it sent. Nothing in the trash is edited, so put it back at "
+            + "another address instead, or move that other post to a different address - or delete it - and then put this "
+            + "one back; either way send the new put-back with a new Idempotency-Key, since this answer is replayed for "
+            + "the old one. " + KeyInUse)]
     public Task<IActionResult> Restore(
         string siteSlug,
         [Description(PostIdDescription)] Guid postId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RestorePostRequest? request,
         CancellationToken cancellationToken) =>
-        ForAccount(account => posts.RestoreAsync(account, siteSlug, new PostId(postId), cancellationToken), NoContentOr);
+        ForAccount(account => posts.RestoreAsync(account, siteSlug, new PostId(postId), request, cancellationToken), OkOr);
 
     private async Task<IActionResult> ForAccount<TResult>(
         Func<AccountId, Task<TResult>> call,

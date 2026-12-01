@@ -49,11 +49,17 @@ public sealed class PostAuthorsApiContractTests
             Description(get, "400"),
             StringComparison.Ordinal);
 
+        var limit = get.GetProperty("parameters").EnumerateArray()
+            .Single(p => p.GetProperty("name").GetString() == "limit");
         Assert.Contains(
             $"Missing means {PostLimits.DefaultAuthorPageSize}",
-            get.GetProperty("parameters").EnumerateArray()
-                .Single(p => p.GetProperty("name").GetString() == "limit").GetProperty("description").GetString(),
+            limit.GetProperty("description").GetString(),
             StringComparison.Ordinal);
+
+        // api-contract.md's ceiling, and the number the admin client sends as a literal of its own: PP5.20's byline
+        // picker asks for 100 a page. The parameter carries no range of its own - the rule is the validator's, said in
+        // the 400 above - so this is what stands between lowering the ceiling and refusing every one of those loads.
+        Assert.Equal(100, PostLimits.MaxAuthorPageSize);
 
         var description = get.GetProperty("description").GetString() ?? string.Empty;
         Assert.Contains("the owner's alone", description, StringComparison.Ordinal);
@@ -72,6 +78,12 @@ public sealed class PostAuthorsApiContractTests
         Assert.Equal(["items", "nextCursor"], Properties(schemas, "PostAuthorPage"));
         Assert.Contains("uuid", Property(schemas, "PostAuthor", "id"), StringComparison.Ordinal);
         Assert.Contains("\"null\"", Property(schemas, "PostAuthor", "name"), StringComparison.Ordinal);
+
+        // The page's own shape, which a client reads a page by: an array of these, and a cursor that is null on the
+        // last page - how it tells "nothing more" from an answer it cannot read.
+        Assert.Contains("PostAuthor", Property(schemas, "PostAuthorPage", "items"), StringComparison.Ordinal);
+        Assert.Contains("\"array\"", Property(schemas, "PostAuthorPage", "items"), StringComparison.Ordinal);
+        Assert.Contains("\"null\"", Property(schemas, "PostAuthorPage", "nextCursor"), StringComparison.Ordinal);
 
         foreach (var schema in new[] { "PostDetail", "PostSummary" })
         {

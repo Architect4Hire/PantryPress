@@ -28,7 +28,10 @@
     </header>
     <pp-drawer heading="Menu" side="start" dismissible [(open)]="menuOpen">
       <ng-container [ngTemplateOutlet]="navigation" />
-      <div class="drawer-account"><ppa-account-menu layout="inline" /></div>
+      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -- a click that bubbles up from a link, which has its own keys -->
+      <div class="drawer-account" (click)="chosen($event)">
+        <ppa-account-menu layout="inline" />
+      </div>
     </pp-drawer>
   }
   <main #main id="main" class="main" tabindex="-1">
