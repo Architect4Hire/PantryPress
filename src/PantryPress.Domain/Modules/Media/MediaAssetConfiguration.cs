@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using PantryPress.Domain.Modules.Accounts.Contracts;
 using PantryPress.Domain.Modules.Media.Contracts;
 
 namespace PantryPress.Domain.Modules.Media;
@@ -119,6 +120,11 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
         builder.Property(m => m.AltText).HasMaxLength(MediaLimits.MaxAltTextLength);
         builder.Property(m => m.Caption).HasMaxLength(MediaLimits.MaxCaptionLength);
         builder.Property(m => m.Credit).HasMaxLength(MediaLimits.MaxCreditLength);
+
+        // Who uploaded it is settled with the rest of what the photo is, except that erasing the account clears it (PP19.11a),
+        // which that prompt does as a bulk update, past this rule, as with a recipe's maker.
+        Settled(builder.Property(m => m.CreatedByAccountId)
+            .HasConversion(id => id!.Value.Value, value => new AccountId(value)));
 
         builder.Property(m => m.Version).IsRowVersion();
     }

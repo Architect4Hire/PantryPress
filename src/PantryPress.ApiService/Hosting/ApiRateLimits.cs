@@ -140,6 +140,20 @@ public sealed class ApiRateLimitOptions
     public int PostPublishesPerAccountPerMinute { get; set; } = 30;
 
     /// <summary>
+    /// Photos one signed-in account may upload in a minute (MED-001; PP6.2), across its sites. Each is up to 20 MB streamed to
+    /// storage, so it has an allowance of its own; twenty a minute is a person choosing a handful of photos at once, several
+    /// times over. How much a site may keep is its quota's (PP6.8). Counted before a byte of the photo is read.
+    /// </summary>
+    public int PhotoUploadsPerAccountPerMinute { get; set; } = 20;
+
+    /// <summary>
+    /// Photo uploads one signed-in account may have streaming at once (PP6.2). Each holds a few mebibytes of buffers until its
+    /// last byte is stored, so a slow client - or several - may not pin more than this many; the rest are refused at once
+    /// rather than queued, and told to try again shortly.
+    /// </summary>
+    public int PhotoUploadsAtOncePerAccount { get; set; } = 2;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
@@ -152,7 +166,8 @@ public sealed class ApiRateLimitOptions
     /// which it still clears. The history list and a restore spend the post read and save allowances. PP5.13's readiness checks
     /// (30) bring it to about 1,040, and PP5.14's publishes (30) to about 1,070, which it still clears. PP5.16's schedule
     /// and cancel spend the publishes' allowance, so the sum stays about 1,070, as do PP5.17's submit, approve, and return;
-    /// its review policy spends the member changes'. PP5.19's list of people a post may be by spends the post reads'.
+    /// its review policy spends the member changes'. PP5.19's list of people a post may be by spends the post reads'. PP6.2's
+    /// photo uploads (20) bring it to about 1,090, which it still clears.
     /// </summary>
     public int SiteLookupsPerAccountPerMinute { get; set; } = 1_100;
 
@@ -197,6 +212,7 @@ internal static class ApiRateLimits
     public const string PostCompare = "posts-compare";
     public const string PostReadiness = "posts-readiness";
     public const string PostPublish = "posts-publish";
+    public const string PhotoUpload = "media-upload";
 
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
@@ -217,6 +233,7 @@ internal static class ApiRateLimits
                     && o.PostReadsPerAccountPerMinute > 0 && o.PostSavesPerAccountPerMinute > 0
                     && o.PostCreatesPerAccountPerMinute > 0 && o.PostComparesPerAccountPerMinute > 0
                     && o.PostReadinessChecksPerAccountPerMinute > 0 && o.PostPublishesPerAccountPerMinute > 0
+                    && o.PhotoUploadsPerAccountPerMinute > 0 && o.PhotoUploadsAtOncePerAccount > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -397,6 +414,20 @@ internal static class ApiRateLimits
                 return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PostPublishesPerAccountPerMinute));
             });
 
+            // A site's photo uploads (PP6.2), per account, on their own allowance - each streams up to 20 MB to storage - and
+            // only so many at once, since each holds its buffers until its last byte is stored.
+            options.AddPolicy(PhotoUpload, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.Get(AccountKey(context), _ => RateLimiter.CreateChained(
+                    new FixedWindowRateLimiter(PerMinute(limits.PhotoUploadsPerAccountPerMinute)),
+                    new ConcurrencyLimiter(new ConcurrencyLimiterOptions
+                    {
+                        PermitLimit = limits.PhotoUploadsAtOncePerAccount,
+                        QueueLimit = 0,
+                    })));
+            });
+
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);
         });
         services.AddSingleton<SiteLookupLimiter>();
@@ -435,10 +466,11 @@ internal static class ApiRateLimits
     {
         var response = context.Response;
         response.StatusCode = StatusCodes.Status429TooManyRequests;
-        if (lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-        {
-            response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-        }
+        // A window says when it opens again; a limit on how many run at once cannot (PP6.2's uploads), so it says a few
+        // seconds - every 429 carries one (api-contract.md).
+        response.Headers.RetryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture)
+            : "5";
 
         // Through Results.Problem, as RequestLimits writes its 413: the problem details service writes nothing for an Accept
         // that names neither JSON nor */*, and a refusal is still owed its problem document (api-contract.md; PP2.14).

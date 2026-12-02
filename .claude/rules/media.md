@@ -3,6 +3,16 @@
 Requirements MED-001 to MED-005, PSEC-006.
 
 - Uploads go through the BFF to private staging with size limits and type sniffing. HEIC converts to JPEG.
+- An upload (PP6.2, `POST …/media`, any member) is the file's bytes as the body and its name in `fileName`, at most
+  `MediaLimits.MaxUploadBytes` (20 MiB). Its order is fixed: the name is checked before a byte is read; the type comes from
+  the first bytes alone (`MediaSniffer`: JPEG, PNG, WebP, HEIC; never the name or the content type) before anything is
+  written; the bytes stream once, counted and hashed, to `media-staging` as `{siteId}/{assetId}` (`If-None-Match: *`, never
+  replacing another's file); only then is the `Staged` row saved, with the uploader, and a save that fails takes the file
+  back out unless the row turns out to be there. A declared size over the limit is refused before a byte is read. The
+  store's own failure is 503 `photo-storage-unavailable`, never a provider exception. The staged file's site is read from
+  the entered site by `MediaUploadDataLayer`, never passed down. Nothing is decoded and nothing deduplicated. Staging is
+  private, never served, and empties itself of anything older than a week (`MediaStorage.StagingRetentionDays`, Terraform's
+  lifecycle rule). Only Media's staging gateway names the blob SDK.
 - Every file is malware-scanned before acceptance, including imports and publishing-API fetches.
 - A photo is a site-owned, private `MediaAsset` row (PP6.1) that fails closed: `Staged`, `Accepted` (scanned clean), `Ready`
   (may be used), `Rejected`. Only `Accept`, `MakeReady`, and `Reject` move it, one step at a time, and a refusal is final. Its

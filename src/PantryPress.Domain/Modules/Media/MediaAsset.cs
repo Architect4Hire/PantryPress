@@ -1,4 +1,5 @@
 using PantryPress.Domain.Managers.Tenancy;
+using PantryPress.Domain.Modules.Accounts.Contracts;
 using PantryPress.Domain.Modules.Media.Contracts;
 
 namespace PantryPress.Domain.Modules.Media;
@@ -13,9 +14,10 @@ namespace PantryPress.Domain.Modules.Media;
 /// blogger's words and focal point are theirs to change at any time.
 /// </para>
 /// <para>
-/// One site may hold the same file twice, because two copies may want different words or focal points. No account data, so
-/// erasing an account never reaches a photo. No foreign key in or out: a module never names another's entities, so what
-/// names a photo asks this module about it, and erasing a site lists this table, and its files, itself (PP19.11a).
+/// One site may hold the same file twice, because two copies may want different words or focal points. The one account it
+/// holds is who uploaded it (PP6.2), which erasing that account clears. No foreign key in or out: a module never names
+/// another's entities, so what names a photo asks this module about it, and erasing a site lists this table, and its files,
+/// itself (PP19.11a).
 /// </para>
 /// </summary>
 public sealed class MediaAsset : ISiteOwned
@@ -81,6 +83,13 @@ public sealed class MediaAsset : ISiteOwned
     public MediaStatus Status { get; private set; }
 
     public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>
+    /// The account that uploaded the photo (PP6.2), so a later rule can tell an Author's own photos apart (SITE-010; PP6.6), or
+    /// none for one no person uploaded by hand (the publishing API, an import) and once that account is erased (PP19.11a). Set
+    /// once, when the photo is made, and never moved. No foreign key to accounts, as with a recipe's maker.
+    /// </summary>
+    public AccountId? CreatedByAccountId { get; init; }
 
     public DateTimeOffset UpdatedAt { get; set; }
 

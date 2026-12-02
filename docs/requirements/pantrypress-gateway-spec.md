@@ -82,7 +82,13 @@ gateway hosts: the gateway answers either with its neutral 404 (PPL.1). **Deploy
   included, since Front Door routes those to the public site. The framework's host filtering is deliberately not
   used: its bodiless 400 would be the one answer under `/api` that is not a problem document.
 - Bodies are capped at 1 MiB, refused on the declared length before anything reads one - the gateway would otherwise
-  stream an over-sized body to ApiService and turn the refusal into a 502. `Gateway:PublicOrigin`, when set, is the
+  stream an over-sized body to ApiService and turn the refusal into a 502. One route carries more (PP6.2): a photo upload,
+  `POST /api/v1/sites/{siteSlug}/media`, whose bytes stream through to ApiService. Because the admin API's one proxy route
+  forwards it, its ceiling is a `RequestBodyAllowance` named by method and path (`GatewayRoutes.PhotoUpload`): the Media
+  module's 20 MiB limit and a mebibyte more (`RequestLimits.PhotoUploadBodyBytes`), the number ApiService holds the route to
+  with its own `[RequestSizeLimit]`. Any other method on that path, any path beside it, and every other route keep the
+  mebibyte; the upload is a write like any other to the same-origin check and antiforgery. YARP's own categories log at
+  `Warning`, because its request lines carry the query, and an upload's query carries the blogger's file name. `Gateway:PublicOrigin`, when set, is the
   origin the same-origin check compares against, so that check does not depend on proxy configuration being right.
 - The session is the gateway's own (PP1.6, `auth.md`): four routes at `/api/v1/account/session` that it answers itself
   rather than forwarding, two `__Host-` cookies (a complete session and a half-finished one waiting for a second

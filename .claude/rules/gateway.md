@@ -23,7 +23,8 @@ hosts. Locally it is `localhost`, with a catch-all to the admin dev server.
   `Set`, never append.
 - **Transport and headers.** Plain HTTP is 307 to HTTPS; HSTS (a year, `includeSubDomains`, no `preload`) outside
   Development; probes exempt. Every answer carries the PSEC-002 headers, refusals included. Bodies capped at 1 MiB on the
-  declared length.
+  declared length, but for the one route named by method and path that carries a file (`GatewayRoutes.PhotoUpload`, PP6.2:
+  `POST /api/v1/sites/{siteSlug}/media`, 21 MiB). YARP logs at `Warning`, so no request's query is logged.
 - **Session (PP1.6, `auth.md`).** Four routes at `/api/v1/account/session` answered by the gateway itself, two `__Host-`
   cookies, one typed client to `api/internal/v1`. The gateway holds no rules: it relays the API's problem document or
   answers its own 502. A half-finished session is never forwarded.

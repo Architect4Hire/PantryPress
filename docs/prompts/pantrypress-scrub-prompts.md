@@ -8100,7 +8100,7 @@ rollback.
   `dotnet test`: 6,128 of 6,128. No pending model changes. `dotnet format --verify-no-changes` on the changed files: clean.
   Admin app: 965 of 965 tests; ESLint and Prettier (line endings aside) clean on the changed files.
 
-### PP6.2 Upload to staging
+### PP6.2 Upload to staging - done
 
 ```text
 SCOPE: Add direct upload to a private staging container through the BFF with type sniffing and size limits.
@@ -8117,6 +8117,91 @@ from a request. Deduplication, if any, never looks past the site. Decide whether
 today): an Author limited to their own photos needs it (SITE-010, PP6.6). Two-site: B cannot complete, overwrite, or read A's
 staged upload.
 
+*PP6.2 delivery note (2026-12-02):* the plan was approved with its ten recommendations: the body is the photo's raw bytes and
+the name a `fileName` query parameter; 20 MiB; 415 `photo-type-unsupported`; the uploader recorded; not idempotent; no
+deduplication; a 7-day staging lifecycle; its own allowance; any member, no confirmed address, not audited; no UI.
+
+- **Shipped.**
+  - `POST /api/v1/sites/{siteSlug}/media?fileName=…` (`MediaController`, `SiteAuthor`, `media-upload`). Every step runs in
+    a fixed order. The name is checked, then the declared size, both before a byte is read. The type comes from the first
+    128 bytes (`MediaSniffer`) before anything is written. The bytes stream once through `MeteredUpload`, which counts them,
+    hashes them, and stops one byte past the limit. They go to `media-staging/{siteId}/{assetId}` (`If-None-Match: *`,
+    `application/octet-stream`, `attachment`). Only then is the `Staged` row saved. The answer is
+    `{ id, fileName, type, sizeBytes, status, createdAt }`, never a hash or a place.
+  - Media: `IMediaUploadFacade`, `MediaUploadDataLayer` (it reads the entered site itself), `MediaUnitOfWork`,
+    `IMediaStaging` with `AzureBlobMediaStaging` (the only file that names the blob SDK, checked by a scan) and
+    `MediaStorageUnavailableException`, `MediaFileNames`, the validator, `MediaErrors`, `MediaStorage`, and
+    `MediaLimits.MaxUploadBytes`.
+  - `MediaAssets.CreatedByAccountId` and migration `MediaUploader` (the twenty-sixth); its rollback refuses while any
+    photo records an uploader (51032).
+  - Edge: `RequestLimits` takes a route's own ceiling from its endpoint (`[RequestSizeLimit]`) or from a method-and-path
+    `RequestBodyAllowance`, and never none. The gateway names the upload in `GatewayRoutes.PhotoUpload`. The ceiling is
+    `PhotoUploadBodyBytes` (21 MiB).
+  - Two new error kinds, `TooLarge` (413) and `UnsupportedContent` (415), on both hosts. `MediaType.WebP` is `webp` on the
+    wire.
+  - AppHost: the `media-staging` container and ApiService's `blobs` reference. Terraform: the container, the
+    `expire-staged-uploads` rule, and per-container roles.
+- **What differs from the plan.**
+  - The route's ceiling is a mebibyte above the module's limit, not one byte. The server reads a little ahead of what it
+    hands on, so with one byte its own 413 answered first.
+  - A declared size over the limit is the module's `photo-too-large`, so `request-too-large` means only the route's
+    ceiling.
+  - The 201 has no `Location` (`[CreatedWithoutLocation]`) until PP6.6's read route.
+  - A Terraform change beyond the plan: roles are now per container. The public site reads `pagedata` alone, ApiService
+    writes `media-staging` alone, and the Worker keeps the account.
+- **Found while testing.** MVC's form value providers read the whole body of a request labelled `multipart/form-data`
+  before the action ran. `[DisableFormBinding]` removes them for the route. xUnit writes theory data out as text, so a lone
+  surrogate in it arrived as U+FFFD; those cases are a `[Fact]`.
+- **From review** (`site-isolation-auditor`, `api-contract-checker`, `integration-reviewer`, `architecture-reviewer`,
+  `test-gap-analyzer`; no blockers, no isolation hole):
+  - The store's own failures, timeouts included, are a 503 `photo-storage-unavailable` with `Retry-After`, never a
+    provider exception.
+  - The SDK's retries are set: 3, with 30-second tries. There is no breaker, since a body cannot be replayed.
+  - At most 2 uploads stream at once per account. A 429 with no window says `Retry-After: 5`.
+  - A retried commit that landed recognises its own file by a mark in the file's metadata.
+  - A failed save removes the file only once the row is known absent, and a cleanup that fails never hides the save's
+    own failure. Once the file is whole, the save is not cancelled with the request.
+  - The staging data layer reads the site; no caller passes one.
+  - `fileName` is required in the document.
+  - YARP logs at `Warning`, so file names in the query are not logged.
+  - The upload's path moved from ServiceDefaults to the Gateway.
+  - The rules and specs (`gateway.md`, `aspire.md`, `media.md`, the gateway and API contract specs) and the decision log
+    were brought into step.
+  - New tests: outsiders refused on every upload shape; an asset id smuggled in the request; content types; an ignored
+    Idempotency-Key; hostile names end to end; concurrency; a body arriving a byte at a time; a cancelled upload; a cut-off
+    upload and a store that cannot be reached, against Azurite; staging stopping short; every kept name kept by the table;
+    more polyglots and the signatures' edges; every error kind's status; health without storage; and the raised ceiling
+    on real Kestrel.
+- **Recorded, not changed.**
+  - In Azure, a removed staged file stays recoverable through account versioning and soft delete; this is handed to
+    PP6.3.
+  - Uncommitted blocks of a failed upload are invisible, and the service drops them after 7 days.
+  - There is no global cap on uploads at once; this is handed to PP6.8.
+  - The gateway's own path for a chunked body far over the ceiling was not exercised through YARP: the gateway tests'
+    forwarder never reads the body.
+  - A 201 without `Location` names the request's own address under RFC 9110, until PP6.6.
+- **Hand-offs** (each written into its prompt): PP6.3, PP6.6, PP6.8, PP19.11a.
+- **Tests.**
+  - New: `Media/MediaSnifferTests`, `MediaUploadRequestValidatorTests`, `MeteredUploadTests`, `MediaUploadFacadeTests`,
+    `AzureBlobMediaStagingTests` (Azurite), `MediaStorageWiringTests`; `TwoSite/MediaUploadTwoSiteTests` (the API into
+    Azurite); `Api/PhotoUploadLimitTests`, `MediaApiContractTests`, `ErrorKindStatusTests`;
+    `Gateway/PhotoUploadGatewayTests`.
+  - The rollback test was added to `Persistence/MediaAssetSchemaTests`.
+  - Model, migration, boundary, and OpenAPI inventories were updated.
+  - Fakes: `InMemoryMediaStaging`, `ScriptedBody`.
+- **Not verified or left.**
+  - The owner's `aspire run` was up throughout and was not restarted. Its migration job may already have applied
+    `MediaUploader` to the local database, and its Azurite gets the container on its next start.
+  - Terraform was not validated (`terraform` is not installed here): run `terraform init -backend=false && terraform
+    validate` in `docs/infrastructure/terraform/pantrypress` before applying.
+  - Nothing was uploaded through a browser; there is no UI until PP6.9.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - `dotnet test`: 6,312 of 6,312.
+  - No pending model changes.
+  - `dotnet format --verify-no-changes` on the 52 changed C# files: clean, but for the line endings of an untouched
+    comment block in `AppHost.cs`.
+
 ### PP6.3 Malware scanning gate
 
 ```text
@@ -8132,6 +8217,14 @@ BEHAVIOR: Verify the current service contract, plan, wait for approval, implemen
 photo stages a `SiteScope.Current` outbox message to remove its file, found by `MediaAsset.OriginalBlobName`. A scan result
 names only a blob: the site comes from our own message or a verified sender, and the blob must be the one the row's ids give.
 `Reject` is allowed from `Ready` (a late detection): decide what a photo already published then shows.
+
+*Hand-off from PP6.2:* a staged file is `media-staging/{siteId}/{assetId}` (`MediaAsset.OriginalBlobName`), written once with `If-None-Match: *`, `application/octet-stream`, `attachment`, and read by nothing yet: `IMediaStaging` writes and removes only, so the scan adds its read (and the move to `media-originals`) to that gateway, through `MediaUploadDataLayer`. The Worker has no blob client or `blobs` reference yet (`AddMediaReferences` needs none); the scan's host brings both, and its Terraform role already exists. Anything left in staging is removed after `MediaStorage.StagingRetentionDays` (7) by the storage lifecycle rule, so a `Staged` row whose file is gone is refused, never waited on. An upload's row is saved only after its file is whole, so a `Staged` row always had a file; a crash between the two leaves a file no row names, which the same rule removes. No outbox message is staged by an upload yet: decide whether the scan is started by one (staged with the row's save) or by Defender's own event. From review: the account
+keeps versions and soft-deleted blobs (`storage.tf`), so a removed staged file - one refused as malware included - stays
+recoverable to the operator for up to the version and soft-delete windows; decide whether staging moves to containers or
+an account without them. Uncommitted blocks of an upload that failed partway are invisible to listing and are dropped by
+the service after 7 days. The staging gateway takes the site only from `MediaUploadDataLayer`, which reads the entered site;
+the scan's handler enters the site from its message and calls through the same data layer, never naming a site itself. The
+Worker keeps account-wide Contributor for this; narrow it to the containers it works in when its work is known.
 
 *Hand-off from PP6.1a:* a post that names a photo refused since is still saved, and can't be published, scheduled, or submitted
 until the photo is out (`photo-unavailable`). A publish reads the photo's row under the post's lock without locking it, so a
@@ -8184,6 +8277,8 @@ alt text changes neither.
 with. The words are refused blank by the table (none, never empty), so the validator answers first. Decide what an Author may
 change (SITE-010); see PP6.2. A delete stages the file's removal with the same save.
 
+*Hand-off from PP6.2:* `MediaAssets.CreatedByAccountId` records who uploaded each photo (none for the few made before it, and for the publishing API's and imports'), so an Author may be limited to their own here. The photo's read route is this prompt's: once it exists, the upload's 201 gains `Location` and `MediaController.Upload` drops `[CreatedWithoutLocation]` (`api-contract-spec.md`). The answer's shape is `MediaUploaded` (`id`, `fileName`, `type`, `sizeBytes`, `status`, `createdAt`); keep a read's names the same.
+
 ### PP6.7 Usage tracking and cleanup
 
 ```text
@@ -8216,6 +8311,10 @@ BEHAVIOR: Plan, wait for approval, implement.
 
 *Hand-off from PP6.1:* `SizeBytes` is the original's and stays on a refused row, whose file is gone. Say what `Staged` and
 `Rejected` rows count for.
+
+*Hand-off from PP6.2:* an upload's own concurrency is capped per account (2 at once) but not across accounts; decide with
+the quota whether a global cap on uploads streaming at once is owed, sized to ApiService's memory. An upload is refused over
+the quota before a byte of it is written: the facade already checks the name and the type first, so the quota check goes beside them, with the declared length when there is one and the bytes actually read (`MeteredUpload.BytesRead`) when there is not. Two uploads at once can each fit alone and not together; decide whether that is checked again when the row is saved.
 
 ### PP6.9 Media library UI and picker
 
@@ -10037,7 +10136,7 @@ freezes the author into an append-only revision, this paragraph must say how era
 
 *Hand-off from PP5.15:* site erasure lists `Redirects` itself (no foreign key to `Sites`) and removes its rows before `Posts`, whose key it references with `Restrict`. It holds no account data.
 
-*Hand-off from PP6.1:* site erasure lists `MediaAssets` itself (no foreign key) and removes the site's files by its `{siteId}/` folder in staging, originals, and public media, not by rows alone, since a refused photo's row no longer points at one. The table holds no account id; a file name or credit may hold a person's name.
+*Hand-off from PP6.1:* site erasure lists `MediaAssets` itself (no foreign key) and removes the site's files by its `{siteId}/` folder in staging, originals, and public media, not by rows alone, since a refused photo's row no longer points at one. The table holds no account id; a file name or credit may hold a person's name. *PP6.2 changed that:* `MediaAssets.CreatedByAccountId` is who uploaded a photo, so erasing an account clears it across sites, as for `Recipes.CreatedByAccountId` (operator code or a reviewed raw statement over a table scan; no foreign key, no account-led index). It is settled in EF (a save that changes it throws), so the clearing is a bulk update. A photo with no uploader is one the publishing API or an import made.
 
 *Hand-off from PP5.19a:* erasing an account removes its `DisplayName` with its row, and `authorName` is then null wherever a post still holds its id; other callers' stored answers (`IdempotencyRecords.ResponseBody`) may hold the name until they expire, 24 hours at most. The export includes the name.
 

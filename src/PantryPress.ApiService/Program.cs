@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Azure;
 using PantryPress.ApiService.Hosting;
 using PantryPress.Domain.Managers.Outbox;
 using PantryPress.Domain.Managers.Persistence;
@@ -37,6 +38,21 @@ builder.Services.AddOutbox();
 // Creating a site refreshes the public tier's host map in Redis, so the new address answers at once (PP2.12). The API
 // carries on without Redis: the map's entries expire on their own.
 builder.AddCacheConnection();
+
+// Photo uploads are staged in blob storage (PP6.2): Azurite locally, the product's own account with a managed identity in
+// Azure. No readiness check for it, as for the cache: storage being away fails an upload, not every other admin route. The
+// SDK sends through its own pipeline, which ServiceDefaults' HTTP resilience never reaches, so its retries are this
+// provider's resilience, set here: three, backing off with jitter, and no try longer than 30 seconds, so a stalled store
+// answers an upload 503 within minutes rather than holding it. No circuit breaker: an upload's body cannot be sent twice.
+builder.AddAzureBlobServiceClient(
+    "blobs",
+    settings => settings.DisableHealthChecks = true,
+    client => client.ConfigureOptions(options =>
+    {
+        options.Retry.Mode = Azure.Core.RetryMode.Exponential;
+        options.Retry.MaxRetries = 3;
+        options.Retry.NetworkTimeout = TimeSpan.FromSeconds(30);
+    }));
 
 builder.Services.AddAccounts();
 builder.Services.AddSites();

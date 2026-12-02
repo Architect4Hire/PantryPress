@@ -29,7 +29,7 @@ public sealed class MigrationServiceRegistrationTests
         // revisions; PP5.5 the categories, tags, and how posts are filed under them; PP5.6 the day a post was deleted,
         // which releases its web address, and the list's own index; PP5.14 publishing; PP5.15 redirects; PP5.17 the review
         // workflow's columns on posts and the review policy on sites; PP5.19a an account's display name; PP6.1
-        // the media assets; PP6.1b a post's featured and pinnable images.
+        // the media assets; PP6.1b a post's featured and pinnable images; PP6.2 who uploaded a photo.
         Assert.Collection(
             db.Database.GetMigrations(),
             first => Assert.EndsWith("_InitialIdentity", first, StringComparison.Ordinal),
@@ -56,7 +56,8 @@ public sealed class MigrationServiceRegistrationTests
             twentySecond => Assert.EndsWith("_PostReview", twentySecond, StringComparison.Ordinal),
             twentyThird => Assert.EndsWith("_AccountDisplayName", twentyThird, StringComparison.Ordinal),
             twentyFourth => Assert.EndsWith("_MediaAssets", twentyFourth, StringComparison.Ordinal),
-            twentyFifth => Assert.EndsWith("_PostImages", twentyFifth, StringComparison.Ordinal));
+            twentyFifth => Assert.EndsWith("_PostImages", twentyFifth, StringComparison.Ordinal),
+            twentySixth => Assert.EndsWith("_MediaUploader", twentySixth, StringComparison.Ordinal));
         Assert.False(db.Database.HasPendingModelChanges());
     }
 

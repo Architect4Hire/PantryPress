@@ -480,6 +480,9 @@ namespace PantryPress.MigrationService.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("CreatedByAccountId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Credit")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");

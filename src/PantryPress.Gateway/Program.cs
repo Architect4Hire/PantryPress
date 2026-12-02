@@ -52,7 +52,9 @@ builder.Services.Configure<TrustedProxyOptions>(options =>
         options.AllowedHosts.Add(host);
     }
 });
-builder.Services.AddRequestLimits(RequestLimits.AdminDefault);
+// One route carries more than the ceiling: a photo upload (PP6.2), whose bytes stream through to ApiService. It is named by
+// method and path because the admin API's one proxy route forwards it, and ApiService holds it to the same number.
+builder.Services.AddRequestLimits(RequestLimits.AdminDefault, GatewayRoutes.PhotoUpload);
 builder.Services.AddEdgeHttpsRedirect();
 builder.Services.AddSecurityHeaders(options =>
 {

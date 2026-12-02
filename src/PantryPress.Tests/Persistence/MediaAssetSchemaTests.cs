@@ -25,6 +25,7 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
     private const int CannotInsertNull = 515;
     private const int CheckViolation = 547;
     private const int RollbackRefused = 51029;
+    private const int UploaderRollbackRefused = 51032;
 
     // String or binary data would be truncated: 2628 names the column (SQL Server 2019 on), 8152 is the older message.
     private static readonly int[] Truncation = [2628, 8152];
@@ -300,6 +301,38 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
         var error = await Assert.ThrowsAsync<SqlException>(() => database.ExecuteSqlRawAsync(guard.Sql));
         Assert.Equal(RollbackRefused, error.Number);
         await transaction.RollbackAsync();
+    }
+
+    // PP6.2: rolling back who uploaded each photo would forget it for good, so it is refused while any photo records one, and
+    // goes through once none does. Run inside a transaction that is rolled back, so the shared database keeps its column.
+    [Fact]
+    public async Task Rolling_back_the_uploader_refuses_while_a_photo_records_one()
+    {
+        var down = new PantryPress.MigrationService.Migrations.MediaUploader().DownOperations;
+        var guard = Assert.IsType<SqlOperation>(down[0]);
+        var dropped = Assert.IsType<DropColumnOperation>(Assert.Single(down.Skip(1)));
+        Assert.Equal(("MediaAssets", nameof(MediaAsset.CreatedByAccountId)), (dropped.Table, dropped.Name));
+        Assert.Contains("[MediaAssets] WITH (TABLOCKX, HOLDLOCK)", guard.Sql, StringComparison.Ordinal);
+
+        var (site, asset) = await SeedAsync("mda-uploader");
+        await using var scope = _harness.Scope();
+        var database = Db(scope).Database;
+        await using var transaction = await database.BeginTransactionAsync();
+
+        // Every other photo's uploader is cleared inside the transaction first, so the guard answers for this one alone.
+        await database.ExecuteSqlRawAsync("UPDATE [MediaAssets] SET [CreatedByAccountId] = NULL");
+        await database.ExecuteSqlRawAsync(
+            "UPDATE [MediaAssets] SET [CreatedByAccountId] = NEWID() WHERE [SiteId] = {0} AND [Id] = {1}",
+            site.Value,
+            asset.Id.Value);
+        var error = await Assert.ThrowsAsync<SqlException>(() => database.ExecuteSqlRawAsync(guard.Sql));
+        Assert.Equal(UploaderRollbackRefused, error.Number);
+        await transaction.RollbackAsync();
+
+        await using var none = await database.BeginTransactionAsync();
+        await database.ExecuteSqlRawAsync("UPDATE [MediaAssets] SET [CreatedByAccountId] = NULL");
+        await database.ExecuteSqlRawAsync(guard.Sql);
+        await none.RollbackAsync();
     }
 
     // The guard's other side: with no photo at all it lets the rollback through. Every photo in the shared database is

@@ -52,8 +52,23 @@ Applies to admin API, public site API, and publishing API.
   (`[RefreshesSession]`) or sits on the internal surface. `PUT /api/v1/account/profile` takes no key (PP5.19a): a repeat
   changes nothing, and the name stays out of the store. A post write's stored answer does hold its `authorName`, beside the
   post's own words, so a replay gives the name as it was at the first answer.
+- A route that takes a file (PP6.2: `POST /api/v1/sites/{siteSlug}/media`, a photo) takes the file's own bytes as the
+  whole body - no form, no JSON - and anything else it needs in the query (`fileName`). The OpenAPI document declares one
+  `application/octet-stream` binary body; the content type a client sends is ignored, because what the file is comes from
+  its own first bytes, so its 415 (`photo-type-unsupported`) is about the bytes, never about JSON. Its body ceiling is its
+  own (`[RequestSizeLimit]` on ApiService, a method-and-path allowance on the gateway's one API route): a declared length
+  over the route's ceiling is the edge's 413 `request-too-large`, before anything is read; one declared over the module's
+  limit but under the ceiling, or a body that turns out larger than it while it is read, is the module's 413
+  (`photo-too-large`).
+  The body is never bound or read as a form (`[DisableFormBinding]`), whatever content type it claims; `fileName` is
+  declared required, though bound as nullable so the validator answers one left out. The store being away is 503
+  `photo-storage-unavailable` with `Retry-After`. An upload is not `[Idempotent]` - holding a 20 MiB body to compare a
+  retry is not worth it - so its description says a retry makes a second photo, and it has a per-account allowance and a
+  per-account cap on uploads streaming at once (a 429 for either; the cap's `Retry-After` is a few seconds). Until the
+  photo has a read route (PP6.6), its 201 carries no `Location` (`[CreatedWithoutLocation]`).
 - Dates are UTC ISO 8601; the site time zone is applied only for display and scheduling.
-- Enums serialize as kebab-case strings.
+- Enums serialize as kebab-case strings, by member name; a member whose name the rule would break says its own wire name
+  (`MediaType.WebP` is `webp`, not `web-p`).
 - Breaking changes need a new version. Additive changes are fine.
 - Every route belongs to a declared API surface (route prefix plus OpenAPI document) - in `ApiSurfaces` on ApiService,
   in `PublicSurface` on the public site (PP2.13) - and the host refuses to start when a route sits outside one:

@@ -21,4 +21,14 @@ internal sealed class MediaAssetRepository(PantryPressDbContext db)
             .Select(m => m.Id)
             .ToListAsync(cancellationToken))
         .ToHashSet();
+
+    /// <summary>
+    /// The site's photo with that id, untracked, or null (PP6.2): how an upload whose commit landed before its connection
+    /// failed finds its own row on the retry, rather than adding it twice.
+    /// </summary>
+    public Task<MediaAsset?> FindAsync(MediaAssetId id, CancellationToken cancellationToken) =>
+        db.Set<MediaAsset>().AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, cancellationToken);
+
+    /// <summary>Stages a new photo's row, saved by <see cref="MediaUnitOfWork"/>; its site is stamped by the save.</summary>
+    public void StageAdded(MediaAsset asset) => db.Add(asset);
 }

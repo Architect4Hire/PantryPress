@@ -63,6 +63,16 @@ internal static class GatewayRoutes
     public const string AdminApiPath = "/api/v1";
 
     /// <summary>
+    /// The one admin API route that carries more than a mebibyte: a photo upload (PP6.2), whose bytes stream through to
+    /// ApiService. Named by method and path because <see cref="AdminApi"/> forwards it, and ApiService holds the route to the
+    /// same number with its own <c>[RequestSizeLimit]</c>.
+    /// </summary>
+    public static readonly PantryPress.ServiceDefaults.EdgeHardening.RequestBodyAllowance PhotoUpload = new(
+        HttpMethods.Post,
+        AdminApiPath + "/sites/{siteSlug}/media",
+        PantryPress.ServiceDefaults.EdgeHardening.RequestLimits.PhotoUploadBodyBytes);
+
+    /// <summary>
     /// The Development catch-all to the admin dev server (PP0.7), declared in <c>appsettings.Development.json</c>. Outside
     /// Development the gateway serves the admin app's build itself (PPL.3) and this route must not exist.
     /// </summary>

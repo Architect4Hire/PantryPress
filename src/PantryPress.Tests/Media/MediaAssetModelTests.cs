@@ -44,7 +44,8 @@ public sealed class MediaAssetModelTests
         Assert.Empty(entity.GetIndexes());
     }
 
-    // A column added here is added on purpose. No account is among them, so erasing one never reaches a photo.
+    // A column added here is added on purpose. The one account among them is who uploaded the photo (PP6.2), which erasing that
+    // account clears (PP19.11a).
     [Fact]
     public void The_asset_holds_exactly_these_columns()
     {
@@ -54,7 +55,7 @@ public sealed class MediaAssetModelTests
             new[]
             {
                 "SiteId", "Id", "FileName", "Type", "SizeBytes", "ContentHash", "OriginalBlob", "Width", "Height", "AltText",
-                "Caption", "Credit", "FocalX", "FocalY", "Status", "CreatedAt", "UpdatedAt", "Version",
+                "Caption", "Credit", "FocalX", "FocalY", "Status", "CreatedAt", "UpdatedAt", "Version", "CreatedByAccountId",
             }.Order(StringComparer.Ordinal),
             Entity(db).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
@@ -92,15 +93,15 @@ public sealed class MediaAssetModelTests
         Assert.False(hash.IsNullable);
     }
 
-    // What the original is, is settled when the row is made; the blogger's words, the focal point, and how far it has come
-    // are not. Listed both ways, so a column is settled or not on purpose.
+    // What the original is, is settled when the row is made, and who uploaded it (PP6.2); the blogger's words, the focal point,
+    // and how far it has come are not. Listed both ways, so a column is settled or not on purpose.
     [Fact]
     public void Exactly_what_the_original_is_never_changes()
     {
         using var db = new PantryPressDesignTimeFactory().CreateDbContext([]);
 
         Assert.Equal(
-            new[] { "Id", "SiteId", "FileName", "Type", "SizeBytes", "ContentHash", "CreatedAt" }.Order(StringComparer.Ordinal),
+            new[] { "Id", "SiteId", "FileName", "Type", "SizeBytes", "ContentHash", "CreatedAt", "CreatedByAccountId" }.Order(StringComparer.Ordinal),
             Entity(db).GetProperties()
                 .Where(p => p.ValueGenerated == ValueGenerated.Never && p.GetAfterSaveBehavior() == PropertySaveBehavior.Throw)
                 .Select(p => p.Name)

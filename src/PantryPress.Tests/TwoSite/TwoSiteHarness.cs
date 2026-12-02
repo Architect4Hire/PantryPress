@@ -105,6 +105,8 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
             ?? throw new InvalidOperationException("The test AppHost has no pantrypress connection string.");
         var cacheConnection = await database.App.GetConnectionStringAsync("redis", CancellationToken.None)
             ?? throw new InvalidOperationException("The test AppHost has no redis connection string.");
+        var blobConnection = await database.App.GetConnectionStringAsync("blobs", CancellationToken.None)
+            ?? throw new InvalidOperationException("The test AppHost has no blobs connection string.");
 
         ApiServiceFactory? api = null;
         if (withApi)
@@ -115,6 +117,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
             {
                 ["ConnectionStrings:pantrypress"] = connectionString,
                 ["ConnectionStrings:redis"] = cacheConnection,
+                ["ConnectionStrings:blobs"] = blobConnection,
                 ["Gateway:SharedSecret"] = TestSecrets.GatewaySecret,
                 ["RateLimits:SignedInAccountPerMinute"] = "100000",
                 ["RateLimits:SitesPerAccountPerMinute"] = "100000",
@@ -138,6 +141,8 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
                 ["RateLimits:PostComparesPerAccountPerMinute"] = "100000",
                 ["RateLimits:PostReadinessChecksPerAccountPerMinute"] = "100000",
                 ["RateLimits:PostPublishesPerAccountPerMinute"] = "100000",
+                ["RateLimits:PhotoUploadsPerAccountPerMinute"] = "100000",
+                ["RateLimits:PhotoUploadsAtOncePerAccount"] = "100000",
                 ["Sites:UnconfirmedAccountSiteLimit"] = "100000",
             };
             foreach (var (key, value) in apiSettings ?? new Dictionary<string, string?>())

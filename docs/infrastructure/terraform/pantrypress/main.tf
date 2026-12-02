@@ -35,6 +35,7 @@ resource "time_sleep" "rbac_propagation" {
     azurerm_role_assignment.acr_pull,
     azurerm_role_assignment.secret_reader,
     azurerm_role_assignment.blob_access,
+    azurerm_role_assignment.worker_blob_access,
     azurerm_role_assignment.data_protection_blob,
     azurerm_role_assignment.data_protection_key,
   ]
