@@ -29,11 +29,15 @@ var redis = builder.AddRedis("redis", password: redisPasswordParameter)
     .WithDataVolume("pantrypress-redis-data")
     .WithPersistence();
 
-builder.AddAzureStorage("storage")
+var storage = builder.AddAzureStorage("storage")
     .RunAsEmulator(azurite => azurite
         .WithLifetime(ContainerLifetime.Persistent)
-        .WithDataVolume("pantrypress-azurite-data"))
-    .AddBlobs("blobs");
+        .WithDataVolume("pantrypress-azurite-data"));
+var blobs = storage.AddBlobs("blobs");
+
+// Uploaded photos wait here for their scan (MED-001; PP6.2), private, under {siteId}/{assetId}. Declared so the emulator
+// creates it; in Azure the Terraform does (storage.tf), with the rule that removes what waits longer than a week.
+storage.AddBlobContainer("media-staging");
 
 // The migration service applies migrations once the database exists (waiting on the database also waits on the
 // server), then exits. It has no endpoints: its exit code is its health signal. Everything else starts only after it
@@ -67,13 +71,16 @@ var gatewaySecretParameter = builder.AddParameter(
     persist: true);
 
 // Long-running projects report readiness through /health (ServiceDefaults). The API refreshes the public tier's host map
-// in Redis when it creates a site (PP2.12), so it holds a Redis reference too.
+// in Redis when it creates a site (PP2.12), so it holds a Redis reference too, and it stages photo uploads in blob storage
+// (PP6.2), so it holds that reference as well.
 var apiService = builder.AddProject<Projects.PantryPress_ApiService>("apiservice")
     .WithReference(db)
     .WithReference(redis)
+    .WithReference(blobs)
     .WithEnvironment("Gateway__SharedSecret", gatewaySecretParameter)
     .WithHttpHealthCheck("/health")
     .WaitFor(redis)
+    .WaitFor(blobs)
     .WaitForCompletion(migrations);
 
 // The anonymous public site API (ARCH-003; PP2.12). It resolves each request's site from its Host through the host map in

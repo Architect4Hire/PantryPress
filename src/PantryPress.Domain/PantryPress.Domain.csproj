@@ -11,6 +11,8 @@
     <PackageReference Include="NodaTime" Version="3.3.6" />
     <!-- PP2.12: the platform cache. Only Managers/Caching/RedisPlatformCache.cs may name it (DomainBoundaryTests). -->
     <PackageReference Include="StackExchange.Redis" Version="2.13.17" />
+    <!-- PP6.2: photo staging. Only Media's staging gateway may name it (MediaStorageWiringTests). The version Aspire.Azure.Storage.Blobs 13.6.5 brings. -->
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.29.2" />
   </ItemGroup>
 
   <ItemGroup>

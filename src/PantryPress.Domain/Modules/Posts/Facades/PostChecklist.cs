@@ -8,9 +8,10 @@ namespace PantryPress.Domain.Modules.Posts.Facades;
 /// <summary>
 /// The facts the readiness check reads (POST-006, ACCT-001), gathered the one way the readiness route (PP5.13) and a
 /// publish (PP5.14) both gather them, so the checklist a blogger reads and the refusal a publish answers never disagree:
-/// the caller's eligibility from Accounts and the cards' recipes from Recipes, each through its contract (ARCH-001).
+/// the caller's eligibility from Accounts, the cards' recipes from Recipes, and the photos from Media, each through its
+/// contract (ARCH-001).
 /// </summary>
-internal sealed class PostChecklist(IAccountPublishingEligibility eligibility, IRecipeReadiness recipes)
+internal sealed class PostChecklist(IAccountPublishingEligibility eligibility, IRecipeReadiness recipes, PostPhotos photos)
 {
     /// <summary>
     /// Whether the caller's own email address lets them publish. An account the check cannot find has no confirmed address
@@ -36,7 +37,8 @@ internal sealed class PostChecklist(IAccountPublishingEligibility eligibility, I
 
     /// <summary>
     /// The readiness items of <paramref name="post"/> as it stands, its body already read. Recipes is asked only about a
-    /// body that has cards. It runs its own unit of work, so this is never called under the post's lock.
+    /// body that has cards, and Media about a post that names photos - its two images or its body's. Recipes runs its own
+    /// unit of work, so this is never called under the post's lock.
     /// </summary>
     public async Task<IReadOnlyList<PostReadinessItem>> ItemsAsync(
         Post post,
@@ -48,6 +50,7 @@ internal sealed class PostChecklist(IAccountPublishingEligibility eligibility, I
         var found = cards.Count == 0
             ? []
             : await recipes.CheckAsync([.. cards.Select(id => new RecipeId(id))], cancellationToken);
-        return PostReadinessCheck.Check(PostReadinessInput.Of(post, body, confirmed, found));
+        var usable = await photos.UsableAsync(post.Images(), body, cancellationToken);
+        return PostReadinessCheck.Check(PostReadinessInput.Of(post, body, confirmed, found, usable));
     }
 }

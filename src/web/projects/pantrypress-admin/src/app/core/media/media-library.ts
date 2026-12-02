@@ -14,7 +14,7 @@ export interface MediaItem {
 /**
  * The site's photo library, as the post editor's photo and gallery blocks pick from it (PP5.8, MED-003). It is a stand-in
  * until the media library exists (PP6): the app's own has no photos, so a picker says there are none yet and nothing is
- * pretended. PP6.1 and PP6.2 replace the factory with a client of the media routes; the development sandbox provides
+ * pretended. PP6.6 and PP6.9 replace the factory with a client of the media routes; the development sandbox provides
  * sample photos so the blocks can be tried.
  */
 export interface MediaLibrary {

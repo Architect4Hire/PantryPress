@@ -14,6 +14,8 @@ using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Managers.Time;
 using PantryPress.Domain.Modules.Accounts;
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
@@ -22,6 +24,7 @@ using PantryPress.Domain.Modules.Recipes.Contracts;
 using PantryPress.Domain.Modules.Sites;
 using PantryPress.Tests.Recipes;
 using PantryPress.MigrationService;
+using PantryPress.Tests.Media;
 using PantryPress.Tests.Persistence;
 using PantryPress.Tests.TwoSite;
 using PantryPress.Worker.Outbox;
@@ -252,6 +255,45 @@ public sealed class PostScheduleWorkerTests(MigratedDatabase database) : IAsyncL
         Assert.Equal([world.B.Id.Value], (await BuildMessagesAsync(id)).Select(m => m.SiteId));
     }
 
+    // PP6.1a: a photo is judged on the site the delivery entered (tenancy.md rule 10). Both sites hold the same photo id, ready
+    // on B and refused on A, and both sites' posts name it: B's is published and A's is missed, whichever comes first.
+    [Fact]
+    public async Task A_photo_is_judged_on_the_site_the_delivery_entered()
+    {
+        var world = await SeedAsync("psw-photo");
+        _confirmed.Add(world.B.Owner);
+        await ConfirmAsync(world.B.Owner);
+        var photo = new MediaAssetId(Guid.NewGuid());
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(MediaAssetRows.NewIn(world.A.Id, MediaStatus.Rejected, photo)));
+        await _harness.ChangeAsync(world.B.Id, db => db.Add(MediaAssetRows.NewReady(world.B.Id, photo)));
+        var id = new PostId(Guid.NewGuid());
+        await ScheduleAsync(world.A, "photo", id);
+        await ScheduleAsync(world.B, "photo", id);
+        var body = new BlockDocument([new ImageBlock(new BlockImage(photo.Value, "A lemon tart"))]);
+        foreach (var site in new[] { world.A, world.B })
+        {
+            await _harness.ChangeAsync(site.Id, db => db.Set<Post>().Single(p => p.Id == id).SetBody(body));
+        }
+
+        Time.Advance(December1 - Start);
+        var worker = AddWorker();
+        var registration = worker.GetServices<OutboxHandlerRegistration>().Single(r => r.Type == PostScheduleDueMessage.OutboxType);
+        foreach (var site in new[] { world.A, world.B })
+        {
+            await using var scope = worker.CreateAsyncScope();
+            await registration.InvokeAsync(
+                scope.ServiceProvider,
+                JsonSerializer.Serialize(new PostScheduleDueMessage(id.Value, December1, site.Owner.Value), OutboxRules.Json),
+                new OutboxDelivery(Guid.NewGuid(), site.Id, 1),
+                CancellationToken.None);
+        }
+
+        Assert.Equal(PostStatus.Scheduled, (await RowAsync(world.A, id)).Status);
+        Assert.Empty(await PublishedRevisionsAsync(world.A, id));
+        Assert.Equal(PostStatus.Publishing, (await RowAsync(world.B, id)).Status);
+        Assert.Single(await PublishedRevisionsAsync(world.B, id));
+    }
+
     // Missed and stale schedules complete at their first attempt with no error: nothing a retry would see differs.
     [Fact]
     public async Task A_missed_or_stale_schedule_completes_once_and_is_never_retried()
@@ -406,6 +448,7 @@ public sealed class PostScheduleWorkerTests(MigratedDatabase database) : IAsyncL
 
         // As Program registers the Worker's share of Posts.
         services.AddRecipePublishing();
+        services.AddMediaReferences();
         services.AddAccountPublishingEligibility();
         services.AddSiteMembership();
         services.AddPostsWorker();

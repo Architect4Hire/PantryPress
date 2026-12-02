@@ -14,6 +14,7 @@ using PantryPress.Domain.Modules.Recipes;
 using PantryPress.Domain.Modules.Recipes.Contracts;
 using PantryPress.Domain.Modules.Recipes.Facades;
 using PantryPress.Domain.Modules.Sites.Contracts;
+using PantryPress.Tests.Media;
 using PantryPress.Tests.Persistence;
 using PantryPress.Tests.Recipes;
 using PantryPress.Tests.TwoSite;
@@ -251,7 +252,9 @@ public sealed class PostPublishingFacadeTests(MigratedDatabase database) : IAsyn
         var world = await _harness.SeedAsync("ppf-recipes");
         _confirmed.Add(world.A.Owner);
         var recipe = await RecipeAsync(world.A);
-        var photo = Guid.NewGuid();
+        var asset = MediaAssetRows.NewReady(world.A.Id);
+        var photo = asset.Id.Value;
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(asset));
         var category = new PostTerm { Id = new PostTermId(Guid.NewGuid()), Kind = PostTermKind.Category, Name = "Pies", Slug = "pies", CreatedAt = Start, UpdatedAt = Start };
         var tag = new PostTerm { Id = new PostTermId(Guid.NewGuid()), Kind = PostTermKind.Tag, Name = "Summer", Slug = "summer", CreatedAt = Start, UpdatedAt = Start };
         await _harness.ChangeAsync(world.A.Id, db => db.AddRange(category, tag));

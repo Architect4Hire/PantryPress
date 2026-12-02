@@ -33,7 +33,8 @@ public interface IPostsFacade
     /// sent. Its address is the one sent, or one
     /// derived from the title - and a derived address another post holds is counted up from until a free one is found,
     /// because the blogger typed a title, not an address. An address the blogger did send is never moved:
-    /// <see cref="PostErrors.PostSlugTaken"/>. Otherwise a validation error.
+    /// <see cref="PostErrors.PostSlugTaken"/>. Otherwise a validation error - a photo the blog may not use included (MED-001;
+    /// PP6.1a).
     /// </summary>
     Task<Result<PostDetail>> CreateAsync(
         AccountId account,
@@ -66,7 +67,8 @@ public interface IPostsFacade
     /// nothing new neither moves the version nor grows the history. Otherwise
     /// <see cref="PostErrors.PostNotFound"/>, <see cref="PostErrors.PostDeleted"/>,
     /// <see cref="PostErrors.PostSlugTaken"/>, <see cref="PostErrors.PostChanged"/>, or a validation error - a category or
-    /// tag id that is not one of this site's words of that kind included. Nothing is saved on any of them.
+    /// tag id that is not one of this site's words of that kind included, and a photo the post does not name already that the
+    /// blog may not use (MED-001; PP6.1a). Nothing is saved on any of them.
     /// </summary>
     Task<Result<PostDetail>> UpdateAsync(
         AccountId account,
@@ -163,6 +165,14 @@ public sealed record RestorePostRequest(string? Slug, bool? DeriveSlug);
 /// An absolute <c>https://</c> or <c>http://</c> address to name as this page's canonical one instead of its own, for a
 /// post first published elsewhere. Checked as a link in the post's body is.
 /// </param>
+/// <param name="FeaturedImage">
+/// The photo readers see first, and the one shares, archives, and the post's recipes in search results show (POST-004;
+/// PP6.1b); none for none. Send back what the post was read with unless it is being changed on purpose.
+/// </param>
+/// <param name="PinnableImage">
+/// The tall photo, 2:3, that Pinterest saves for this post (POST-004; PP6.1b); none for none. Send back what the post was
+/// read with unless it is being changed on purpose.
+/// </param>
 /// <param name="CategoryIds">
 /// The categories the post is filed under, in the order the blogger chose them, up to 20; each the id of one of this
 /// blog's categories, and each once. None or an empty list files it under none.
@@ -177,8 +187,27 @@ public sealed record PostContent(
     string? SeoTitle,
     string? MetaDescription,
     string? CanonicalUrl,
+    PostImageInput? FeaturedImage,
+    PostImageInput? PinnableImage,
     IReadOnlyList<Guid?>? CategoryIds,
     IReadOnlyList<Guid?>? TagIds);
+
+/// <summary>
+/// A photo a post shows outside its body, as a caller sends it (POST-004, MED-003; PP6.1b): a photo from this blog's library
+/// and this post's own words for it, as a photo in the body has. Checked as the body's photos are (PP6.1a): one the post does
+/// not already name must be one this blog may use.
+/// </summary>
+/// <param name="MediaId">Required: the photo's id in this blog's library.</param>
+/// <param name="Alt">
+/// This post's words for it, on one line, up to 500 characters: for the featured image, what it shows, for readers who
+/// can't see it; for the pinnable image, what Pinterest shows with it. None or empty for none.
+/// </param>
+public sealed record PostImageInput(Guid? MediaId, string? Alt);
+
+/// <summary>A photo a post shows outside its body, as the post holds it (POST-004; PP6.1b).</summary>
+/// <param name="MediaId">The photo's id in this blog's library.</param>
+/// <param name="Alt">This post's words for it, exactly as written; empty for none.</param>
+public sealed record PostImage(Guid MediaId, string Alt);
 
 /// <summary>A save of a post's working copy (POST-003; PP5.6).</summary>
 /// <param name="Version">Required: the post's version exactly as it was read.</param>
@@ -222,6 +251,8 @@ public sealed record ListPostsQuery(
 /// <param name="SeoTitle">Its search-result title; none when there is none.</param>
 /// <param name="MetaDescription">Its search-result description; none when there is none.</param>
 /// <param name="CanonicalUrl">The canonical address named instead of its own; none for its own.</param>
+/// <param name="FeaturedImage">Its featured image and its words for it; none for none.</param>
+/// <param name="PinnableImage">Its pinnable image and its words for it; none for none.</param>
 /// <param name="Status">Where it stands with its readers; only publishing moves it (PP5.14, PP5.16).</param>
 /// <param name="ScheduledAt">When it is set to publish (UTC); none unless it is scheduled.</param>
 /// <param name="FirstPublishedAt">When it first went live (UTC); none for a post that never has.</param>
@@ -259,6 +290,8 @@ public sealed record PostDetail(
     string? SeoTitle,
     string? MetaDescription,
     string? CanonicalUrl,
+    PostImage? FeaturedImage,
+    PostImage? PinnableImage,
     PostStatus Status,
     DateTimeOffset? ScheduledAt,
     DateTimeOffset? FirstPublishedAt,

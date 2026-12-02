@@ -102,6 +102,13 @@ internal static class PostMessages
     /// </summary>
     public const string UnknownRecipe = "This recipe card points at a recipe that isn't on this blog.";
 
+    /// <summary>
+    /// What a save hears for a photo this blog may not use - unknown, another blog's, not ready yet, or refused - and what
+    /// the readiness check says of one a post already holds: one sentence, so an id tells a caller nothing about whose it is
+    /// (POST-002, MED-001; PP6.1a).
+    /// </summary>
+    public const string UnknownPhoto = "This photo isn't one this blog can use. Choose another, or take it out.";
+
     public const string UnknownCategory = "Choose a category from this blog.";
 
     public const string UnknownTag = "Choose a tag from this blog.";

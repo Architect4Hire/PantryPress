@@ -3,7 +3,29 @@
 Requirements MED-001 to MED-005, PSEC-006.
 
 - Uploads go through the BFF to private staging with size limits and type sniffing. HEIC converts to JPEG.
+- An upload (PP6.2, `POST …/media`, any member) is the file's bytes as the body and its name in `fileName`, at most
+  `MediaLimits.MaxUploadBytes` (20 MiB). Its order is fixed: the name is checked before a byte is read; the type comes from
+  the first bytes alone (`MediaSniffer`: JPEG, PNG, WebP, HEIC; never the name or the content type) before anything is
+  written; the bytes stream once, counted and hashed, to `media-staging` as `{siteId}/{assetId}` (`If-None-Match: *`, never
+  replacing another's file); only then is the `Staged` row saved, with the uploader, and a save that fails takes the file
+  back out unless the row turns out to be there. A declared size over the limit is refused before a byte is read. The
+  store's own failure is 503 `photo-storage-unavailable`, never a provider exception. The staged file's site is read from
+  the entered site by `MediaUploadDataLayer`, never passed down. Nothing is decoded and nothing deduplicated. Staging is
+  private, never served, and empties itself of anything older than a week (`MediaStorage.StagingRetentionDays`, Terraform's
+  lifecycle rule). Only Media's staging gateway names the blob SDK.
 - Every file is malware-scanned before acceptance, including imports and publishing-API fetches.
+- A photo is a site-owned, private `MediaAsset` row (PP6.1) that fails closed: `Staged`, `Accepted` (scanned clean), `Ready`
+  (may be used), `Rejected`. Only `Accept`, `MakeReady`, and `Reject` move it, one step at a time, and a refusal is final. Its
+  name, type, size, and SHA-256 are settled when the row is made; dimensions are known only once `Ready`, because unscanned
+  bytes are never decoded.
+- The original is the bytes as uploaded, HEIC included, named `{siteId}/{assetId}` and nothing else: the table refuses any
+  other name, so no row points at another site's file and a file is found again from the ids alone. A refusal or a delete
+  removes the file through an outbox message staged with the same save.
+- A site may hold the same file twice. A hash names nothing across sites, and nothing is decided from a hash alone.
+- No other module has a foreign key to a photo: it asks Media through its contract. `IMediaReferences.FindUsableAsync`
+  (PP6.1a) answers which ids are the entered site's `Ready` photos, and takes no site and no account. It locks nothing, so a
+  photo refused or deleted just after is caught where it is shown: only a `Ready` one is. A post's featured and pinnable
+  images (PP6.1b) are asked about the same way, beside its body's photos. Focal points are whole thousandths.
 - Originals are private and immutable. Public derivatives (AVIF and WebP at responsive widths, JPEG fallback,
   1000×1500 pinnable image) are generated on demand by the Worker. EXIF location is stripped.
 - Alt text, caption, credit, and focal point per image. Missing alt text is a readiness warning.

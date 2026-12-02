@@ -206,6 +206,7 @@ public sealed class PostEditorTests
         "Rhubarb",
         "Crumble.",
         "https://example.com/r/",
+        PostImages.None,
         [],
         []);
 }

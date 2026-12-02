@@ -16,7 +16,15 @@ public sealed class PostReadinessApiContractTests
         var operation = document.RootElement.GetProperty("paths").GetProperty(Readiness).GetProperty("get");
 
         Assert.Equal(["200", "401", "404", "409", "413", "429", "500", "502", "504"], Statuses(operation));
-        Assert.False(string.IsNullOrWhiteSpace(operation.GetProperty("description").GetString()));
+        var described = operation.GetProperty("description").GetString() ?? string.Empty;
+        Assert.Contains("photo-unavailable", described, StringComparison.Ordinal);
+        Assert.Contains("recipes, photos, and caller", described, StringComparison.Ordinal);
+
+        // PP6.1b: the images' own places, and the warning a post with no featured image hears.
+        foreach (var said in new[] { "featuredImage.mediaId", "pinnableImage.mediaId", "featured-image-missing", "featuredImage.alt", "pinnableImage.alt" })
+        {
+            Assert.Contains(said, described, StringComparison.Ordinal);
+        }
 
         // SITE-010: an unknown post, another site's, and - for an author - someone else's are one answer.
         var missing = Description(operation, "404");
@@ -47,6 +55,7 @@ public sealed class PostReadinessApiContractTests
             [
                 "email-not-verified", "slug-reserved", "placeholder-left", "meta-description-missing", "author-missing",
                 "image-alt-missing", "recipe-group-empty", "recipe-search-gap", "recipe-archived",
+                "photo-unavailable", "featured-image-missing",
             ],
             EnumValues(schemas, "PostReadinessCode"));
         Assert.Contains("yield-missing-for-nutrition", EnumValues(schemas, "RecipeJsonLdIssue"));
@@ -103,7 +112,7 @@ public sealed class PostReadinessApiContractTests
         var content = Properties(document.RootElement.GetProperty("components").GetProperty("schemas"), "PostContent");
 
         Assert.All(
-            new[] { "title", "slug", "excerpt", "body", "authorId", "seoTitle", "metaDescription" },
+            new[] { "title", "slug", "excerpt", "body", "authorId", "seoTitle", "metaDescription", "featuredImage", "pinnableImage" },
             field => Assert.Contains(field, content));
     }
 

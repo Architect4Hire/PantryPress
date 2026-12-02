@@ -136,6 +136,7 @@ public sealed class ApiServiceHostTests
                 "/api/v1/sites/{siteSlug}/categories/suggestions",
                 "/api/v1/sites/{siteSlug}/categories/{categoryId}",
                 "/api/v1/sites/{siteSlug}/invitations",
+                "/api/v1/sites/{siteSlug}/media",
                 "/api/v1/sites/{siteSlug}/members",
                 "/api/v1/sites/{siteSlug}/members/{memberId}",
                 "/api/v1/sites/{siteSlug}/members/{memberId}/role",

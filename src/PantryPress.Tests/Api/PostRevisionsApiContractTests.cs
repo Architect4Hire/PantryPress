@@ -90,6 +90,11 @@ public sealed class PostRevisionsApiContractTests
         Assert.Contains("post-changed", Description(restore, "409"), StringComparison.Ordinal);
         Assert.Contains("post-deleted", Description(restore, "409"), StringComparison.Ordinal);
         Assert.Contains("recipe card", Description(restore, "400"), StringComparison.Ordinal);
+        Assert.Contains("unless it shows a photo this blog can no longer use", described, StringComparison.Ordinal);
+        foreach (var said in new[] { "a photo the post does not name now", "attrs.mediaId", "attrs.images[1].mediaId" })
+        {
+            Assert.Contains(said, Description(restore, "400"), StringComparison.Ordinal);
+        }
     }
 
     // Every name the admin app is written from, and every id a plain GUID string rather than the typed id's object.

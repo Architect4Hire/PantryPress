@@ -35,11 +35,12 @@ resource "azurerm_storage_account" "pantrypress" {
   }
 }
 
-# media-public is private for now as well: it is served "through Front Door only", and that origin and route are
+# media-staging holds uploads waiting for their scan (MED-001, PP6.2) and is never served; the lifecycle rule below removes
+# anything left there after a week. media-public is private for now as well: it is served "through Front Door only", and that origin and route are
 # still open item O-04. Front Door Standard cannot use Private Link, so when O-04 lands the account (or a separate
 # public-media account) must admit Front Door - decide that there.
 resource "azurerm_storage_container" "pantrypress" {
-  for_each = toset(["media-originals", "media-public", "pagedata", "data-protection", "data-protection-gateway"])
+  for_each = toset(["media-staging", "media-originals", "media-public", "pagedata", "data-protection", "data-protection-gateway"])
 
   name                  = each.value
   storage_account_id    = azurerm_storage_account.pantrypress.id
@@ -63,23 +64,53 @@ resource "azurerm_storage_management_policy" "pantrypress" {
       }
     }
   }
+
+  # An upload waits in staging only until its scan moves it to media-originals (PP6.3). One left behind - a save that failed
+  # after its file landed, a photo never scanned - is removed after a week (MediaStorage.StagingRetentionDays), along with
+  # its versions, so staging never keeps a file for good. A photo whose file is gone when it is scanned is refused.
+  rule {
+    name    = "expire-staged-uploads"
+    enabled = true
+
+    filters {
+      blob_types   = ["blockBlob"]
+      prefix_match = ["media-staging/"]
+    }
+
+    actions {
+      base_blob {
+        delete_after_days_since_creation_greater_than = 7
+      }
+
+      version {
+        delete_after_days_since_creation = 7
+      }
+    }
+  }
 }
 
 locals {
-  # ApiService stages uploads, the Worker builds derivatives and page data, the Site API only reads page data.
-  blob_access = {
-    apiservice = "Storage Blob Data Contributor"
-    worker     = "Storage Blob Data Contributor"
-    site       = "Storage Blob Data Reader"
+  # Each app reaches only the containers it works in (PP6.2 narrowed this from the whole account, once private uploads
+  # arrived): ApiService writes uploads into staging, the Site API only reads page data, and the Worker - which scans
+  # staging into the originals and builds derivatives and page data - keeps the account. The key rings are assigned below.
+  blob_container_access = {
+    apiservice-media-staging = { app = "apiservice", container = "media-staging", role = "Storage Blob Data Contributor" }
+    site-pagedata            = { app = "site", container = "pagedata", role = "Storage Blob Data Reader" }
   }
 }
 
 resource "azurerm_role_assignment" "blob_access" {
-  for_each = local.blob_access
+  for_each = local.blob_container_access
 
+  scope                = azurerm_storage_container.pantrypress[each.value.container].id
+  role_definition_name = each.value.role
+  principal_id         = azurerm_user_assigned_identity.app[each.value.app].principal_id
+}
+
+resource "azurerm_role_assignment" "worker_blob_access" {
   scope                = azurerm_storage_account.pantrypress.id
-  role_definition_name = each.value
-  principal_id         = azurerm_user_assigned_identity.app[each.key].principal_id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.app["worker"].principal_id
 }
 
 # Two key rings, kept apart (PP1.12). ApiService's protects authenticator keys and signs the links in account email, and

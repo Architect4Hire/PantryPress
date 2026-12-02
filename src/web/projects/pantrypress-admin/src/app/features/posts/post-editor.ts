@@ -87,6 +87,9 @@ function refusalWords(problem: ApiProblem): string {
   if (fields.some((field) => field.endsWith('.recipeId'))) {
     return "This version has a recipe card for a recipe that isn't on this blog any more, so it can't be put back.";
   }
+  if (fields.some((field) => field.endsWith('.mediaId'))) {
+    return "This version has a photo this blog can't use, so it can't be put back.";
+  }
   return problem.title;
 }
 
@@ -1034,6 +1037,9 @@ export class PostEditor {
       categoryIds: [...raw.categoryIds],
       tagIds: [...raw.tagIds],
       body: body ?? this.fields().body,
+      // No box holds them yet (PP6.1b): they go back as the post holds them.
+      featuredImage: this.fields().featuredImage,
+      pinnableImage: this.fields().pinnableImage,
     };
     this.fields.set(fields);
     untracked(this.autosave)?.edit(fields);

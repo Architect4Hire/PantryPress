@@ -72,7 +72,7 @@ public sealed record PostPublishingBody(string? Version);
 /// <summary>What a publish did.</summary>
 /// <param name="Current">The post as it now stands, whole, with the version its next save or publish sends.</param>
 /// <param name="Changed">
-/// False when the post was already published with exactly these words, filing, and recipes, and nothing was done. True on
+/// False when the post was already published with exactly these words, filing, recipes, and images, and nothing was done. True on
 /// the retry of an attempt whose commit landed, which moved the post itself.
 /// </param>
 /// <param name="Revision">The published revision readers will see: the new one, or, when nothing changed, the one already published.</param>

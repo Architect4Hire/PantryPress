@@ -19,8 +19,9 @@ namespace PantryPress.Domain.Modules.Posts.Facades;
 /// A publish runs in three steps, because two modules' units of work never nest (PP5.13's review): first the cheap
 /// refusals, with nothing locked - who reaches the post, the trash, the caller's address (ACCT-001), and the readiness
 /// check (POST-006); then Recipes freezes the cards' recipes as published revisions, in its own unit of work; then, under
-/// the post's lock, everything is decided again from the row as it now stands and the recipes exactly as they were frozen,
-/// and the published revision, the post's move, and the build's message commit together or not at all.
+/// the post's lock, everything is decided again from the row as it now stands, the recipes exactly as they were frozen, and
+/// the photos as Media answers for them then, and the published revision, the post's move, and the build's message commit
+/// together or not at all.
 /// </para>
 /// <para>
 /// A publish refused after the recipes were frozen leaves their published revisions behind, pinned by no post. They are
@@ -43,6 +44,7 @@ namespace PantryPress.Domain.Modules.Posts.Facades;
 internal sealed class PostPublisher(
     PostsDataLayer data,
     PostChecklist checklist,
+    PostPhotos photos,
     IRecipeRevisionsFacade recipeRevisions,
     IOutbox outbox,
     IClock clock)
@@ -174,13 +176,23 @@ internal sealed class PostPublisher(
                 var body = words.Body;
                 var snapshot = PostPublishing.Snapshot(
                     words,
+                    row.Images(),
                     await data.FiledUnderAsync(post, PostTermKind.Category, token),
                     await data.FiledUnderAsync(post, PostTermKind.Tag, token),
                     frozen);
                 var document = snapshot is null ? null : PostSnapshotJson.WritePublished(snapshot);
                 var latest = await data.FindLatestRevisionAsync(post, PostRevisionKind.Published, token);
+
+                // What readers were last shown, read under the lock like everything a publish decides by (PP5.15), and only
+                // when the hash alone does not say this publish is a repeat of it: where the post was, for the redirect its
+                // move leaves behind; what it said, for its "Updated on" date; and whether it is a repeat after all - a
+                // revision written in an earlier format (PP6.1b's format 3 added the images) hashes differently from the
+                // same post written today, so it is compared in today's format.
+                var previous = document is null || latest is null || PostRevisionRules.IsRepeat(latest.ContentHash, document.Hash)
+                    ? null
+                    : await PublishedAsync(latest.Id, post, token);
                 var repeat = document is not null && latest is not null
-                    && PostRevisionRules.IsRepeat(latest.ContentHash, document.Hash);
+                    && (previous is null || PostPublishing.IsRepeat(previous, document));
 
                 // Already published with exactly this: nothing is done, whatever version was sent, so a publish whose answer
                 // was lost is safe to send again. Unless this very call moved it, in an attempt whose commit landed.
@@ -213,10 +225,12 @@ internal sealed class PostPublisher(
                     return Error.Validation(BlockReferences.UnknownRecipes(body, owned, PostMessages.BodyField + "."));
                 }
 
-                // Again, from the recipes exactly as they were frozen: a recipe archived or emptied since the first look is
-                // caught here, never published.
+                // Again, from the recipes exactly as they were frozen and the photos as they now stand: a recipe archived or
+                // emptied, or a photo refused, since the first look is caught here, never published. The photos are not
+                // locked (PP6.1a): one refused after this is never shown, because only a ready photo is (PP7.11).
+                var usable = await photos.UsableAsync(row.Images(), body, token);
                 var items = PostReadinessCheck.Check(
-                    PostReadinessInput.Of(row, body, emailConfirmed: true, [.. frozen.Select(f => f.Readiness)]));
+                    PostReadinessInput.Of(row, body, emailConfirmed: true, [.. frozen.Select(f => f.Readiness)], usable));
                 if (!PostReadinessCheck.IsReady(items))
                 {
                     return PostErrors.PostNotReady;
@@ -232,9 +246,6 @@ internal sealed class PostPublisher(
                 }
                 else
                 {
-                    // What readers were last shown, read under the lock like everything a publish decides by (PP5.15): where
-                    // the post was, for the redirect its move leaves behind, and what it said, for its "Updated on" date.
-                    var previous = latest is null ? null : await PublishedAsync(latest.Id, post, token);
                     material = PostPublishing.IsMaterial(previous, snapshot);
                     await StageRedirectsAsync(post, previous?.Words.Slug, words.Slug, redirectId, now, token);
 

@@ -25,6 +25,15 @@ public enum ErrorKind
 
     /// <summary>What was asked for is gone for good (a deleted site).</summary>
     Gone,
+
+    /// <summary>
+    /// What was sent is more than this route's content may be (a photo over its limit, declared or found while it is read;
+    /// PP6.2). A body past the route's whole ceiling never reaches a facade: the edge refuses it first, with its own code.
+    /// </summary>
+    TooLarge,
+
+    /// <summary>What was sent is not a kind of content this route takes, found from the content itself (PP6.2).</summary>
+    UnsupportedContent,
 }
 
 /// <summary>

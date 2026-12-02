@@ -33,7 +33,8 @@ public static class PostsServiceCollectionExtensions
     /// <para>
     /// The host also registers the Recipes module: the categories a new blog is offered are that module's own vocabulary
     /// words, asked for through its contract rather than copied (PP5.5), and a post's save asks it which of the recipes
-    /// its cards name are the site's own (PP5.6).
+    /// its cards name are the site's own (PP5.6). It registers the Media module too, which a save and a publish ask which of
+    /// the photos a post names the site may use (<c>IMediaReferences</c>; PP6.1a).
     /// </para>
     /// </summary>
     public static IServiceCollection AddPosts(this IServiceCollection services)
@@ -44,6 +45,7 @@ public static class PostsServiceCollectionExtensions
         services.AddScoped<PostsUnitOfWork>();
         services.AddScoped<PostCaller>();
         services.AddScoped<PostRecipeCards>();
+        services.AddScoped<PostPhotos>();
         services.AddScoped<PostRevisionsDataLayer>();
         services.AddScoped<IValidator<SaveDraftRevisionRequest>, SaveDraftRevisionRequestValidator>();
         services.AddScoped<IValidator<ListPostRevisionsRequest>, ListPostRevisionsRequestValidator>();
@@ -85,10 +87,10 @@ public static class PostsServiceCollectionExtensions
     /// <summary>
     /// What the Worker does for the Posts module (PP5.16): publish a post whose time has come, from the outbox, through the
     /// same publisher a publish now takes - and nothing else of the module, so the Worker carries no route's validators or
-    /// facades. The host also registers <c>PantryPressDbContext</c>, the clock, the outbox dispatcher, and the three things
+    /// facades. The host also registers <c>PantryPressDbContext</c>, the clock, the outbox dispatcher, and the four things
     /// a publish asks of other modules through their contracts: Recipes' publishing (the freeze and readiness), Accounts'
-    /// publishing eligibility (ACCT-001), and Sites' membership and review policy (PP5.17), each the narrow registration its
-    /// module offers.
+    /// publishing eligibility (ACCT-001), Sites' membership and review policy (PP5.17), and Media's references (PP6.1a),
+    /// each the narrow registration its module offers.
     /// </summary>
     public static IServiceCollection AddPostsWorker(this IServiceCollection services)
     {
@@ -99,6 +101,7 @@ public static class PostsServiceCollectionExtensions
         services.TryAddScoped<PostRedirectRepository>();
         services.TryAddScoped<PostsUnitOfWork>();
         services.TryAddScoped<PostsDataLayer>();
+        services.TryAddScoped<PostPhotos>();
         services.TryAddScoped<PostChecklist>();
         services.TryAddScoped<PostPublisher>();
         services.TryAddScoped<IPostScheduledPublishing, PostScheduledPublishingFacade>();

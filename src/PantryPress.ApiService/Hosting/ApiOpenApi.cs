@@ -165,8 +165,9 @@ internal static class ApiOpenApi
                             };
                         }
 
-                        // A created thing says where it is read (PP2.10).
-                        if (operation.Responses?.TryGetValue("201", out var created) is true && created is OpenApiResponse declared)
+                        // A created thing says where it is read (PP2.10), once it has a route to be read at (PP6.2).
+                        if (operation.Responses?.TryGetValue("201", out var created) is true && created is OpenApiResponse declared
+                            && !metadata.OfType<CreatedWithoutLocationAttribute>().Any())
                         {
                             declared.Headers ??= new Dictionary<string, IOpenApiHeader>();
                             declared.Headers["Location"] = new OpenApiHeader
@@ -187,6 +188,36 @@ internal static class ApiOpenApi
                     if (operation.RequestBody is not null)
                     {
                         GatewayAnswers.AddOrExtend(operation, "415", "The body is not JSON (unsupported-media-type).");
+                    }
+
+                    return Task.CompletedTask;
+                });
+
+                // A file's own bytes as the body (PP6.2): declared here, after the JSON route's 415, because the action binds
+                // no body - the facade reads it as a stream - and its 415 is about the bytes, not the content type.
+                options.AddOperationTransformer((operation, context, _) =>
+                {
+                    if (context.Description.ActionDescriptor.EndpointMetadata.OfType<BinaryBodyAttribute>().FirstOrDefault()
+                        is { } binary)
+                    {
+                        operation.RequestBody = new OpenApiRequestBody
+                        {
+                            Required = true,
+                            Description = binary.Description,
+                            Content = new Dictionary<string, OpenApiMediaType>
+                            {
+                                ["application/octet-stream"] = new()
+                                {
+                                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
+                                },
+                            },
+                        };
+
+                        foreach (var parameter in (operation.Parameters ?? []).OfType<OpenApiParameter>()
+                            .Where(p => p.In == ParameterLocation.Query && binary.RequiredQuery.Contains(p.Name)))
+                        {
+                            parameter.Required = true;
+                        }
                     }
 
                     return Task.CompletedTask;

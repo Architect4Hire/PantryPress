@@ -199,6 +199,59 @@ public sealed class PostReadinessCheckTests
         Assert.Empty(PostReadinessCheck.Check(input));
     }
 
+    // PP6.1a: a photo the blog may not use blocks at its id, in an image and in a gallery alike, every time it is named; one
+    // it may use says nothing, and a check that was never told which are usable fails closed.
+    [Fact]
+    public void A_photo_the_blog_may_not_use_blocks_at_each_place_it_is_named()
+    {
+        var (good, bad) = (Guid.NewGuid(), Guid.NewGuid());
+        var body = Body(
+            new ImageBlock(new BlockImage(bad, "Sliced")),
+            new GalleryBlock([new BlockImage(good, "Whole"), new BlockImage(bad, "Sliced")]),
+            new ImageBlock(new BlockImage(good, "Whole")));
+
+        var items = PostReadinessCheck.Check(Ready(body) with { UsablePhotos = Usable(good) });
+
+        Assert.All(items, i => Assert.Equal(
+            (PostReadinessCode.PhotoUnavailable, PostReadinessSeverity.Blocking, PostMessages.UnknownPhoto, (Guid?)null),
+            (i.Code, i.Severity, i.Message, i.RecipeId)));
+        Assert.Equal(
+            ["body.doc.content[0].attrs.mediaId", "body.doc.content[1].attrs.images[1].mediaId"],
+            items.Select(i => i.Path));
+        Assert.Equal(4, PostReadinessCheck.Check(Ready(body) with { UsablePhotos = Usable() }).Count);
+        Assert.Empty(PostReadinessCheck.Check(Ready(body)));
+    }
+
+    // Every photo is judged and every bad one listed, in the order a reader meets them, however many there are.
+    [Fact]
+    public void Every_unusable_photo_is_listed_however_many_there_are()
+    {
+        var good = Guid.NewGuid();
+        const int many = BlockDocumentLimits.MaxReportedFailures + 10;
+        var body = Body([.. Enumerable.Range(0, many).Select(_ => new ImageBlock(new BlockImage(good, "Whole"))), .. Enumerable.Range(0, many).Select(_ => Image("Sliced"))]);
+
+        var items = PostReadinessCheck.Check(Ready(body) with { UsablePhotos = Usable(good) });
+
+        Assert.False(PostReadinessCheck.IsReady(items));
+        Assert.Equal(Enumerable.Range(many, many).Select(i => $"body.doc.content[{i}].attrs.mediaId"), items.Select(i => i.Path));
+    }
+
+    // It is the last of the blocking codes, and still before every warning.
+    [Fact]
+    public void An_unusable_photo_comes_after_an_archived_recipe_and_before_any_warning()
+    {
+        var recipe = Recipe(Guid.NewGuid()) with { Archived = true };
+        var input = Ready(Body(Image(string.Empty), new RecipeCardBlock(recipe.Id.Value))) with
+        {
+            Recipes = [recipe],
+            UsablePhotos = Usable(),
+        };
+
+        Assert.Equal(
+            [PostReadinessCode.RecipeArchived, PostReadinessCode.PhotoUnavailable, PostReadinessCode.ImageAltMissing],
+            PostReadinessCheck.Check(input).Select(i => i.Code));
+    }
+
     [Fact]
     public void Items_come_blocking_first_then_in_the_codes_order_then_as_a_reader_meets_them()
     {
@@ -246,7 +299,7 @@ public sealed class PostReadinessCheckTests
             .Where(c => PostReadinessCheck.SeverityOf(c) == PostReadinessSeverity.Blocking);
 
         Assert.Equal(
-            [PostReadinessCode.EmailNotVerified, PostReadinessCode.SlugReserved, PostReadinessCode.PlaceholderLeft, PostReadinessCode.RecipeArchived],
+            [PostReadinessCode.EmailNotVerified, PostReadinessCode.SlugReserved, PostReadinessCode.PlaceholderLeft, PostReadinessCode.RecipeArchived, PostReadinessCode.PhotoUnavailable],
             blocking);
     }
 
@@ -360,16 +413,140 @@ public sealed class PostReadinessCheckTests
         }
     }
 
-    private static PostReadinessInput Ready(BlockDocument? body = null) => new(
-        "Lemon tart",
-        "lemon-tart",
-        "Sharp and silky.",
-        body ?? Body(Paragraph("Zest first, then juice.")),
-        Writer,
-        "Lemon tart with a crisp shell",
-        "How to make a sharp, silky lemon tart.",
-        EmailConfirmed: true,
-        Recipes: []);
+    // ---- The featured and pinnable images (PP6.1b) ----
+
+    // No featured image is a warning, once, at the post's own field, and never stops a post. With a recipe card it says what
+    // the recipe loses, because the recipe's image is the post's (RCP-008).
+    [Fact]
+    public void A_post_with_no_featured_image_is_warned_once_and_is_still_ready()
+    {
+        var plain = Ready() with { Images = PostImages.None };
+        var recipe = Recipe(Guid.NewGuid());
+        var carded = Ready(Body(new RecipeCardBlock(recipe.Id.Value), new RecipeCardBlock(Guid.NewGuid()))) with
+        {
+            Images = PostImages.None,
+            Recipes = [recipe],
+        };
+
+        var item = Assert.Single(PostReadinessCheck.Check(plain));
+        Assert.Equal(
+            (PostReadinessCode.FeaturedImageMissing, PostReadinessSeverity.Warning, PostReadinessMessages.FeaturedImageMissing, "featuredImage"),
+            (item.Code, item.Severity, item.Message, item.Path));
+        Assert.Equal((null, null), (item.RecipeId, item.RecipeIssue));
+        Assert.True(PostReadinessCheck.IsReady([item]));
+
+        var withCard = Assert.Single(PostReadinessCheck.Check(carded));
+        Assert.Equal(
+            (PostReadinessCode.FeaturedImageMissing, PostReadinessMessages.FeaturedImageMissingWithRecipe, "featuredImage"),
+            (withCard.Code, withCard.Message, withCard.Path));
+
+        // A pinnable image alone is no featured image.
+        var pinnedOnly = plain with { Images = new PostImages(null, new PostImage(Guid.NewGuid(), "Pin it")) };
+        Assert.Equal(
+            [PostReadinessCode.FeaturedImageMissing],
+            PostReadinessCheck.Check(pinnedOnly with { UsablePhotos = pinnedOnly.Images.Media(pinnedOnly.Body).ToHashSet() }).Select(i => i.Code));
+    }
+
+    // It is the last code of all: after every warning before it.
+    [Fact]
+    public void No_featured_image_comes_after_every_other_warning()
+    {
+        var recipe = Recipe(Guid.NewGuid(), Issue(RecipeJsonLdIssue.CuisineMissing));
+        var input = Ready(Body(new RecipeCardBlock(recipe.Id.Value), Image(string.Empty))) with
+        {
+            Images = PostImages.None,
+            Recipes = [recipe],
+            MetaDescription = null,
+        };
+
+        Assert.Equal(
+            [
+                PostReadinessCode.MetaDescriptionMissing,
+                PostReadinessCode.ImageAltMissing,
+                PostReadinessCode.RecipeSearchGap,
+                PostReadinessCode.FeaturedImageMissing,
+            ],
+            PostReadinessCheck.Check(input with { UsablePhotos = input.Images.Media(input.Body).ToHashSet() }).Select(i => i.Code));
+    }
+
+    // The featured image's words are for readers who can't see it, so none is a warning, met before the body's photos. The
+    // pinnable image's words are Pinterest's, with the title to fall back on: none is nothing to say.
+    [Fact]
+    public void A_featured_image_with_no_words_is_warned_and_a_pinnable_one_is_not()
+    {
+        foreach (var blank in new[] { string.Empty, "   " })
+        {
+            var images = new PostImages(new PostImage(Guid.NewGuid(), blank), new PostImage(Guid.NewGuid(), blank));
+            var input = Ready(Body(Image(string.Empty))) with { Images = images };
+
+            var items = PostReadinessCheck.Check(input with { UsablePhotos = images.Media(input.Body).ToHashSet() });
+
+            Assert.Equal(
+                [(PostReadinessCode.ImageAltMissing, "featuredImage.alt"), (PostReadinessCode.ImageAltMissing, "body.doc.content[0].attrs.alt")],
+                items.Select(i => (i.Code, i.Path)));
+            Assert.Equal(PostReadinessMessages.ImageAltMissing, items[0].Message);
+        }
+    }
+
+    // Either image the blog may not use blocks, at its own place, before the body's photos.
+    [Fact]
+    public void An_image_the_blog_may_not_use_blocks_at_its_place_before_the_bodys()
+    {
+        var (featured, pinnable, inBody) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var input = Ready(Body(new ImageBlock(new BlockImage(inBody, "Sliced")))) with
+        {
+            Images = new PostImages(new PostImage(featured, "A slice"), new PostImage(pinnable, "Pin it")),
+        };
+
+        Assert.Equal(
+            ["featuredImage.mediaId", "pinnableImage.mediaId", "body.doc.content[0].attrs.mediaId"],
+            PostReadinessCheck.Check(input with { UsablePhotos = new HashSet<Guid>() }).Select(i => i.Path));
+        Assert.Equal(
+            ["pinnableImage.mediaId"],
+            PostReadinessCheck.Check(input with { UsablePhotos = new HashSet<Guid> { featured, inBody } }).Select(i => i.Path));
+        Assert.All(
+            PostReadinessCheck.Check(input with { UsablePhotos = new HashSet<Guid>() }),
+            i => Assert.Equal((PostReadinessCode.PhotoUnavailable, PostReadinessSeverity.Blocking), (i.Code, i.Severity)));
+        Assert.Empty(PostReadinessCheck.Check(input with { UsablePhotos = new HashSet<Guid> { featured, pinnable, inBody } }));
+    }
+
+    // A placeholder in either image's words blocks, met where the editor lays the images out: under the summary.
+    [Fact]
+    public void A_placeholder_in_an_images_words_blocks_where_the_editor_shows_it()
+    {
+        var images = new PostImages(new PostImage(Guid.NewGuid(), "A [[photo]] of it"), new PostImage(Guid.NewGuid(), "[[pin words]]"));
+        var input = Ready() with { Excerpt = "[[summary]]", SeoTitle = "[[search title]]", Images = images };
+
+        var items = PostReadinessCheck.Check(input with { UsablePhotos = images.Media(input.Body).ToHashSet() });
+
+        Assert.Equal(
+            ["excerpt", "featuredImage.alt", "pinnableImage.alt", "seoTitle"],
+            items.Select(i => i.Path));
+        Assert.All(items, i => Assert.Equal(PostReadinessCode.PlaceholderLeft, i.Code));
+    }
+
+    // A post with nothing to say: its featured image is chosen and described, and every photo it names is the blog's to use.
+    private static PostReadinessInput Ready(BlockDocument? body = null)
+    {
+        var document = body ?? Body(Paragraph("Zest first, then juice."));
+        return new(
+            "Lemon tart",
+            "lemon-tart",
+            "Sharp and silky.",
+            document,
+            Pictured,
+            Writer,
+            "Lemon tart with a crisp shell",
+            "How to make a sharp, silky lemon tart.",
+            EmailConfirmed: true,
+            Recipes: [],
+            UsablePhotos: Pictured.Media(document).ToHashSet());
+    }
+
+    private static readonly PostImages Pictured = new(new PostImage(Guid.NewGuid(), "A slice of lemon tart"), null);
+
+    // The photos the blog may use: the featured image every ready post has, and these.
+    private static HashSet<Guid> Usable(params Guid[] ids) => [Pictured.Featured!.MediaId, .. ids];
 
     private static BlockDocument Body(params Block[] blocks) => new(blocks);
 

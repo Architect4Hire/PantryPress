@@ -79,16 +79,18 @@ public sealed class ModuleBoundaryTests
     /// the recipes a post's cards name are the site's own, so one site's post can never point at another's recipe
     /// (RCP-009; PP5.6), and asks Sites the caller's role on the request's site and whether an account a byline names is
     /// a member of it, so an Author reaches only their own posts (SITE-010; PP5.6). Posts' readiness check asks Accounts
-    /// whether the caller may publish (ACCT-001) and Recipes what its cards' recipes lack (RCP-008, POST-006; PP5.13).
-    /// Nothing goes the other
-    /// way, so the graph stays acyclic. Add an edge here only with a reason.
+    /// whether the caller may publish (ACCT-001) and Recipes what its cards' recipes lack (RCP-008, POST-006; PP5.13), and
+    /// Posts asks Media which of the photos a post names the site may use (MED-001; PP6.1a). Media names the account that
+    /// uploaded a photo by its <c>AccountId</c> (PP6.2), as Recipes does a recipe's maker. Nothing goes the other way, so the
+    /// graph stays acyclic. Add an edge here only with a reason.
     /// </summary>
     private static readonly Dictionary<string, string[]> AllowedModuleEdges = new(StringComparer.Ordinal)
     {
         ["Platform"] = ["Accounts", "Sites"],
         ["Sites"] = ["Accounts"],
         ["Recipes"] = ["Accounts", "Sites"],
-        ["Posts"] = ["Accounts", "Recipes", "Sites"],
+        ["Posts"] = ["Accounts", "Media", "Recipes", "Sites"],
+        ["Media"] = ["Accounts"],
     };
 
     /// <summary>

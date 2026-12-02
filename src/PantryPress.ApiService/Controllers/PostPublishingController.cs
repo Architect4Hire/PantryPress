@@ -45,17 +45,17 @@ public sealed class PostPublishingController(IPostPublishingFacade publishing) :
     [EnableRateLimiting(ApiRateLimits.PostPublish)]
     [EndpointDescription(
         "Freezes what readers will see into a published version that is never changed or removed: the post's words, its "
-        + "categories and tags, the photos its body names, and a published version of every recipe its cards name, each as "
-        + "it stands. Nothing is live yet: a post first published, or published again after being taken down, is "
+        + "categories and tags, the photos its body names, its featured and pinnable images with its words for each, and a "
+        + "published version of every recipe its cards name, each as it stands. Nothing is live yet: a post first published, or published again after being taken down, is "
         + "publishing until its page is built, and then published - and until the page build exists (PP7) it stays "
         + "publishing; a published post being updated stays published, and its readers see the version before until the "
         + "new page is built. A publish that moves the post from the address readers were last shown leaves a redirect "
         + "there that leads to the post; one that changes its title, summary, body, or a card's recipe sets updatedOn, its "
-        + "Updated on date. A first publish does neither. A post waiting for review, or returned, is taken out of review: "
+        + "Updated on date; a new featured or pinnable image alone does not. A first publish does neither. A post waiting for review, or returned, is taken out of review: "
         + "its review becomes none. current is the post as it now stands, whole, with "
         + "the version its next save or publish sends; revision names the published version readers will see. A post "
-        + "already published with exactly these words, filing, and recipes changes nothing and answers 200 with changed "
-        + "false, whatever version was sent. Read the readiness route for what stops a post being published. If this answer "
+        + "already published with exactly these words, filing, recipes, and images, and nothing stopping it, changes nothing and "
+        + "answers 200 with changed false, whatever version was sent. Read the readiness route for what stops a post being published. If this answer "
         + "is lost, a retry with the same Idempotency-Key gets it again; one without a key is checked again first, as a new "
         + "publish is, and then gets changed false.")]
     [ProducesResponseType<PostPublished>(StatusCodes.Status200OK)]

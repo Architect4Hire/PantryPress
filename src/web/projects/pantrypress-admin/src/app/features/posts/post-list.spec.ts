@@ -82,6 +82,8 @@ const detail = (slug: string): PostDetail => ({
   seoTitle: null,
   metaDescription: null,
   canonicalUrl: null,
+  featuredImage: null,
+  pinnableImage: null,
   status: 'draft',
   scheduledAt: null,
   firstPublishedAt: null,

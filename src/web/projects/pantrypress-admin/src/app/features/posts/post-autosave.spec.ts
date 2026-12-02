@@ -335,6 +335,34 @@ describe('the post autosave (PP5.11, PNFR-007)', () => {
     expect(sent(posts.calls.at(-1)).authorId).toBe('someone-else');
   });
 
+  // PP6.1b: a draft kept before the images existed holds none, and its save would clear the post's: it takes the post's.
+  it("keeps the post's own images for a draft kept before the images were fields (PP6.1b)", async () => {
+    const { autosave, posts, drafts } = setUp();
+    const featuredImage = { mediaId: 'm1', alt: 'A slice' };
+    const pinnableImage = { mediaId: 'm2', alt: 'Pin it' };
+    const post = postDetail({ featuredImage, pinnableImage });
+    const older = typed({ excerpt: 'Kept' }, fieldsFrom(post)) as unknown as Record<
+      string,
+      unknown
+    >;
+    delete older['featuredImage'];
+    delete older['pinnableImage'];
+    drafts.kept.set(POST_ID, {
+      postId: POST_ID,
+      baseVersion: post.version,
+      fields: older,
+      edited: ['excerpt'],
+      outstanding: null,
+    });
+
+    expect(autosave.startWith(post)).toBe(true);
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+
+    expect(sent(posts.calls.at(-1))).toEqual(
+      expect.objectContaining({ excerpt: 'Kept', featuredImage, pinnableImage }),
+    );
+  });
+
   it('takes the writer the server settled on for a new post (PP5.20)', async () => {
     const { autosave, posts } = setUp();
     autosave.edit(typed({ title: 'Apple pie' }));
@@ -821,6 +849,8 @@ const CONTENT_NONE: PostContent = {
   seoTitle: null,
   metaDescription: null,
   canonicalUrl: null,
+  featuredImage: null,
+  pinnableImage: null,
   categoryIds: [],
   tagIds: [],
 };

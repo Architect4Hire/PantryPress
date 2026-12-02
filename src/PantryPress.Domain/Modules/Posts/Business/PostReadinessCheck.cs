@@ -7,12 +7,14 @@ namespace PantryPress.Domain.Modules.Posts.Business;
 
 /// <summary>
 /// Everything the readiness check reads (POST-006; PP5.13), gathered by the facade: the post as last saved, whether the
-/// caller's email address is confirmed (ACCT-001), and what Recipes says of the recipes its cards name.
+/// caller's email address is confirmed (ACCT-001), what Recipes says of the recipes its cards name, and which of its photos
+/// Media says the site may use - its featured and pinnable images' (PP6.1b) as well as its body's.
 /// </summary>
 /// <param name="Title">The post's title.</param>
 /// <param name="Slug">Its web address.</param>
 /// <param name="Excerpt">Its summary.</param>
 /// <param name="Body">Its body, as the canonical writer stored it.</param>
+/// <param name="Images">Its featured and pinnable images.</param>
 /// <param name="Author">Who it is by; none for no byline.</param>
 /// <param name="SeoTitle">Its search title.</param>
 /// <param name="MetaDescription">Its search description.</param>
@@ -21,23 +23,30 @@ namespace PantryPress.Domain.Modules.Posts.Business;
 /// The readiness of the recipes the cards name that are the site's own; a card whose recipe is not here is passed over,
 /// because a save never stores one (PP5.6).
 /// </param>
+/// <param name="UsablePhotos">
+/// The photos the post names - its two images and its body's - that the site may use (PP6.1a). A photo that is not here
+/// blocks, so an answer that was never asked for fails closed.
+/// </param>
 internal sealed record PostReadinessInput(
     string Title,
     string Slug,
     string? Excerpt,
     BlockDocument Body,
+    PostImages Images,
     AccountId? Author,
     string? SeoTitle,
     string? MetaDescription,
     bool EmailConfirmed,
-    IReadOnlyList<RecipeReadiness> Recipes)
+    IReadOnlyList<RecipeReadiness> Recipes,
+    IReadOnlySet<Guid> UsablePhotos)
 {
     /// <summary>The check's input for <paramref name="post"/> as it stands, its body already read.</summary>
     public static PostReadinessInput Of(
         Post post,
         BlockDocument body,
         bool emailConfirmed,
-        IReadOnlyList<RecipeReadiness> recipes)
+        IReadOnlyList<RecipeReadiness> recipes,
+        IReadOnlySet<Guid> usablePhotos)
     {
         ArgumentNullException.ThrowIfNull(post);
         return new(
@@ -45,11 +54,13 @@ internal sealed record PostReadinessInput(
             post.Slug,
             post.Excerpt,
             body,
+            post.Images(),
             post.AuthorAccountId,
             post.SeoTitle,
             post.MetaDescription,
             emailConfirmed,
-            recipes);
+            recipes,
+            usablePhotos);
     }
 }
 
@@ -61,8 +72,9 @@ internal sealed record PostReadinessInput(
 /// <para>
 /// What a recipe's search result lacks is reported only where the recipe supplies it
 /// (<see cref="RecipeJsonLdIssueSource.ThisRecipe"/>). What the post gives a recipe is the post's own: its author is
-/// <see cref="PostReadinessCode.AuthorMissing"/>, its publish date is given by publishing, and its image waits for the
-/// featured image (PP6.1), which no post can hold yet, so neither is reported here.
+/// <see cref="PostReadinessCode.AuthorMissing"/>, its publish date is given by publishing, and its image is the post's
+/// featured image (PP6.1b), so a post with a card and none hears it in <see cref="PostReadinessCode.FeaturedImageMissing"/>,
+/// once, rather than once a card.
 /// </para>
 /// </summary>
 internal static class PostReadinessCheck
@@ -86,6 +98,10 @@ internal static class PostReadinessCheck
 
         Placeholder(items, input.Title, PostMessages.TitleField);
         Placeholder(items, input.Excerpt, PostMessages.ExcerptField);
+
+        // The two images sit under the summary in the editor, so their words are met there.
+        Placeholder(items, input.Images.Featured?.Alt, PostImages.FeaturedField + ".alt");
+        Placeholder(items, input.Images.Pinnable?.Alt, PostImages.PinnableField + ".alt");
         Placeholder(items, input.SeoTitle, PostMessages.SeoTitleField);
         Placeholder(items, input.MetaDescription, PostMessages.MetaDescriptionField);
 
@@ -102,8 +118,34 @@ internal static class PostReadinessCheck
             items.Add(Item(PostReadinessCode.AuthorMissing, PostReadinessMessages.AuthorMissing, PostMessages.AuthorField));
         }
 
+        // The featured image's words are for readers who can't see it, as a body photo's are. The pinnable image's are what
+        // Pinterest shows with it, and the page has the post's title to fall back on, so none are no warning.
+        if (input.Images.Featured is { } featured)
+        {
+            if (string.IsNullOrWhiteSpace(featured.Alt))
+            {
+                items.Add(Item(
+                    PostReadinessCode.ImageAltMissing,
+                    PostReadinessMessages.ImageAltMissing,
+                    PostImages.FeaturedField + ".alt"));
+            }
+        }
+        else
+        {
+            items.Add(Item(
+                PostReadinessCode.FeaturedImageMissing,
+                BlockReferences.Recipes(input.Body).Count > 0
+                    ? PostReadinessMessages.FeaturedImageMissingWithRecipe
+                    : PostReadinessMessages.FeaturedImageMissing,
+                PostImages.FeaturedField));
+        }
+
         var recipes = input.Recipes.ToDictionary(r => r.Id.Value);
         Blocks(items, input.Body.Blocks, $"{BodyPath}.content", recipes, topLevel: true);
+        foreach (var path in input.Images.UnknownPlaces(input.Body, input.UsablePhotos, string.Empty))
+        {
+            items.Add(Item(PostReadinessCode.PhotoUnavailable, PostMessages.UnknownPhoto, path));
+        }
 
         // A stable sort: the fixed order of kinds, and within a kind the reader's order the items were found in.
         return [.. items.OrderBy(i => i.Severity).ThenBy(i => i.Code)];
@@ -123,9 +165,10 @@ internal static class PostReadinessCheck
     public static PostReadinessSeverity SeverityOf(PostReadinessCode code) => code switch
     {
         PostReadinessCode.EmailNotVerified or PostReadinessCode.SlugReserved or PostReadinessCode.PlaceholderLeft
-            or PostReadinessCode.RecipeArchived => PostReadinessSeverity.Blocking,
+            or PostReadinessCode.RecipeArchived or PostReadinessCode.PhotoUnavailable => PostReadinessSeverity.Blocking,
         PostReadinessCode.MetaDescriptionMissing or PostReadinessCode.AuthorMissing or PostReadinessCode.ImageAltMissing
-            or PostReadinessCode.RecipeGroupEmpty or PostReadinessCode.RecipeSearchGap => PostReadinessSeverity.Warning,
+            or PostReadinessCode.RecipeGroupEmpty or PostReadinessCode.RecipeSearchGap
+            or PostReadinessCode.FeaturedImageMissing => PostReadinessSeverity.Warning,
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Not a readiness code."),
     };
 
@@ -271,6 +314,13 @@ internal static class PostReadinessMessages
 
     public const string ImageAltMissing =
         "Describe this photo for readers who can't see it. Leave the description empty only if the photo is decoration.";
+
+    public const string FeaturedImageMissing =
+        "Choose a featured image: the photo readers see first, and the one shown when the post is shared.";
+
+    /// <summary>A post with a recipe card gives the recipe its image (RCP-008), so it says what the recipe loses without one.</summary>
+    public const string FeaturedImageMissingWithRecipe =
+        "Choose a featured image. Your recipe uses it too: without one, search results won't show it as a recipe.";
 
     public static string RecipeArchived(string title) =>
         $"\"{title}\" is archived. Put the recipe back, or take its card out of this post.";

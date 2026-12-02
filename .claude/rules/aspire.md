@@ -7,7 +7,11 @@
   database (PP2.12): it resolves each request's site from its Host
   through the host map in Redis, reading the database only on a miss. ApiService references Redis too, because creating a
   site refreshes the map. Both connect through `AddCacheConnection` (ServiceDefaults), which never waits for Redis and adds
-  no readiness check for it: each host carries on without the cache. Locally a site answers at `{slug}.localhost` on the
+  no readiness check for it: each host carries on without the cache. ApiService alone references `blobs` and waits for it
+  (PP6.2): it stages photo uploads in the `media-staging` container, which the AppHost declares (`AddBlobContainer`) so the
+  emulator creates it, as the Terraform does in Azure. Its blob client adds no readiness check either - storage being away
+  fails an upload, never every admin route - and sets its own retries and timeout, because ServiceDefaults' HTTP resilience
+  never reaches the Azure SDK's pipeline. Azurite has no lifecycle rules, so a local staging container is never emptied. Locally a site answers at `{slug}.localhost` on the
   Site resource's port (SITE-009).
 - The development seed (PP3.9a) is local Development only, three ways: the AppHost declares the `dev-seed-password`
   parameter inside its local-Development branch alone, so it is in no manifest and no IaC; the migration job registers

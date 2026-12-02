@@ -8,6 +8,7 @@ using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Recipes.Contracts;
 using PantryPress.Domain.Modules.Sites.Contracts;
+using PantryPress.Tests.Media;
 using PantryPress.Tests.Persistence;
 using PantryPress.Tests.Recipes;
 using PantryPress.Tests.TwoSite;
@@ -49,7 +50,9 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
         Assert.Equal(post.Id.Value, readiness.PostId);
         Assert.Equal(PostVersion.Write(await VersionAsync(world.A, post.Id)), readiness.Version);
         Assert.True(readiness.Ready);
-        Assert.Empty(readiness.Items);
+
+        // A post with no featured image (PP6.1b) hears that and nothing else: a warning, so it is still ready.
+        Assert.Equal([PostReadinessCode.FeaturedImageMissing], readiness.Items.Select(i => i.Code));
     }
 
     // SITE-010: someone else's post, and a post nobody is the author of, are posts an Author does not see - answered as
@@ -105,8 +108,9 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
         var authors = Succeeded(await CheckAsync(world.A, world.A.Author, post.Id));
 
         Assert.False(owners.Ready);
-        var item = Assert.Single(owners.Items);
-        Assert.Equal((PostReadinessCode.EmailNotVerified, PostReadinessSeverity.Blocking), (item.Code, item.Severity));
+        Assert.Equal(
+            [(PostReadinessCode.EmailNotVerified, PostReadinessSeverity.Blocking), (PostReadinessCode.FeaturedImageMissing, PostReadinessSeverity.Warning)],
+            owners.Items.Select(i => (i.Code, i.Severity)));
         Assert.True(authors.Ready);
     }
 
@@ -123,9 +127,11 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
         var blocking = Succeeded(await CheckAsync(world.A, world.A.Owner, blocked.Id));
 
         Assert.True(warnings.Ready);
-        Assert.Equal([PostReadinessCode.MetaDescriptionMissing], warnings.Items.Select(i => i.Code));
+        Assert.Equal([PostReadinessCode.MetaDescriptionMissing, PostReadinessCode.FeaturedImageMissing], warnings.Items.Select(i => i.Code));
         Assert.False(blocking.Ready);
-        Assert.Equal([(PostReadinessCode.PlaceholderLeft, "title")], blocking.Items.Select(i => (i.Code, i.Path)));
+        Assert.Equal(
+            [(PostReadinessCode.PlaceholderLeft, "title"), (PostReadinessCode.FeaturedImageMissing, "featuredImage")],
+            blocking.Items.Select(i => (i.Code, i.Path)));
     }
 
     [Fact]
@@ -156,10 +162,17 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
             [
                 (PostReadinessCode.RecipeGroupEmpty, (RecipeJsonLdIssue?)null),
                 (PostReadinessCode.RecipeSearchGap, RecipeJsonLdIssue.DescriptionMissing),
+                (PostReadinessCode.FeaturedImageMissing, null),
             ],
             readiness.Items.Select(i => (i.Code, i.RecipeIssue)));
-        Assert.All(readiness.Items, i => Assert.Equal("body.doc.content[1]", i.Path));
-        Assert.All(readiness.Items, i => Assert.Equal(rows.Recipe.Id.Value, i.RecipeId));
+        var cards = readiness.Items.Where(i => i.Code != PostReadinessCode.FeaturedImageMissing).ToList();
+        Assert.All(cards, i => Assert.Equal("body.doc.content[1]", i.Path));
+        Assert.All(cards, i => Assert.Equal(rows.Recipe.Id.Value, i.RecipeId));
+
+        // The recipe's image is the post's (PP6.1b): one item, at the post's own field, saying what the recipe loses.
+        var image = readiness.Items[^1];
+        Assert.Equal(("featuredImage", (Guid?)null), (image.Path, image.RecipeId));
+        Assert.Equal(PostReadinessMessages.FeaturedImageMissingWithRecipe, image.Message);
     }
 
     [Fact]
@@ -184,6 +197,8 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
     public async Task Every_item_a_saved_post_holds_is_reported_at_its_place()
     {
         var world = await _harness.SeedAsync("prd-every");
+        var photo = MediaAssetRows.NewReady(world.A.Id);
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(photo));
         var post = await PostAsync(world.A, p =>
         {
             p.Slug = ReservedPostSlugs.All.First();
@@ -192,10 +207,16 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
             p.SeoTitle = "Search [[s]]";
             p.MetaDescription = "Description [[m]]";
             p.AuthorAccountId = null;
+
+            // PP6.1b: the featured image is one the blog may not use, and both images' words hold a placeholder.
+            p.SetImages(new PostImages(
+                new PostImage(Guid.NewGuid(), "Featured [[f]]"),
+                new PostImage(photo.Id.Value, "[[p]]")));
             p.SetBody(new BlockDocument(
             [
                 new ParagraphBlock([new TextRun("Body [[b]]", null, false, false)]),
-                new ImageBlock(new BlockImage(Guid.NewGuid(), string.Empty)),
+                new ImageBlock(new BlockImage(photo.Id.Value, string.Empty)),
+                new ImageBlock(new BlockImage(Guid.NewGuid(), "Nobody's")),
             ]));
         });
 
@@ -208,9 +229,13 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
                 (PostReadinessCode.SlugReserved, "slug"),
                 (PostReadinessCode.PlaceholderLeft, "title"),
                 (PostReadinessCode.PlaceholderLeft, "excerpt"),
+                (PostReadinessCode.PlaceholderLeft, "featuredImage.alt"),
+                (PostReadinessCode.PlaceholderLeft, "pinnableImage.alt"),
                 (PostReadinessCode.PlaceholderLeft, "seoTitle"),
                 (PostReadinessCode.PlaceholderLeft, "metaDescription"),
                 (PostReadinessCode.PlaceholderLeft, "body.doc.content[0]"),
+                (PostReadinessCode.PhotoUnavailable, "featuredImage.mediaId"),
+                (PostReadinessCode.PhotoUnavailable, "body.doc.content[2].attrs.mediaId"),
                 (PostReadinessCode.AuthorMissing, "authorId"),
                 (PostReadinessCode.ImageAltMissing, "body.doc.content[1].attrs.alt"),
             ],
@@ -248,7 +273,7 @@ public sealed class PostReadinessFacadeTests(MigratedDatabase database) : IAsync
         var blocked = Succeeded(await CheckAsync(world.A, world.A.Owner, post.Id));
 
         Assert.False(blocked.Ready);
-        Assert.Equal([PostReadinessCode.EmailNotVerified], blocked.Items.Select(i => i.Code));
+        Assert.Equal([PostReadinessCode.EmailNotVerified, PostReadinessCode.FeaturedImageMissing], blocked.Items.Select(i => i.Code));
         await Assert.ThrowsAsync<InvalidOperationException>(() => CheckAsync(world.A, world.A.Editor, post.Id));
     }
 

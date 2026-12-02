@@ -374,6 +374,8 @@ class FakePosts {
       seoTitle: content.seoTitle,
       metaDescription: content.metaDescription,
       canonicalUrl: content.canonicalUrl,
+      featuredImage: content.featuredImage,
+      pinnableImage: content.pinnableImage,
       categories: named(content.categoryIds),
       tags: named(content.tagIds),
     });
@@ -614,6 +616,33 @@ describe('the post editor (PP5.11)', () => {
     ]);
     expect(page.status()).toContain('Saved');
     expect(page.main().textContent).toContain('18 characters. Search results show about 60.');
+  });
+
+  // PP6.1b: the images have no box yet, so an edit of anything else sends them back as read.
+  it('keeps the featured and pinnable images through an edit of something else', async () => {
+    const featuredImage = { mediaId: 'm1', alt: 'A slice' };
+    const pinnableImage = { mediaId: 'm2', alt: 'Pin it' };
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ featuredImage, pinnableImage }),
+      };
+    });
+
+    await page.type(page.input('Search title'), 'The best apple pie');
+    await page.pause();
+
+    expect(page.posts.saves).toEqual([
+      expect.objectContaining({
+        kind: 'update',
+        content: expect.objectContaining({
+          seoTitle: 'The best apple pie',
+          featuredImage,
+          pinnableImage,
+        }),
+      }),
+    ]);
   });
 
   it('adds a tag by name for an editor, and files the post under it', async () => {
@@ -1248,6 +1277,33 @@ describe('history in the post editor, when things go wrong (PP5.12)', () => {
     expect(page.posts.versionRestores).toHaveLength(1);
     expect(page.input('Title').value).toBe('Apple pie');
   });
+
+  it.each(['body.doc.content[1].attrs.mediaId', 'body.doc.content[1].attrs.images[0].mediaId'])(
+    'says plainly when a version has a photo the blog cannot use (PP6.1a): %s',
+    async (field) => {
+      const page = await open(EDITOR_URL, (posts) => {
+        posts.restoreAnswers.push({
+          ok: false,
+          problem: {
+            status: 400,
+            code: 'validation-failed',
+            title: 'Some of the details need another look.',
+            errors: {
+              [field]: ["This photo isn't one this blog can use. Choose another, or take it out."],
+            },
+          },
+        });
+      });
+      const drawer = await openVersion(page);
+      page.button('Use this version', drawer).click();
+      await page.settle();
+
+      page.button('Use this version', question(page)).click();
+      await page.settle();
+
+      expect(question(page).textContent).toContain("a photo this blog can't use");
+    },
+  );
 
   it('takes the Undo away once the post is written on again', async () => {
     const page = await open(EDITOR_URL);

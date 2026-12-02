@@ -1,5 +1,6 @@
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 
@@ -11,8 +12,11 @@ namespace PantryPress.Domain.Modules.Posts;
 /// from an immutable published revision (PP-D04, PP5.14), so a published post keeps being edited here without a reader
 /// seeing a word of it until it is published again.
 /// <para>
-/// Categories and tags are rows of their own (PP5.5); the featured and pinnable images arrive with the media library
-/// (PP6.1), keyed to its assets by site, so no reference is ever stored that nothing checks.
+/// Categories and tags are rows of their own (PP5.5). The featured and pinnable images (PP6.1b) are photo ids with this
+/// post's words for each, checked as the site's own through the media library's contract where a save is made, as the
+/// body's photos are (PP6.1a) - never a foreign key, because a module never names another's entities. Like the byline and
+/// the filing they are not in a draft revision's words, so history neither keeps nor restores them; a published revision
+/// freezes them (PP5.14).
 /// </para>
 /// </summary>
 public sealed class Post : ISiteOwned
@@ -65,6 +69,21 @@ public sealed class Post : ISiteOwned
     /// first published elsewhere. The save checks it as a link (PP5.6); the table checks its scheme.
     /// </summary>
     public string? CanonicalUrl { get; set; }
+
+    /// <summary>
+    /// The featured image (POST-004; PP6.1b): a photo of the site's library, by id, with no foreign key. Set and cleared with
+    /// <see cref="FeaturedImageAlt"/>, never one without the other; both through <see cref="SetImages"/>.
+    /// </summary>
+    public MediaAssetId? FeaturedImageId { get; private set; }
+
+    /// <summary>This post's words for its featured image, exactly as written; empty for none, and null with no image.</summary>
+    public string? FeaturedImageAlt { get; private set; }
+
+    /// <summary>The pinnable image, 2:3, for Pinterest (POST-004; PP6.1b), as <see cref="FeaturedImageId"/>.</summary>
+    public MediaAssetId? PinnableImageId { get; private set; }
+
+    /// <summary>This post's words for its pinnable image, which Pinterest shows with it; as <see cref="FeaturedImageAlt"/>.</summary>
+    public string? PinnableImageAlt { get; private set; }
 
     /// <summary>What readers see of it (<see cref="PostStatus"/>). Only publishing, scheduling, and unpublishing move it.</summary>
     public PostStatus Status { get; set; }
@@ -123,4 +142,23 @@ public sealed class Post : ISiteOwned
 
     /// <summary>Keeps <paramref name="document"/> as the body, in its canonical form.</summary>
     public void SetBody(BlockDocument document) => Body = BlockDocumentJson.Write(document);
+
+    /// <summary>Keeps <paramref name="images"/> as the featured and pinnable images, each id with its words.</summary>
+    internal void SetImages(PostImages images)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        (FeaturedImageId, FeaturedImageAlt) = Columns(images.Featured);
+        (PinnableImageId, PinnableImageAlt) = Columns(images.Pinnable);
+
+        static (MediaAssetId?, string?) Columns(PostImage? image) =>
+            image is null ? (null, null) : (new MediaAssetId(image.MediaId), image.Alt);
+    }
+
+    /// <summary>The featured and pinnable images as the row holds them.</summary>
+    internal PostImages Images() => new(
+        Image(FeaturedImageId, FeaturedImageAlt),
+        Image(PinnableImageId, PinnableImageAlt));
+
+    // The table holds an id and its words together or neither (CK_Posts_FeaturedImage, CK_Posts_PinnableImage).
+    private static PostImage? Image(MediaAssetId? id, string? alt) => id is { } value ? new PostImage(value.Value, alt ?? string.Empty) : null;
 }

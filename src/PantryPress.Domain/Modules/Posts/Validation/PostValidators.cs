@@ -182,6 +182,8 @@ internal static class PostContentRules
 
         CheckSlug(content.Slug, prefix + PostMessages.SlugField, addFailure);
         CanonicalUrl(content.CanonicalUrl, prefix + "canonicalUrl");
+        Image(content.FeaturedImage, prefix + PostImages.FeaturedField);
+        Image(content.PinnableImage, prefix + PostImages.PinnableField);
         Author(content.AuthorId, prefix + PostMessages.AuthorField);
         Terms(content.CategoryIds, prefix + PostMessages.CategoryField, PostLimits.MaxCategoriesPerPost, PostMessages.TooManyCategories, PostMessages.CategoryTwice);
         Terms(content.TagIds, prefix + PostMessages.TagField, PostLimits.MaxTagsPerPost, PostMessages.TooManyTags, PostMessages.TagTwice);
@@ -237,6 +239,36 @@ internal static class PostContentRules
             else if (!PostMessages.BeACanonicalUrl(url))
             {
                 Fail(path, PostMessages.CanonicalUrlInvalid);
+            }
+        }
+
+        // A featured or pinnable image (PP6.1b) is held to a body photo's rules: an id, which an empty one is not - the same
+        // sentence a photo the blog may not use hears, so it says nothing more - and words on one line, up to 500 characters.
+        // Whether the photo is the blog's own is the facade's to ask (PP6.1a).
+        void Image(PostImageInput? image, string path)
+        {
+            if (image is null)
+            {
+                return;
+            }
+
+            if (image.MediaId is not { } id || id == Guid.Empty)
+            {
+                Fail(path + ".mediaId", PostMessages.UnknownPhoto);
+            }
+
+            if (image.Alt is not { } alt)
+            {
+                return;
+            }
+
+            if (!BlockText.IsWellFormed(alt))
+            {
+                Fail(path + ".alt", BlockDocumentReader.AltBroken);
+            }
+            else if (alt.Length > BlockDocumentLimits.MaxAltLength)
+            {
+                Fail(path + ".alt", BlockDocumentReader.AltTooLong);
             }
         }
 

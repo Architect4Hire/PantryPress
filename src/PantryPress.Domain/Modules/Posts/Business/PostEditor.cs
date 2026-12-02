@@ -88,6 +88,7 @@ internal static class PostEditor
         post.SeoTitle = edit.SeoTitle;
         post.MetaDescription = edit.MetaDescription;
         post.CanonicalUrl = edit.CanonicalUrl;
+        post.SetImages(edit.Images);
         post.SetBody(edit.Body);
         post.UpdatedAt = now;
     }
@@ -163,7 +164,8 @@ internal static class PostEditor
 
 /// <summary>
 /// A post as a save means it, once every part of it has been read and checked: the blogger's text exactly as sent, the
-/// body as the block schema read it, and the words it is filed under as ids of this site's own. The address is what the
+/// body as the block schema read it, its featured and pinnable images (PP6.1b), and the words it is filed under as ids of
+/// this site's own. The address is what the
 /// caller chose, or null for one to be settled - derived from the title for a new post, kept as it is for a post that has
 /// one.
 /// </summary>
@@ -176,5 +178,6 @@ internal sealed record PostEdit(
     string? SeoTitle,
     string? MetaDescription,
     string? CanonicalUrl,
+    PostImages Images,
     IReadOnlyList<PostTermId> Categories,
     IReadOnlyList<PostTermId> Tags);

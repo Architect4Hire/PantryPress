@@ -7,6 +7,7 @@ using PantryPress.Domain.Managers.Idempotency;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Time;
 using PantryPress.Domain.Modules.Accounts;
+using PantryPress.Domain.Modules.Media;
 using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Recipes;
 using PantryPress.Domain.Modules.Sites;
@@ -62,8 +63,10 @@ builder.Services.AddSitesWorker(builder.Configuration.GetSection("Accounts"), se
 
 // Posts' share: a post whose time has come is published from the outbox, which held its message until then (PP5.16), through
 // the same publisher a publish now takes. What that publish asks of other modules comes through their narrow registrations:
-// Recipes' freeze and readiness, Accounts' publishing eligibility (ACCT-001), and Sites' membership on the entered site.
+// Recipes' freeze and readiness, Accounts' publishing eligibility (ACCT-001), Sites' membership on the entered site, and which
+// photos Media says that site may use (PP6.1a).
 builder.Services.AddRecipePublishing();
+builder.Services.AddMediaReferences();
 builder.Services.AddAccountPublishingEligibility();
 builder.Services.AddSiteMembership();
 builder.Services.AddPostsWorker();

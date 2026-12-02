@@ -37,7 +37,11 @@ public sealed class PostReadinessController(IPostReadinessFacade readiness) : Ap
         + "own email address. An item about a recipe card carries recipeId, and recipe-search-gap carries recipeIssue, what "
         + "the recipe's search result would lack; both are null otherwise. recipeIssue is only what the recipe itself "
         + "supplies, never image-missing, author-missing, or date-published-missing, which the post gives it. The same "
-        + "post, recipes, and caller always get the same answer. A check reads every recipe the post's cards name, so it has "
+        + "post, recipes, photos, and caller always get the same answer. photo-unavailable is a photo the post names that this "
+        + "blog cannot use, at its place (featuredImage.mediaId, pinnableImage.mediaId, or in the body). "
+        + "featured-image-missing is a warning at featuredImage: the post has no featured image, which its recipe cards' "
+        + "recipes take as their image too. placeholder-left may also name featuredImage.alt or pinnableImage.alt, and "
+        + "image-alt-missing featuredImage.alt. A check reads every recipe the post's cards name, so it has "
         + "a small allowance of its own; past it, wait as long as the 429's Retry-After says.")]
     [ProducesResponseType<PostReadiness>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(

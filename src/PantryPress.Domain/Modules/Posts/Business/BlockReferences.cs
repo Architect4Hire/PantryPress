@@ -4,9 +4,9 @@ namespace PantryPress.Domain.Modules.Posts.Business;
 
 /// <summary>
 /// The things a post's body points at by id (PP5.6): the recipes its cards name, and the photos its images and galleries
-/// name. The reader checks a card is a well-formed id and nothing more (POST-002; PP5.2); that each one is the site's own
-/// is the save's, and this is how a save finds them. Pure, and it walks a document the reader has already returned, so
-/// every nesting it meets is one the schema allows.
+/// name. The reader checks each is a well-formed id and nothing more (POST-002; PP5.2); that it is the site's own to use is
+/// checked where a save, a restore, and a publish are made, and this is how they find them. Pure, and it walks a document
+/// the reader has already returned, so every nesting it meets is one the schema allows.
 /// </summary>
 internal static class BlockReferences
 {
@@ -31,9 +31,9 @@ internal static class BlockReferences
     }
 
     /// <summary>
-    /// Every photo an image or a gallery in <paramref name="document"/> names, in order, each once. Nothing checks these
-    /// against the site's own media yet: the media library arrives with PP6.1, and until it does a photo's id names no row
-    /// at all (PP5.8 picks from it, PP6.1 is the first prompt that can check one).
+    /// Every photo an image or a gallery in <paramref name="document"/> names, in order, each once: what a published revision
+    /// freezes as the body's photos. Which photos a post names in all, its two images included, is
+    /// <see cref="PostImages.Media"/>.
     /// </summary>
     public static IReadOnlyList<Guid> Media(BlockDocument document)
     {
@@ -75,6 +75,57 @@ internal static class BlockReferences
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// The JSON path of every photo in <paramref name="document"/> that is not one of <paramref name="accepted"/> - unknown,
+    /// another site's, not ready, or refused - under <paramref name="prefix"/>, in the order a reader meets them. Every photo
+    /// is judged, however many there are. A post's own two images are <see cref="PostImages"/>'s, which tells these after
+    /// them.
+    /// </summary>
+    public static IReadOnlyList<string> UnknownPhotoPlaces(
+        BlockDocument document,
+        IReadOnlySet<Guid> accepted,
+        string prefix)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(accepted);
+        return
+        [
+            .. PhotoPlaces(document.Blocks, $"{prefix}doc.content")
+                .Where(place => !accepted.Contains(place.MediaId))
+                .Select(place => place.Path),
+        ];
+    }
+
+    // Every place Photos finds one, each with its path: the blocks inside a callout too, which hold no photo today, so a schema
+    // that one day lets them is never a way past the check.
+    private static IEnumerable<(Guid MediaId, string Path)> PhotoPlaces(IReadOnlyList<Block> blocks, string path)
+    {
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            var at = $"{path}[{i}]";
+            switch (blocks[i])
+            {
+                case ImageBlock image:
+                    yield return (image.Image.MediaId, $"{at}.attrs.mediaId");
+                    break;
+                case GalleryBlock gallery:
+                    for (var g = 0; g < gallery.Images.Count; g++)
+                    {
+                        yield return (gallery.Images[g].MediaId, $"{at}.attrs.images[{g}].mediaId");
+                    }
+
+                    break;
+                case CalloutBlock callout:
+                    foreach (var inside in PhotoPlaces(callout.Content, $"{at}.content"))
+                    {
+                        yield return inside;
+                    }
+
+                    break;
+            }
+        }
     }
 
     private static IEnumerable<BlockImage> Photos(Block block) => block switch

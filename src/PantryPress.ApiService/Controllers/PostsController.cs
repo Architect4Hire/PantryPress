@@ -53,12 +53,20 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
         + "address could be made from, when none was sent; a canonical address that does not start https:// or http://; an "
         + "authorId that is neither an active member of this blog nor who the post is already by, or one from an author that "
         + "is not who the post is already by, since an author cannot move a byline and sends none on a new post; more than 20 categories or 50 tags, an id that is not one of this blog's words of that kind, or the same "
-        + "word twice; a recipe card naming a recipe that is not this blog's own; and anything in the body the block schema "
-        + "refuses - an unknown node, mark, or attribute, a block "
+        + "word twice; a recipe card naming a recipe that is not this blog's own; a featuredImage or pinnableImage with no "
+        + "mediaId or an all-zero one, or with alt longer than 500 characters or not on one line; a photo the post does not name already - in its "
+        + "body or as either image - that is not one this blog can use - unknown, another blog's, not ready yet, or refused, "
+        + "one answer - at its place (featuredImage.mediaId, pinnableImage.mediaId, body.doc.content[2].attrs.mediaId, "
+        + "body.doc.content[3].attrs.images[1].mediaId); and anything in the body the block "
+        + "schema refuses - an unknown node, mark, or attribute, a block "
         + "where it may not stand, marks repeated or out of order, a link that is not https, http, or mailto, a video not on "
         + "YouTube or Vimeo, or a post past its size limits.";
 
-    private const string Invalid = "validation-failed: " + Fields + " " + WordGone + " " + KeyInvalid;
+    private const string Replayed =
+        "This answer is replayed for the key it was given, so send the save again with a new Idempotency-Key once what it "
+        + "names is put right - a photo that has become ready included.";
+
+    private const string Invalid = "validation-failed: " + Fields + " " + WordGone + " " + Replayed + " " + KeyInvalid;
 
     private const string Binder =
         "A body whose JSON cannot be read at all is refused before any of this: a value of the wrong JSON kind "
@@ -169,7 +177,7 @@ public sealed class PostsController(IPostsFacade posts) : ApiControllerBase
         StatusCodes.Status400BadRequest,
         ApiProblems.ContentType,
         Description = "validation-failed: version is missing or not one a post gave, or content is missing; otherwise "
-            + Fields + " " + WordGone + " " + KeyInvalid)]
+            + Fields + " " + WordGone + " " + Replayed + " " + KeyInvalid)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, ApiProblems.ContentType, Description = PostMissing)]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status409Conflict,

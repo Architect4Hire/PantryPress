@@ -23,6 +23,7 @@ internal sealed class PostRevisionsFacade(
     PostRevisionsDataLayer data,
     PostCaller caller,
     PostRecipeCards cards,
+    PostPhotos photos,
     PostDetailReader details,
     IClock clock) : IPostRevisionsFacade
 {
@@ -257,8 +258,15 @@ internal sealed class PostRevisionsFacade(
 
                 // A restore is a save, not a read (PP5.4's hand-off): a recipe card the version shows must still be one of
                 // the site's own, checked where the save is made, as every save of the post checks it (RCP-009). Recipes are
-                // archived, never deleted, so this is a backstop; it answers as a save would, at the card's own place.
-                if (await cards.UnknownAsync(restored.Body, PostMessages.BodyField + ".", token) is { Count: > 0 } unknown)
+                // archived, never deleted, so this is a backstop; it answers as a save would, at the card's own place. And
+                // every photo the version shows that the post does not name already must be one the blog may use (MED-001;
+                // PP6.1a), so a version holding a photo refused since is not brought back. The featured and pinnable images
+                // are not a version's words (PP6.1b): they stay as they stand, and count as photos the post already names.
+                const string body = PostMessages.BodyField + ".";
+                var unknown = (await cards.UnknownAsync(restored.Body, body, token))
+                    .Concat(await photos.UnknownAsync(restored.Body, row.Images(), row, string.Empty, token))
+                    .ToDictionary(StringComparer.Ordinal);
+                if (unknown.Count > 0)
                 {
                     return Error.Validation(unknown);
                 }
@@ -267,8 +275,8 @@ internal sealed class PostRevisionsFacade(
                 var latest = await data.FindLatestAsync(post, PostRevisionKind.Draft, token);
 
                 // A restore overwrites words that coalescing may have spared a row, so they are kept first: history alone
-                // is then enough to undo a restore. Unless history already holds them, in which case that revision is the
-                // one to go back to.
+                // is then enough to undo a restore, unless they show a photo the blog may no longer use. Unless history
+                // already holds them, in which case that revision is the one to go back to.
                 PostRevisionId keeps;
                 if (PostRevisionRules.KeepsFirst(latest, currentDocument.Hash))
                 {

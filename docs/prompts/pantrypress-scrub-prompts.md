@@ -12,7 +12,7 @@ PantryPress is its own repository and Aspire application. It shares **no code** 
 borrows CreatorPantry's delivery discipline: one seam per prompt, plan first, explicit restrictions,
 checkpoints, and separate audit prompts.
 
-**These are deliberately small.** The document has **21 phases (PP0–PP20) and 258 microprompts**. Run one
+**These are deliberately small.** The document has **21 phases (PP0–PP20) and 260 microprompts**. Run one
 prompt at a time. A prompt may cross layers only when it is explicitly a vertical-integration or
 verification prompt.
 
@@ -7923,7 +7923,7 @@ first of them. No server change: every route this screen uses was already there 
 
 ## PP6 — Media library
 
-### PP6.1 Media module and asset entity
+### PP6.1 Media module and asset entity - done
 
 ```text
 SCOPE: Create Modules/Media/ and add MediaAsset (SiteId, original blob pointer, hash, type, dimensions,
@@ -7932,12 +7932,202 @@ CONSTRAINT: MED-001, MED-003; Template C; add-media-feature.
 BEHAVIOR: Plan, wait for approval, migrate, test.
 ```
 
-*Hand-off from PP5.14:* published revisions freeze the photo ids their body names, unchecked. Check them as the site's own where a publish is made (beside the recipe-card backstop), and add the featured and pinnable images to the published snapshot under a new published format.
+*PP6.1 delivery note (2026-12-01):* the plan was approved with its five recommendations: the PP5 hand-offs split into PP6.1a
+and PP6.1b, the original is the bytes as uploaded, a site may hold the same file twice, no uploader is recorded, and posts
+check photos through a contract, never a foreign key.
 
-*Hand-off from PP5.13:* once a post can hold a featured image, the readiness check reports `featured-image-missing` (and the
-recipe's `image-missing`, which the post's image supplies), a new code added to the end of `PostReadinessCode`.
+- **Shipped.** One site-owned, private table in `Modules/Media/` (PP-D06), and no route, upload, blob, scanner, or UI.
+  - `MediaAsset` (`ISiteOwned`): file name, type, size, SHA-256, original blob name, width and height, alt text (500, a
+    post's own limit, held by a test), caption (500), credit (200), focal point in whole thousandths (the middle until
+    moved), status, times, and a `rowversion`. Key `(SiteId, Id)`; no other index and no foreign key in or out.
+  - `Contracts/`: `MediaAssetId`, `MediaType` (Jpeg 1, Png 2, WebP 3, Heic 4), `MediaStatus` (Staged 0, Accepted 1, Ready 2,
+    Rejected 3), `MediaLimits`.
+  - Name, type, size, hash, and created time are settled once the row is made: a save that changes one is refused. A bulk
+    update is not.
+  - Eleven checks. An original is kept exactly while Accepted or Ready; dimensions exactly while Ready; a closed list of
+    types and statuses; a file name is never a path.
+  - Migration `MediaAssets` (`20261201120442`) adds one table. Its rollback refuses while any photo exists (`THROW 51029`,
+    under `TABLOCKX, HOLDLOCK`).
+- **What differs from the plan.**
+  - The original's name is exactly `{siteId}/{assetId}`, not any name under the site's folder (from review): no two photos
+    share one, and a refused photo's file is still found. The check is an equality, so no name shape is left to get wrong.
+  - `Accept`, `MakeReady`, and `Reject` are the only moves of status, pointer, and dimensions (from review): each checks the
+    step before it, and a refusal is final.
+  - The hash is `varbinary(32)` with a length check, not `binary(32)`, which pads a short or missing value with zeros.
+  - `AddMedia()` exists and registers nothing: a boundary test requires every module's registration. No host calls it. No
+    repository yet (add-site-entity step 5): PP6.1a brings the first reader.
+  - Comments in Posts, one in the admin app, and `content.md` that named PP6.1 now name PP6.1a or PP6.1b. No behavior moved.
+- **Found while testing.** SQL Server read `[^a-z0-9/-]` as a range from `/`, so valid names were refused; the equality check
+  removed that pattern.
+- **From review** (`site-isolation-auditor`, `architecture-reviewer` as Template K, `test-gap-analyzer`; no blockers): the two
+  changes above; the missing cases test-gap found (a missing value per column, the migrated key, every type kept, the
+  migration's checks held to the model's, one-character words, a full-width slash, what a refusal keeps); and the hand-offs
+  below. The reviewers read the version before these fixes and were not run again.
+- **Recorded, not changed.** Photo ids in a post stay unchecked until PP6.1a. The app's picker has no photos, so only a
+  direct API call can name one.
+- **Hand-offs** (each written into its prompt): PP6.1a, PP6.1b, PP6.2, PP6.3, PP6.5, PP6.6, PP6.7, PP6.8, PP7.11, PP19.11a.
+- **Tests.** `Media/MediaAssetModelTests`, `Persistence/MediaAssetSchemaTests`, `TwoSite/MediaAssetsTwoSiteTests` (the floor;
+  the same id and file on two sites; B never pointing at A's file by insert, save, or bulk update). `IdentityModelTests`,
+  `MigrationServiceRegistrationTests` (twenty-fourth migration), and `SiteOwnershipModelTests` list the asset. Mutation: eight
+  changes to the migration, the configuration, and the entity, each caught (16 failures).
+- **Not verified or left.** The owner's `aspire run` was up throughout and was not restarted, and the local database was not
+  looked at. If its migration job ran while the migration was being revised, a fresh local database gets the reviewed form.
+  The skill's malicious-file and URL-fetch tests have nothing to test yet (PP6.2, PP18.8).
+- **Verification.** `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  `dotnet test`: 5,983 of 5,983. No pending model changes. `dotnet format --verify-no-changes` on the changed files, and
+  ESLint and Prettier on the one changed TypeScript file: clean.
 
-### PP6.2 Upload to staging
+### PP6.1a The photos a post names are its site's own - done
+
+```text
+SCOPE: Check every photo a post's body names as the site's own, through a Media contract, where a save, a restore, a
+publish, and a scheduled publish are made.
+CONSTRAINT: POST-002, MED-001, ARCH-015; content.md; Template D.
+RESTRICTION: Unknown, another site's, and unusable photos are one answer, at the photo's own JSON path. No foreign key from
+Posts to Media. No site parameter on the contract: the entered site is the only one asked about.
+BEHAVIOR: Plan, wait for approval, implement with two-site tests.
+```
+
+*Split from PP6.1 (owner-approved, 2026-12-01):* one seam per prompt. It takes these hand-offs from PP6.1:
+
+- *PP5.6, PP5.8:* a photo a body names is checked where the save is made, as a recipe card is; `BlockReferences.Media` finds
+  them.
+- *PP5.12:* a restore is a save, so it checks them too.
+- *PP5.14:* published revisions freeze the photo ids their body names, unchecked. Check them where a publish is made, beside
+  the recipe-card backstop, under the post's lock.
+- *PP6.1:* the first reader of `MediaAssets` brings the repository, `AddMedia`'s registrations, the `["Posts"]` edge to Media
+  in `ModuleBoundaryTests`, and `AssertReadPathIsolatedAsync<MediaAsset>`. Decide whether "may be named" means any of the
+  site's rows or `Ready` ones only, and what a draft already holding an unchecked id is told. Two-site: B saves, restores,
+  publishes, and schedules with A's real id and hears exactly what a random id hears; the same id on both sites reaches each
+  site's own.
+
+*PP6.1a delivery note (2026-12-01):* the plan was approved with its five recommendations: only `Ready` photos may be named; a
+save judges the photos it adds; a publish refuses through readiness; photo rows are not locked; and the check is per site, not
+per member.
+
+- **Shipped.** No route, table, or migration.
+  - Media's first reader: `IMediaReferences.FindUsableAsync` (ids in, ids out, the entered site's `Ready` photos), its facade,
+    data layer, and repository, and `AddMediaReferences()` for ApiService (through `AddMedia`) and the Worker. The ids are one
+    parameter however many there are. `["Posts"]` gains Media in `ModuleBoundaryTests`.
+  - `PostPhotos` (facade-level, beside `PostRecipeCards`) and `BlockReferences.UnknownPhotos`. A save and a restore answer a
+    400 at `doc.content[i].attrs.mediaId` or `.images[g].mediaId`, one sentence for unknown, another site's, staged, accepted,
+    and refused, at most 50 told and every photo judged.
+  - `PostReadinessCode.PhotoUnavailable` (`photo-unavailable`), blocking, at the end. Publish, approve, schedule, submit, and a
+    schedule's time come refuse with `post-not-ready` (or miss), before a recipe is frozen; a publish asks again under the
+    post's lock, of the body as it then stands.
+- **What differs from the hand-offs.** A publish's refusal is readiness's, not a 400 beside the recipe-card backstop, so the
+  publish panel names the block. A photo the working copy already names is passed over by a save and a restore.
+- **From review** (`site-isolation-auditor`, `architecture-reviewer`, `api-contract-checker`, `test-gap-analyzer`; no hole in
+  the code):
+  - A stale save hears `post-changed` before its photos are judged: which photos it adds depends on the row it has not seen.
+  - Readiness lists every unusable photo in reader order; only a save's field errors are capped, after the filter.
+  - The stored body is read again only when the new one names a photo.
+  - The editor says in plain words that a version's photo is why it can't be put back (`post-editor.ts`), found by the
+    contract check; and the admin client's code list has the new code.
+  - Descriptions: the photo places, that a refusal is replayed for its key, and that undoing a restore fails when the kept
+    version shows a photo the blog can no longer use.
+  - Tests: the cap, the lock (the second look is inside the publish's transaction), a body saved meanwhile, an unchanged
+    republish and an approval under the lock, the Worker's own delivery, kept beside added, published versions, stale reads,
+    and positive controls. The reviewers read the version before these fixes and were not run again.
+- **Recorded, not changed.**
+  - A restore that takes a refused photo out cannot be undone from history, which follows from the approved rule.
+  - A key replays a 400 for 24 hours, so a photo that becomes ready needs a new key; the admin's autosave already sends one.
+  - A live post with a refused photo answers `post-not-ready` rather than `changed: false`, as with an archived recipe.
+  - Revisions published before this prompt hold unchecked ids and are never rewritten (PP7.11).
+- **Hand-offs** (each written into its prompt): PP6.1b, PP6.3, PP6.6, PP6.7 (no Media to Posts edge), PP7.11.
+- **Tests.** `Media/MediaReferencesTests`, `Posts/BlockReferencesTests`, `Posts/PostPhotosFacadeTests`,
+  `TwoSite/PostPhotosTwoSiteTests` (the floor; A's real id and a random id indistinguishable on create, update, restore,
+  publish, schedule, submit, and approve, and on readiness and a due schedule; twins both ways; a member of both sites), and
+  `PostScheduleWorkerTests`. Mutation: seventeen changes, one at a time, all caught; one survived first (`EF.Parameter`
+  removed, because EF Core falls back by itself), and is now pinned by the query's text.
+- **Not verified or left.** The owner's `aspire run` was up throughout and was not restarted, and the new words in the editor
+  were not looked at in a browser. `add-media-feature`'s malicious-file and URL-fetch tests have nothing to test yet.
+- **Verification.** `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  `dotnet test`: 6,053 of 6,053. No pending model changes. `dotnet format --verify-no-changes` on the changed files: clean.
+  Admin app: 955 of 955 tests; ESLint and Prettier (line endings aside) clean.
+
+### PP6.1b Featured and pinnable images - done
+
+```text
+SCOPE: Add a post's featured and pinnable images: its columns, its save, its published snapshot (a new published format),
+and the readiness check.
+CONSTRAINT: POST-004, POST-006, MED-003; content.md; Template D.
+RESTRICTION: Checked as PP6.1a checks a body's photos. Golden snapshot bytes of formats 1 and 2 never move.
+BEHAVIOR: Plan, wait for approval, migrate, implement with two-site tests.
+```
+
+*Split from PP6.1 (owner-approved, 2026-12-01).* It takes these hand-offs from PP6.1:
+
+- *PP5.14, PP5.4:* the featured and pinnable images join the published snapshot under a new published format, keeping every
+  earlier format's arm.
+- *PP5.13:* the readiness check reports `featured-image-missing` (and the recipe's `image-missing`, which the post's image
+  supplies), a new code added to the end of `PostReadinessCode`.
+- *PP5.15:* decide whether a new featured image is a material change (`PostPublishing.IsMaterial`).
+- *PP6.1:* the columns hold ids with no foreign key; `Post`'s own comment says so now.
+- *PP6.1a:* `PostPhotos.UnknownAsync` passes over a photo the body already names, so decide whether the two columns count as
+  naming it (and the body for them). `PostReadinessInput.UsablePhotos` and `photo-unavailable` cover the body alone: add the
+  two fields' own paths. A new code goes after `PhotoUnavailable`.
+
+*PP6.1b delivery note (2026-12-02):* the plan was approved with its seven recommendations: each image is `{ mediaId, alt }`;
+neither is a draft revision's words; `featured-image-missing` is a warning; a photo the post already names anywhere is passed
+over by a save; a new image is not material; format 3 with format 2 read as no images and a cross-format repeat; and a guarded
+rollback.
+
+- **Shipped.**
+  - `Posts` gains `FeaturedImageId`/`FeaturedImageAlt` and `PinnableImageId`/`PinnableImageAlt` (`MediaAssetId`,
+    `nvarchar(500)`, together or neither, no empty id, no foreign key, no index). Migration `PostImages`; its rollback refuses
+    while a post holds an image (51030) or a published revision is in format 3 (51031).
+  - Contracts: `PostContent` and `PostDetail` gain `featuredImage` and `pinnableImage` (`PostImageInput`, `PostImage`); a save
+    that leaves one out clears it. Validation: an id that is none or all zero is `UnknownPhoto`, the words are held to a body
+    photo's (`AltBroken`, `AltTooLong`).
+  - `PostImages` (Business): the two images, which photos a post names (images first, then the body, each once), and where an
+    unusable one is told (`featuredImage.mediaId`, `pinnableImage.mediaId`, then the body), capped after the filter.
+    `BlockReferences.UnknownPhotos` gave way to it. `PostPhotos` judges images and body together and passes over a photo the
+    post names anywhere.
+  - The save's no-op compares the images; a save of an image alone moves the version and keeps no revision. A restore leaves
+    both and counts them as named.
+  - Readiness: `featured-image-missing` (warning, last code, at `featuredImage`; a second message when the post has a card);
+    `photo-unavailable` at either image; `image-alt-missing` at `featuredImage.alt`; `placeholder-left` in both images' words.
+  - Publishing: format 3 freezes both images; `ReadPublished` reads format 2 as neither; a publish compares a format-2 latest
+    in today's format, so an unchanged republish is still a repeat; `IsMaterial` ignores images.
+  - Admin app (beyond the plan's server seam, because without it every autosave would clear the images): the client's types
+    and reader, the code, the form carrying both images as read, a kept draft without them taking the post's, and a refusal
+    at an image listed apart until the images have a box. No new screen.
+- **What differs from the hand-offs.** The recipe's `image-missing` is not a second item: the featured-image item's message
+  says it once. The pinnable image has no missing item and its words no alt warning.
+- **From review** (`site-isolation-auditor`, `architecture-reviewer`, `api-contract-checker`, `test-gap-analyzer`; no isolation
+  hole):
+  - The rollback also refuses while a format-3 revision exists (51031), since the build before cannot read one.
+  - The decision-log row, which was missing.
+  - In the admin app, a refusal at an image was filed in a slot no box shows, and a draft kept before this change would have
+    cleared the post's images on its first save; both fixed and tested.
+  - Descriptions: a publish's `changed: false` names images; an all-zero id; the readiness paths at the images. Contract tests
+    pin them, and that both images are always written, nullable.
+  - Tests: both images on every two-site route, approval and a due schedule included; a post already naming A's photo as an
+    image; twins through readiness and publish; an image-only save landing before the lock (`post-changed`, draft and live);
+    approvals; a schedule refused under the lock; a format-2 post taken down and published again; a restore past a refused
+    image; the save's retry, empty words, and a swap; `IsMaterial` rows. The reviewers read the version before these fixes and
+    were not run again.
+- **Recorded, not changed.**
+  - A client that does not know the two fields clears them; admin v1 allows it pre-release, and PP18 decides the publishing
+    API's rule. An idempotent answer stored before the deploy lacks them, and the admin app reads it as malformed.
+  - Compare shows no difference between two published revisions that differ only in an image, as with filing.
+  - No test of a failed commit for an image-only save (Template D's rollback case); the save's commit path is unchanged.
+  - The Worker's own delivery of a due schedule with an image is covered through `PublishDueAsync`, not through the outbox.
+- **Hand-offs** (each written into its prompt): PP6.5, PP6.6, PP6.7, PP6.9, PP7.6, PP7.10, PP7.11, PP8.7, PP18.4.
+- **Tests.** `Posts/PostImagesTests`, `Posts/PostImagesFacadeTests`, `Persistence/PostImagesSchemaTests`, the PP6.1b section of
+  `TwoSite/PostPhotosTwoSiteTests`, and additions to `PostReadinessCheckTests`, `PostPublishingTests` (format-3 golden;
+  format 2's bytes and hash unchanged), `PostContractTests`, `PostRedirectsTests`, the model and migration tests, and the
+  readiness tests whose posts now hear `featured-image-missing`. Admin: `posts-client`, `post-form`, `post-autosave`, and
+  `post-editor` specs. Mutation: seventeen changes, one at a time, all caught (one rewritten first, because `if (false)` does
+  not compile under warnings as errors).
+- **Not verified or left.** The owner's `aspire run` was up throughout and was not restarted, and the migration was not seen
+  applied to the local database. Nothing was looked at in a browser.
+- **Verification.** `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  `dotnet test`: 6,128 of 6,128. No pending model changes. `dotnet format --verify-no-changes` on the changed files: clean.
+  Admin app: 965 of 965 tests; ESLint and Prettier (line endings aside) clean on the changed files.
+
+### PP6.2 Upload to staging - done
 
 ```text
 SCOPE: Add direct upload to a private staging container through the BFF with type sniffing and size limits.
@@ -7945,6 +8135,99 @@ CONSTRAINT: MED-001; add-media-feature.
 RESTRICTION: Originals are never publicly reachable.
 BEHAVIOR: Plan, wait for approval, implement with malicious-file tests.
 ```
+
+*Hand-off from PP6.1:* the facade mints the id and makes the row `Staged`, with the sniffed type, the size, and the SHA-256,
+which never change afterwards. Staging has no column: its blob name follows from the entered site and the id, never from the
+file's name or the request. Any upload address is for one exact blob. `storage.tf` has no staging container. A path in the
+name a browser sends, a control character, and text that is not well-formed UTF-16 are the validator's, so no 547 is reachable
+from a request. Deduplication, if any, never looks past the site. Decide whether a row keeps who uploaded it (it does not
+today): an Author limited to their own photos needs it (SITE-010, PP6.6). Two-site: B cannot complete, overwrite, or read A's
+staged upload.
+
+*PP6.2 delivery note (2026-12-02):* the plan was approved with its ten recommendations: the body is the photo's raw bytes and
+the name a `fileName` query parameter; 20 MiB; 415 `photo-type-unsupported`; the uploader recorded; not idempotent; no
+deduplication; a 7-day staging lifecycle; its own allowance; any member, no confirmed address, not audited; no UI.
+
+- **Shipped.**
+  - `POST /api/v1/sites/{siteSlug}/media?fileName=…` (`MediaController`, `SiteAuthor`, `media-upload`). Every step runs in
+    a fixed order. The name is checked, then the declared size, both before a byte is read. The type comes from the first
+    128 bytes (`MediaSniffer`) before anything is written. The bytes stream once through `MeteredUpload`, which counts them,
+    hashes them, and stops one byte past the limit. They go to `media-staging/{siteId}/{assetId}` (`If-None-Match: *`,
+    `application/octet-stream`, `attachment`). Only then is the `Staged` row saved. The answer is
+    `{ id, fileName, type, sizeBytes, status, createdAt }`, never a hash or a place.
+  - Media: `IMediaUploadFacade`, `MediaUploadDataLayer` (it reads the entered site itself), `MediaUnitOfWork`,
+    `IMediaStaging` with `AzureBlobMediaStaging` (the only file that names the blob SDK, checked by a scan) and
+    `MediaStorageUnavailableException`, `MediaFileNames`, the validator, `MediaErrors`, `MediaStorage`, and
+    `MediaLimits.MaxUploadBytes`.
+  - `MediaAssets.CreatedByAccountId` and migration `MediaUploader` (the twenty-sixth); its rollback refuses while any
+    photo records an uploader (51032).
+  - Edge: `RequestLimits` takes a route's own ceiling from its endpoint (`[RequestSizeLimit]`) or from a method-and-path
+    `RequestBodyAllowance`, and never none. The gateway names the upload in `GatewayRoutes.PhotoUpload`. The ceiling is
+    `PhotoUploadBodyBytes` (21 MiB).
+  - Two new error kinds, `TooLarge` (413) and `UnsupportedContent` (415), on both hosts. `MediaType.WebP` is `webp` on the
+    wire.
+  - AppHost: the `media-staging` container and ApiService's `blobs` reference. Terraform: the container, the
+    `expire-staged-uploads` rule, and per-container roles.
+- **What differs from the plan.**
+  - The route's ceiling is a mebibyte above the module's limit, not one byte. The server reads a little ahead of what it
+    hands on, so with one byte its own 413 answered first.
+  - A declared size over the limit is the module's `photo-too-large`, so `request-too-large` means only the route's
+    ceiling.
+  - The 201 has no `Location` (`[CreatedWithoutLocation]`) until PP6.6's read route.
+  - A Terraform change beyond the plan: roles are now per container. The public site reads `pagedata` alone, ApiService
+    writes `media-staging` alone, and the Worker keeps the account.
+- **Found while testing.** MVC's form value providers read the whole body of a request labelled `multipart/form-data`
+  before the action ran. `[DisableFormBinding]` removes them for the route. xUnit writes theory data out as text, so a lone
+  surrogate in it arrived as U+FFFD; those cases are a `[Fact]`.
+- **From review** (`site-isolation-auditor`, `api-contract-checker`, `integration-reviewer`, `architecture-reviewer`,
+  `test-gap-analyzer`; no blockers, no isolation hole):
+  - The store's own failures, timeouts included, are a 503 `photo-storage-unavailable` with `Retry-After`, never a
+    provider exception.
+  - The SDK's retries are set: 3, with 30-second tries. There is no breaker, since a body cannot be replayed.
+  - At most 2 uploads stream at once per account. A 429 with no window says `Retry-After: 5`.
+  - A retried commit that landed recognises its own file by a mark in the file's metadata.
+  - A failed save removes the file only once the row is known absent, and a cleanup that fails never hides the save's
+    own failure. Once the file is whole, the save is not cancelled with the request.
+  - The staging data layer reads the site; no caller passes one.
+  - `fileName` is required in the document.
+  - YARP logs at `Warning`, so file names in the query are not logged.
+  - The upload's path moved from ServiceDefaults to the Gateway.
+  - The rules and specs (`gateway.md`, `aspire.md`, `media.md`, the gateway and API contract specs) and the decision log
+    were brought into step.
+  - New tests: outsiders refused on every upload shape; an asset id smuggled in the request; content types; an ignored
+    Idempotency-Key; hostile names end to end; concurrency; a body arriving a byte at a time; a cancelled upload; a cut-off
+    upload and a store that cannot be reached, against Azurite; staging stopping short; every kept name kept by the table;
+    more polyglots and the signatures' edges; every error kind's status; health without storage; and the raised ceiling
+    on real Kestrel.
+- **Recorded, not changed.**
+  - In Azure, a removed staged file stays recoverable through account versioning and soft delete; this is handed to
+    PP6.3.
+  - Uncommitted blocks of a failed upload are invisible, and the service drops them after 7 days.
+  - There is no global cap on uploads at once; this is handed to PP6.8.
+  - The gateway's own path for a chunked body far over the ceiling was not exercised through YARP: the gateway tests'
+    forwarder never reads the body.
+  - A 201 without `Location` names the request's own address under RFC 9110, until PP6.6.
+- **Hand-offs** (each written into its prompt): PP6.3, PP6.6, PP6.8, PP19.11a.
+- **Tests.**
+  - New: `Media/MediaSnifferTests`, `MediaUploadRequestValidatorTests`, `MeteredUploadTests`, `MediaUploadFacadeTests`,
+    `AzureBlobMediaStagingTests` (Azurite), `MediaStorageWiringTests`; `TwoSite/MediaUploadTwoSiteTests` (the API into
+    Azurite); `Api/PhotoUploadLimitTests`, `MediaApiContractTests`, `ErrorKindStatusTests`;
+    `Gateway/PhotoUploadGatewayTests`.
+  - The rollback test was added to `Persistence/MediaAssetSchemaTests`.
+  - Model, migration, boundary, and OpenAPI inventories were updated.
+  - Fakes: `InMemoryMediaStaging`, `ScriptedBody`.
+- **Not verified or left.**
+  - The owner's `aspire run` was up throughout and was not restarted. Its migration job may already have applied
+    `MediaUploader` to the local database, and its Azurite gets the container on its next start.
+  - Terraform was not validated (`terraform` is not installed here): run `terraform init -backend=false && terraform
+    validate` in `docs/infrastructure/terraform/pantrypress` before applying.
+  - Nothing was uploaded through a browser; there is no UI until PP6.9.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - `dotnet test`: 6,312 of 6,312.
+  - No pending model changes.
+  - `dotnet format --verify-no-changes` on the 52 changed C# files: clean, but for the line endings of an untouched
+    comment block in `AppHost.cs`.
 
 ### PP6.3 Malware scanning gate
 
@@ -7955,6 +8238,25 @@ CONSTRAINT: MED-001, PSEC-006; Template F.
 RESTRICTION: Fail closed. Fake scanner in default CI.
 BEHAVIOR: Verify the current service contract, plan, wait for approval, implement.
 ```
+
+*Hand-off from PP6.1:* `Accept`, `MakeReady`, and `Reject` are the only moves. Compare the bytes kept with the row's
+`ContentHash` and `SizeBytes`, which were settled before the scan. `Reject` clears the pointer, so the save that refuses a
+photo stages a `SiteScope.Current` outbox message to remove its file, found by `MediaAsset.OriginalBlobName`. A scan result
+names only a blob: the site comes from our own message or a verified sender, and the blob must be the one the row's ids give.
+`Reject` is allowed from `Ready` (a late detection): decide what a photo already published then shows.
+
+*Hand-off from PP6.2:* a staged file is `media-staging/{siteId}/{assetId}` (`MediaAsset.OriginalBlobName`), written once with `If-None-Match: *`, `application/octet-stream`, `attachment`, and read by nothing yet: `IMediaStaging` writes and removes only, so the scan adds its read (and the move to `media-originals`) to that gateway, through `MediaUploadDataLayer`. The Worker has no blob client or `blobs` reference yet (`AddMediaReferences` needs none); the scan's host brings both, and its Terraform role already exists. Anything left in staging is removed after `MediaStorage.StagingRetentionDays` (7) by the storage lifecycle rule, so a `Staged` row whose file is gone is refused, never waited on. An upload's row is saved only after its file is whole, so a `Staged` row always had a file; a crash between the two leaves a file no row names, which the same rule removes. No outbox message is staged by an upload yet: decide whether the scan is started by one (staged with the row's save) or by Defender's own event. From review: the account
+keeps versions and soft-deleted blobs (`storage.tf`), so a removed staged file - one refused as malware included - stays
+recoverable to the operator for up to the version and soft-delete windows; decide whether staging moves to containers or
+an account without them. Uncommitted blocks of an upload that failed partway are invisible to listing and are dropped by
+the service after 7 days. The staging gateway takes the site only from `MediaUploadDataLayer`, which reads the entered site;
+the scan's handler enters the site from its message and calls through the same data layer, never naming a site itself. The
+Worker keeps account-wide Contributor for this; narrow it to the containers it works in when its work is known.
+
+*Hand-off from PP6.1a:* a post that names a photo refused since is still saved, and can't be published, scheduled, or submitted
+until the photo is out (`photo-unavailable`). A publish reads the photo's row under the post's lock without locking it, so a
+refusal may land between that read and the publish's commit; only showing `Ready` photos (PP7.11) catches it. Whatever locks
+both takes the post first, then the photo.
 
 ### PP6.4 Normalization and HEIC conversion
 
@@ -7974,6 +8276,14 @@ RESTRICTION: Content-addressed names; idempotent.
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
 
+*Hand-off from PP6.1b:* the 1000×1500 pin is made from the post's pinnable image when it has one (`Posts.PinnableImageId`,
+format 3's `pinnableImage`); decide whether a post with none gets one cropped from its featured image, or none.
+
+*Hand-off from PP6.1:* a site may hold the same file twice with different focal points, and one row's focal point moves, so
+`{assetHash}/{variant}` collides for any crop made from it: such a variant carries the focal point (whole thousandths) in its
+name. Decide whether publishing the original's own SHA-256 in an address is wanted. Two-site: the same file on both sites, and
+generating or removing B's leaves A's alone.
+
 ### PP6.6 Media endpoints
 
 ```text
@@ -7982,6 +8292,19 @@ CONSTRAINT: MED-003, MED-004; Template B.
 RESTRICTION: Deleting an in-use asset is refused with the list of uses.
 BEHAVIOR: Plan, wait for approval, implement with two-site tests.
 ```
+
+*Hand-off from PP6.1a:* which photos a post may name is per site, not per member: an Author may name any of the site's. If
+Authors are limited to their own here, decide whether naming follows. A delete takes the post's lock before the photo's (PP6.7).
+
+*Hand-off from PP6.1b:* a post names a photo as its featured or pinnable image too, so "the list of uses" a refused delete
+answers with names those places beside the body's. The image's words are the post's, not the photo's: editing the library's
+alt text changes neither.
+
+*Hand-off from PP6.1:* the list brings its own index, led by the site. `OriginalBlob` and `ContentHash` are never answered
+with. The words are refused blank by the table (none, never empty), so the validator answers first. Decide what an Author may
+change (SITE-010); see PP6.2. A delete stages the file's removal with the same save.
+
+*Hand-off from PP6.2:* `MediaAssets.CreatedByAccountId` records who uploaded each photo (none for the few made before it, and for the publishing API's and imports'), so an Author may be limited to their own here. The photo's read route is this prompt's: once it exists, the upload's 201 gains `Location` and `MediaController.Upload` drops `[CreatedWithoutLocation]` (`api-contract-spec.md`). The answer's shape is `MediaUploaded` (`id`, `fileName`, `type`, `sizeBytes`, `status`, `createdAt`); keep a read's names the same.
 
 ### PP6.7 Usage tracking and cleanup
 
@@ -7993,6 +8316,18 @@ RESTRICTION: Dry-run mode first; never delete within the grace period (DECIDE 7 
 BEHAVIOR: Plan, wait for approval, implement with race tests against a concurrent publish.
 ```
 
+*Hand-off from PP6.1a:* Posts already depends on Media (`IMediaReferences`), so Media never names Posts: whether a photo is in
+use is a contract Media declares and Posts (and Recipes) answer, or the index is written through Media's contract. Photo rows
+are not locked by a save or a publish, so a delete that asks "is it in use?" can interleave with one: post first, then photo,
+and a race test each way. A post may name a photo it may not use (kept from before), which counts as naming it.
+
+*Hand-off from PP6.1b:* the featured and pinnable images name photos too: `Posts.FeaturedImageId` and `PinnableImageId` (no
+index yet; add `(SiteId, …)` ones if "in use" is asked of the table), and format 3's `featuredImage` and `pinnableImage` in
+a published revision. Format 2 revisions hold neither.
+
+*Hand-off from PP6.1:* "unused" is never decided from a hash or an id alone: ids repeat across sites, and every row of the
+site holding the same file counts. List blobs by `{siteId}/`, slash included.
+
 ### PP6.8 Storage quota
 
 ```text
@@ -8000,6 +8335,13 @@ SCOPE: Meter storage per site and refuse uploads over the quota (configuration c
 CONSTRAINT: MED-005, BILL-003.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*Hand-off from PP6.1:* `SizeBytes` is the original's and stays on a refused row, whose file is gone. Say what `Staged` and
+`Rejected` rows count for.
+
+*Hand-off from PP6.2:* an upload's own concurrency is capped per account (2 at once) but not across accounts; decide with
+the quota whether a global cap on uploads streaming at once is owed, sized to ApiService's memory. An upload is refused over
+the quota before a byte of it is written: the facade already checks the name and the type first, so the quota check goes beside them, with the declared length when there is one and the bytes actually read (`MeteredUpload.BytesRead`) when there is not. Two uploads at once can each fit alone and not together; decide whether that is checked again when the row is saved.
 
 ### PP6.9 Media library UI and picker
 
@@ -8009,6 +8351,13 @@ used by editor blocks.
 CONSTRAINT: MED-001–004; Template H.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*Hand-off from PP6.1b:* the post sidebar's "Featured and pinnable images arrive with your photo library" becomes two picks,
+each with a box for the post's words (the featured image's describe it; the pinnable image's are what Pinterest shows). Until
+then the form carries both as read (`PostFields.featuredImage`, `pinnableImage`). `featured-image-missing` and the two images'
+`photo-unavailable` and `placeholder-left` paths (`featuredImage`, `featuredImage.alt`, `…mediaId`, `pinnableImage.…`) have no
+box to take the person to yet: add them to the publish panel's `BOXES`. A save sends both images back, since one left out is
+cleared.
 
 ### PP6.10 Media audit
 
@@ -8131,6 +8480,10 @@ RESTRICTION: Ad slots, comments, and ratings are empty placeholders until their 
 BEHAVIOR: Plan, wait for approval, implement with golden tests.
 ```
 
+*Hand-off from PP6.1b:* the featured image is the published revision's `featuredImage` (format 3): its `alt` is the post's
+words for it, and empty means decoration (`alt=""`). A post with none shows none. The pinnable image is never shown in the
+page's flow; how Pinterest finds it is PP8.7's.
+
 ### PP7.7 Recipe card component
 
 ```text
@@ -8170,6 +8523,10 @@ RESTRICTION: No AggregateRating until PP12. No inferred facts.
 BEHAVIOR: Plan, wait for approval, implement with schema validation tests.
 ```
 
+*Hand-off from PP6.1b:* a recipe's `image` (`RecipeJsonLdContext.Images`) is the post's featured image: the readiness check
+already tells a post with a card and no featured image that its recipe loses its rich result (`featured-image-missing`), so
+the JSON-LD must take it from there, and from nowhere else. Decide whether the pinnable image is a second `image`.
+
 ### PP7.11 Page-data build job
 
 ```text
@@ -8181,7 +8538,13 @@ switch in this prompt.
 BEHAVIOR: Show the state machine, wait for approval, implement with replay, restart, and isolation tests.
 ```
 
-*Hand-off from PP5.14:* handle `posts.published { postId, revisionId }` and `posts.unpublished { postId }` (Posts' `Contracts/`). Delivery is unordered: decide from the post as it stands - build its latest published revision only while it is `Publishing` or `Published`, remove its page only while it is `Unpublished` - and treat `revisionId` as a hint. Build only from the published revision (format 2: words, filing, pinned recipe revisions, photos), resolving each pinned id through the site filter and treating a miss as missing, never by id alone.
+*Hand-off from PP5.14:* handle `posts.published { postId, revisionId }` and `posts.unpublished { postId }` (Posts' `Contracts/`). Delivery is unordered: decide from the post as it stands - build its latest published revision only while it is `Publishing` or `Published`, remove its page only while it is `Unpublished` - and treat `revisionId` as a hint. Build only from the published revision (format 2: words, filing, pinned recipe revisions, photos; format 3, PP6.1b, adds the featured and pinnable images), resolving each pinned id through the site filter and treating a miss as missing, never by id alone.
+
+*Hand-off from PP6.1b:* read a published revision with `PostSnapshotJson.ReadPublished`, which answers format 2 as a publish with neither image. The two images are photo ids like the body's, resolved the same way (only a `Ready` one is shown), each with the post's words frozen beside it; the build never reads the library's alt text for them. Two-site: a format-3 revision naming A's real id as an image, built on B, shows what a random id shows.
+
+*Hand-off from PP6.1:* that holds for photos above all: revisions published before PP6.1a hold ids nothing checked, and are never rewritten. Only a `Ready` photo is shown.
+
+*Hand-off from PP6.1a:* that rule is what catches a photo refused between a publish's check and its build, since photo rows are not locked. Two-site: a published revision from before PP6.1a naming A's real id, built on B, shows nothing of A's and what a random id shows.
 
 *Hand-off from PP5.19:* resolve the byline when page data is built, from the post's `AuthorAccountId` through `IAccountNames` (add the build to its declared readers in `DomainBoundaryTests`, and make `AddAccountNames` public for the Worker); no revision holds a name or an author. A rename (`PUT /api/v1/account/profile`) stages no message today: decide whether it rebuilds the author's pages, and what a post whose author has no name shows.
 
@@ -8387,6 +8750,9 @@ CONSTRAINT: SEO-001.
 RESTRICTION: Canonical always uses the site's canonical host.
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
+
+*Hand-off from PP6.1b:* `og:image` and the Twitter/X card image are the featured image; the pinnable image (2:3) is what
+Pinterest saves, with its words as the pin description and the post's title when it has none. Both are frozen in format 3.
 
 ### PP8.8 Sitemap, image sitemap, robots, and RSS
 
@@ -9557,6 +9923,9 @@ RESTRICTION: Versioned; additive changes only within v1. No HTML fields; formatt
 BEHAVIOR: Show the schema with complete examples, wait for approval, implement with schema tests.
 ```
 
+*Hand-off from PP6.1b:* a post carries `featuredImage` and `pinnableImage`, each `{ mediaId, alt }` or none, checked as the
+editor's are; a sender that leaves one out clears it, as a save does, so decide whether the format says "unchanged" instead.
+
 ### PP18.5 Publish Format mapper
 
 ```text
@@ -9793,6 +10162,8 @@ first). A cleared post is a post with no author, like one from the publishing AP
 freezes the author into an append-only revision, this paragraph must say how erasure reaches it; PP5.3 asks them not to.
 
 *Hand-off from PP5.15:* site erasure lists `Redirects` itself (no foreign key to `Sites`) and removes its rows before `Posts`, whose key it references with `Restrict`. It holds no account data.
+
+*Hand-off from PP6.1:* site erasure lists `MediaAssets` itself (no foreign key) and removes the site's files by its `{siteId}/` folder in staging, originals, and public media, not by rows alone, since a refused photo's row no longer points at one. The table holds no account id; a file name or credit may hold a person's name. *PP6.2 changed that:* `MediaAssets.CreatedByAccountId` is who uploaded a photo, so erasing an account clears it across sites, as for `Recipes.CreatedByAccountId` (operator code or a reviewed raw statement over a table scan; no foreign key, no account-led index). It is settled in EF (a save that changes it throws), so the clearing is a bulk update. A photo with no uploader is one the publishing API or an import made.
 
 *Hand-off from PP5.19a:* erasing an account removes its `DisplayName` with its row, and `authorName` is then null wherever a post still holds its id; other callers' stored answers (`IdempotencyRecords.ResponseBody`) may hold the name until they expire, 24 hours at most. The export includes the name.
 

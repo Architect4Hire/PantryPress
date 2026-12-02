@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts.Contracts;
 
 namespace PantryPress.Domain.Modules.Posts;
@@ -26,6 +27,8 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
     public const string DeletedAtConstraintName = "CK_Posts_DeletedAt";
     public const string ReviewStateConstraintName = "CK_Posts_ReviewState";
     public const string ReviewConstraintName = "CK_Posts_Review";
+    public const string FeaturedImageConstraintName = "CK_Posts_FeaturedImage";
+    public const string PinnableImageConstraintName = "CK_Posts_PinnableImage";
 
     /// <summary>
     /// One post per address on a site, drafts included (POST-007), counting only the posts that are not deleted: a
@@ -132,6 +135,15 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
                 + $"AND [{nameof(Post.Status)}] <> {(int)PostStatus.Scheduled} AND [{nameof(Post.DeletedAt)}] IS NULL)) "
                 + $"AND ([{nameof(Post.ReviewNote)}] IS NULL "
                 + $"OR ([{nameof(Post.ReviewState)}] = {(int)PostReviewState.Returned} AND LEN([{nameof(Post.ReviewNote)}]) > 0))");
+
+            // A featured or pinnable image is a photo and the post's words for it, together or not at all (PP6.1b); the words
+            // may be empty, and the id is never nobody's. Whose photo it is, is the save's to ask (PP6.1a): no foreign key.
+            table.HasCheckConstraint(
+                FeaturedImageConstraintName,
+                Image(nameof(Post.FeaturedImageId), nameof(Post.FeaturedImageAlt)));
+            table.HasCheckConstraint(
+                PinnableImageConstraintName,
+                Image(nameof(Post.PinnableImageId), nameof(Post.PinnableImageAlt)));
         });
 
         builder.HasKey(p => new { p.SiteId, p.Id });
@@ -150,6 +162,13 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
 
         builder.Property(p => p.AuthorAccountId)
             .HasConversion(id => id!.Value.Value, value => new AccountId(value));
+
+        builder.Property(p => p.FeaturedImageId)
+            .HasConversion(id => id!.Value.Value, value => new MediaAssetId(value));
+        builder.Property(p => p.FeaturedImageAlt).HasMaxLength(BlockDocumentLimits.MaxAltLength);
+        builder.Property(p => p.PinnableImageId)
+            .HasConversion(id => id!.Value.Value, value => new MediaAssetId(value));
+        builder.Property(p => p.PinnableImageAlt).HasMaxLength(BlockDocumentLimits.MaxAltLength);
 
         builder.Property(p => p.Version).IsRowVersion();
 
@@ -173,6 +192,11 @@ internal sealed class PostConfiguration : IEntityTypeConfiguration<Post>
         $"LEN([{column}]) BETWEEN 1 AND {PostLimits.MaxSlugLength} "
         + $"AND [{column}] NOT LIKE '%[^a-z0-9-]%' COLLATE {BinaryCollation} "
         + $"AND [{column}] NOT LIKE '-%' AND [{column}] NOT LIKE '%-' AND [{column}] NOT LIKE '%--%'";
+
+    /// <summary>An image's id and its words, both or neither, and an id that is not the empty one.</summary>
+    private static string Image(string id, string alt) =>
+        $"([{id}] IS NULL AND [{alt}] IS NULL) "
+        + $"OR ([{id}] IS NOT NULL AND [{id}] <> '{Guid.Empty:D}' AND [{alt}] IS NOT NULL)";
 
     /// <summary>
     /// Text that is not empty and not only spaces. <c>LEN</c> ignores trailing spaces, so a value of spaces alone fails.

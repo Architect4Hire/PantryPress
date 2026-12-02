@@ -25,6 +25,7 @@ internal sealed class PostsFacade(
     IValidator<RestorePostRequest> restoreValidator,
     PostsDataLayer data,
     PostRecipeCards cards,
+    PostPhotos photos,
     ISiteMembershipFacade memberships,
     PostCaller caller,
     PostDetailReader details,
@@ -47,7 +48,7 @@ internal sealed class PostsFacade(
             return role.Error;
         }
 
-        var read = await ReadEditAsync(role.Value, account, current: null, content, string.Empty, cancellationToken);
+        var read = await ReadEditAsync(role.Value, account, current: null, stale: false, content, string.Empty, cancellationToken);
         if (!read.IsSuccess)
         {
             return read.Error;
@@ -208,7 +209,8 @@ internal sealed class PostsFacade(
                     return PostErrors.PostDeleted;
                 }
 
-                var read = await ReadEditAsync(role.Value, account, row, content, "content.", token);
+                var stale = !PostRevisionRules.IsCurrent(expected, row.Version);
+                var read = await ReadEditAsync(role.Value, account, row, stale, content, "content.", token);
                 if (!read.IsSuccess)
                 {
                     return read.Error;
@@ -235,18 +237,21 @@ internal sealed class PostsFacade(
                 // saves nothing at all, whatever version it sent, so neither the version nor the history moves.
                 if (PostRevisionRules.IsRepeat(before.Hash, after.Hash)
                     && edit.Author == row.AuthorAccountId
+                    && edit.Images == row.Images()
                     && Unmoved(filing, wanted))
                 {
                     return new PostSaved(row, await LandedRevisionAsync(revisionId, post, token));
                 }
 
-                if (!PostRevisionRules.IsCurrent(expected, row.Version))
+                if (stale)
                 {
                     return PostErrors.PostChanged;
                 }
 
                 // The post's row moves with every save that writes anything of it, so its one version guards its words,
-                // its byline, and the words it is filed under alike - a save that only refiles it included.
+                // its byline, its images, and the words it is filed under alike - a save that only refiles it, or only
+                // changes a photo outside its body, included. Neither of those is a draft revision's words (PP6.1b), so
+                // such a save keeps no revision.
                 PostEditor.Apply(row, edit, slug, now);
                 data.StageChangedPost(row);
                 Refile(filing, wanted);
@@ -475,12 +480,19 @@ internal sealed class PostsFacade(
 
     /// <summary>
     /// Reads and checks everything a save means: the body against the block schema, who the post is by against the site's
-    /// members, and the words it is filed under against the site's own categories and tags.
+    /// members, the words it is filed under against the site's own categories and tags, and the recipes and photos its body
+    /// names.
     /// </summary>
+    /// <param name="stale">
+    /// Whether <paramref name="current"/> has moved since the caller read it. Which photos a save adds is then no question:
+    /// the photo may be one the caller's copy named and another tab took out, so a stale save is told the post changed, as
+    /// any other is, and never that its photo is wrong.
+    /// </param>
     private async Task<Result<PostEdit>> ReadEditAsync(
         SiteRole role,
         AccountId caller,
         Post? current,
+        bool stale,
         PostContent content,
         string prefix,
         CancellationToken cancellationToken)
@@ -518,6 +530,7 @@ internal sealed class PostsFacade(
             content.SeoTitle,
             content.MetaDescription,
             content.CanonicalUrl,
+            new PostImages(Image(content.FeaturedImage), Image(content.PinnableImage)),
             Ids(content.CategoryIds),
             Ids(content.TagIds));
         foreach (var (path, message) in await UnknownTermsAsync(edit, prefix, cancellationToken))
@@ -527,10 +540,23 @@ internal sealed class PostsFacade(
 
         // A recipe card names a recipe by id, and the reader checks only that it is an id (PP5.2): that the recipe is this
         // site's own is checked here, where the save is made, so one site's post can never point at another's recipe
-        // (RCP-009, content.md). The photos an image or a gallery names wait for the media library (PP6.1), which is the
-        // first prompt with a row to check them against.
+        // (RCP-009, content.md). So is every photo an image, a gallery, or the featured or pinnable image names that the post
+        // does not name already (MED-001; PP6.1a, PP6.1b).
         if (body is not null)
         {
+            if (!stale)
+            {
+                foreach (var (path, message) in await photos.UnknownAsync(
+                    body,
+                    edit.Images,
+                    current,
+                    prefix,
+                    cancellationToken))
+                {
+                    failures[path] = message;
+                }
+            }
+
             foreach (var (path, message) in await cards.UnknownAsync(
                 body,
                 prefix + PostMessages.BodyField + ".",
@@ -547,6 +573,10 @@ internal sealed class PostsFacade(
         }
 
         return failures.Count > 0 ? Error.Validation(failures) : edit;
+
+        // The validator refused an image with no id, so one here always has one; words left out are no words.
+        static PostImage? Image(PostImageInput? input) =>
+            input?.MediaId is { } id ? new PostImage(id, input.Alt ?? string.Empty) : null;
 
         static List<PostTermId> Ids(IReadOnlyList<Guid?>? ids) =>
             ids is null ? [] : [.. ids.Where(id => id is not null).Select(id => new PostTermId(id!.Value))];
