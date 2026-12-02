@@ -235,7 +235,10 @@ false`), and hydration runs without event replay or incremental hydration (on by
 - The post list (PP5.18, PP5.22) has three tabs: **All posts**, **Waiting for review** (`?review=submitted`) for an Editor
   or Owner only - an Author has no such tab whatever the address says - and **Trash** (`?deleted=true`), which everyone
   has, holding their own posts as the API answers them (SITE-010). It searches by title on the server (`?q=`), with "No
-  posts match" and Clear the search when nothing does, and says a refused search in the API's own words. The address
+  posts match" and **Show all posts** (or "Show everything in the trash") when nothing does - named after what it does,
+  so it is never the search field's own Clear search under another name - and says a refused search in the API's own
+  words. The page's description follows the tab, and the All tab's empty state never claims a first post, because
+  everything may be in the trash. The address
   holds the tab and the search, never the page: changing list starts again from its first page, and no cursor crosses
   lists - dropped as the list changes rather than when a page lands, so a list whose first read failed is tried again
   from its own start. A row names its writer (`authorName`) for an Editor or Owner only, after the date it was edited;
@@ -252,8 +255,15 @@ false`), and hydration runs without event replay or incremental hydration (on by
     address the server settles - and the toast then names where the post landed, because its address changed. The
     editor's notice does the same once its own put-back has been refused. Typing a particular address is the editor's
     Address field, afterwards.
-  - A row that leaves the list it was in moves focus to the list region, never to a button that is no longer there; a
-    reload after deleting or putting back says nothing of its own, so the toast and its Undo are not talked over.
+  - A row that leaves the list it was in moves focus to the list region, never to a button that is no longer there, and
+    in the editor focus goes to the trash notice's own Put it back. What a question did is said **after** that question
+    has closed: while a modal is open the page behind it is inert, so neither a toast's words nor a move of focus would
+    land, and the words would be read out twice. A reload after deleting or putting back says nothing of its own, so the
+    toast and its Undo are not talked over, and an Undo toast is taken away before the next delete or put-back.
+  - A row's own action stays focusable while it is working (`busy`, never `disabled`), so the question it opens has
+    something to give focus back to. A post whose scheduled time has passed is told that, not that it is "set to
+    publish later"; a put-back that moved the post says where it landed, in the editor as in the list; and the refusal a
+    server-settled address can meet is said at its field, since a validation failure's own title names nothing.
 - The admin client's readers accept only the enum values they know (`UnscaledReason`, `RecipeJsonLdIssue`, severity,
   source, as `IngredientParseProblem` already does), so a new server value makes the whole answer unreadable until the
   client learns it. Admin and API ship together, so for this client a new enum value is shipped with its reader.

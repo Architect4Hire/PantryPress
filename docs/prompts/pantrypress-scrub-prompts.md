@@ -7873,17 +7873,44 @@ first of them. No server change: every route this screen uses was already there 
   `RESTORE_TAKEN`'s dead end is closed in the editor too.
 - **Client.** `PostsClient.delete` (204) and `PostAutosave.restore(address?)`. `PostPutBackAddress` moved beside the list's
   own contracts, where PP5.21 had left its doc comment orphaned from `POST_SLUG_TAKEN_CODE`.
-- **Tests.** `post-list.spec.ts` (21 cases: the tabs by role, the writer's name and its absence for an Author, the address's
+- **Reviewers.**
+  - `design-review`: **no blockers**, three majors, all taken. (1) A question's toast and its move of focus waited on
+    nothing, so they ran while the modal still held the page inert: focus had been landing on `<body>` after every
+    dialog-driven delete and put-back, and the jsdom `showModal` stand-in - which has neither inertness nor native focus
+    return - had been passing it. Both now wait for the close, as the version flow already did, and three focus
+    assertions moved into the browser, where they can fail. (2) A row's action was `disabled` while it worked, so the
+    press blurred it and the question it opened had no opener to return focus to; it keeps `busy` and disables only the
+    *other* rows. (3) The editor's half was unproven: five component tests and an axe run with its question open.
+    Wording taken: the missed-schedule case, the editor saying where a moved post landed, the reason moved inside the
+    trash notice (so it is not said twice, nor read before the button), "Not now" for the one "Close", "Show all posts"
+    for the one "Clear", an empty All tab that no longer claims a first post, a tab-aware description, the Undo toast
+    taken away before the next action, and the separator as a real character spaced by a margin rather than generated
+    content, which some screen readers read out. Left as noted: the recipe library shares the `disabled` pattern where
+    no question follows it.
+  - `api-contract-checker`: **no blockers**, two majors, both taken. A put-back the server settled refuses at its `slug`
+    field - the sentence that says every address along the post's own is taken - and the screen was discarding it for a
+    validation title that names nothing; and a delete's **Undo** ignored `post-slug-taken`, a code the same call answers
+    for the Trash tab, so it now goes through the same put-back and gets the same question. Minors taken: a client-seam
+    test for `delete` and for the `deleted` and `review` options, the dead `POST_NOT_DRAFT_CODE` dropped, the 409's
+    meaning widened in the copy, and `ListPostsQuery`'s missing `Review` parameter doc (PP5.17's). It confirmed the
+    doc-comment audit this prompt asked for: every post code carries its own, and nothing was lost in PP5.21's move.
+- **Tests.** `post-list.spec.ts` (23 cases: the tabs by role, the writer's name and its absence for an Author, the address's
   tab and search, searching and emptying the box, no match, a refused search, no cursor across lists, the delete question
   and its cancel, the trash with Undo, a key per press, a live post told to be taken down, `post-not-draft`, the put-back and
-  its taken-address question, the trash's own empty state and no pills, Try again, the 401 hand-off, and axe with a question
-  open and without); `post-trash.e2e.ts` (7 flows: delete with Undo and the Trash tab by keyboard, the new address, search,
-  the live post, delete from the editor, and axe in light and dark); and `post-editor.spec.ts`'s author-queue case now
-  expects the trash tab it has.
+  its taken-address question, the field-said refusal, an Undo that meets a taken address, the trash's own empty state and
+  no pills, Try again, the 401 hand-off, and axe with a question open and without); `post-editor.spec.ts` (five new: the
+  question cancelled, the trash with Undo and where focus goes, the take-down hand-off to the panel, the new-address
+  put-back and what it says, and axe with the question open - and its author-queue case now expects the trash tab it has);
+  `post-autosave.spec.ts` (two, for `trashed()`); `posts-client.spec.ts` (`delete`, and the trash and queue options);
+  `post-trash.e2e.ts` (7 flows: delete with Undo and the Trash tab by keyboard, the new address, search, the live post,
+  delete from the editor, and axe in light and dark).
 - **Verification.**
   - `npm run lint`, `npm run format:check`: clean. `npm run build` and `check:admin-build`: 7 documents, no inline script.
-  - `npm test`: ui 193, admin 952 (23 new), site 1, all passed.
-  - Playwright in Chromium: `post-trash` 7 of 7; with `post-editor` and `post-history` beside it, 20 of 20.
+  - `npm test`: ui 193, admin 961 (32 new), site 1, all passed.
+  - Playwright in Chromium: `post-trash` 7 of 7, including the three focus assertions jsdom cannot make; with
+    `post-editor` and `post-history` beside it, 20 of 20.
+  - Two mutations, each caught: a put-back refusal read from the title rather than its field, and an Undo that put the
+    post back without asking about the address.
   - **Pre-existing, not this prompt's:** `post-publish.e2e.ts`'s "finds what must be fixed…" fails on the block editor's
     caret after **Show me** - typing lands at the end of the first paragraph instead of the named block, so the placeholder
     stays and the check still says "Must fix". It fails identically with this prompt's editor changes stripped out, so it

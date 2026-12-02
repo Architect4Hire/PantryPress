@@ -71,6 +71,7 @@ class FakeApi {
   get = (path: ApiPath, options: ApiReadOptions = {}) => this.take('GET', path, options);
   post = (path: ApiPath, options: ApiWriteOptions = {}) => this.take('POST', path, options);
   put = (path: ApiPath, options: ApiWriteOptions = {}) => this.take('PUT', path, options);
+  delete = (path: ApiPath, options: ApiWriteOptions = {}) => this.take('DELETE', path, options);
   private take(method: string, path: ApiPath, options: ApiWriteOptions) {
     this.calls.push({ method, path, options });
     return Promise.resolve(this.answer);
@@ -95,6 +96,32 @@ describe('PostsClient (PP5.11)', () => {
       method: 'GET',
       path: 'sites/apple-pie/posts',
       options: { query: { mine: true, cursor: 'c1', status: 'draft' } },
+    });
+  });
+
+  // The trash and a reviewer's queue are the two the post list newly asks for (PP5.18, PP5.22).
+  it('asks for the trash, a reviewer’s queue, and a search', async () => {
+    api.answer = { ok: true, status: 200, value: { items: [], nextCursor: null } };
+    await client.list('apple-pie', { deleted: true, search: 'lemon' });
+    await client.list('apple-pie', { review: 'submitted' });
+    await client.list('apple-pie', { deleted: false });
+
+    expect(api.calls.map((call) => call.options)).toEqual([
+      { query: { deleted: true, search: 'lemon' } },
+      { query: { review: 'submitted' } },
+      { query: { deleted: false } },
+    ]);
+  });
+
+  it('deletes a post with a key, and reads its 204 as nothing', async () => {
+    api.answer = { ok: true, status: 204, value: undefined };
+    const gone = await client.delete('apple-pie', DETAIL.id, 'k-del');
+
+    expect(gone).toEqual({ ok: true, status: 204, value: undefined });
+    expect(api.calls[0]).toEqual({
+      method: 'DELETE',
+      path: `sites/apple-pie/posts/${DETAIL.id}`,
+      options: { idempotencyKey: 'k-del' },
     });
   });
 

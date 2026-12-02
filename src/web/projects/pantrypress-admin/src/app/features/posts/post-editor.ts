@@ -298,6 +298,9 @@ export class PostEditor {
         'the trash. Readers see nothing of it while it is in there.'
       );
     }
+    if (this.missed()) {
+      return 'Its time has passed and nothing was published. Cancel its time first, then delete it.';
+    }
     switch (this.base()?.status) {
       case 'scheduled':
         return 'This post is set to publish later. Cancel its time first, then delete it.';
@@ -555,13 +558,22 @@ export class PostEditor {
     if (autosave === null || this.restoring()) {
       return;
     }
+    const was = this.base()?.slug ?? null;
     this.restoring.set(true);
+    let back: boolean;
     try {
-      await autosave.restore(address);
+      back = await autosave.restore(address);
     } finally {
       this.restoring.set(false);
     }
     this.sync();
+    // A put-back the server settled an address for changed the post's address, so it says where the post is now - the
+    // list says the same thing (PP5.22), and a changed address is never left for the Address box alone to show.
+    const now = this.base()?.slug ?? null;
+    if (back && now !== null && now !== was) {
+      this.dismissUndo();
+      this.toaster.show({ message: `This post is back, at /${now}/.`, tone: 'success' });
+    }
   }
 
   /** Asks before deleting, because the question is the person's; a post readers see is told what to do first. */
@@ -574,6 +586,11 @@ export class PostEditor {
     if (!open && !this.deleting()) {
       this.askingDelete.set(null);
     }
+  }
+
+  /** One key per press, as every write of this screen mints one: a retry sends it again, a new press is a new key. */
+  private newKey(action: 'delete'): string {
+    return `post-${action}-${crypto.randomUUID()}`;
   }
 
   /** From the take-down question to the panel that takes a post down or cancels its time (PP5.14, PP5.16). */
@@ -591,11 +608,7 @@ export class PostEditor {
       return;
     }
     this.deleting.set(true);
-    const result = await this.posts.delete(
-      site.slug,
-      post.id,
-      `post-delete-${crypto.randomUUID()}`,
-    );
+    const result = await this.posts.delete(site.slug, post.id, this.newKey('delete'));
     this.deleting.set(false);
     if (!result.ok) {
       if (result.problem.status === 401) {
@@ -610,10 +623,16 @@ export class PostEditor {
     this.askingDelete.set(null);
     autosave.trashed();
     this.sync();
-    this.toaster.show({
-      message: `“${post.title}” is in the trash.`,
-      tone: 'success',
-      action: { label: 'Undo', run: () => void this.restore() },
+    this.dismissUndo();
+    // The question closes first: while it is open the page behind it is inert, so neither the toast's words nor the
+    // move of focus would land. The header's Delete has gone with the post, so focus goes to the one way back.
+    setTimeout(() => {
+      this.undoToast = this.toaster.show({
+        message: `“${post.title}” is in the trash.`,
+        tone: 'success',
+        action: { label: 'Undo', run: () => void this.restore() },
+      });
+      this.host.nativeElement.querySelector<HTMLElement>('[data-trash-back]')?.focus();
     });
   }
 

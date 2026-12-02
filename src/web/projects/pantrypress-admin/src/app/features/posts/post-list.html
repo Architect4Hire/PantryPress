@@ -1,4 +1,4 @@
-<pp-page-header heading="Posts" description="Every post on this site, most recently edited first.">
+<pp-page-header heading="Posts" [description]="described()">
   <a ppPageActions pp-button variant="primary" [routerLink]="link('new')">New post</a>
 </pp-page-header>
 
@@ -56,7 +56,7 @@
         @for (message of refusal; track $index) {
           <p class="text">{{ message }}</p>
         }
-        <button pp-button size="sm" (click)="clear()">Clear the search</button>
+        <button pp-button size="sm" (click)="clear()">{{ showAllWords() }}</button>
       </pp-notice>
     }
 
@@ -68,7 +68,8 @@
             <span class="meta">
               Edited <time [attr.datetime]="post.updatedAt">{{ edited(post.updatedAt) }}</time>
               @if (writer(post); as writer) {
-                <span class="by">by {{ writer }}</span>
+                <span class="sep" aria-hidden="true">·</span>
+                <span>by {{ writer }}</span>
               }
             </span>
           </div>
@@ -91,7 +92,7 @@
                 size="sm"
                 variant="quiet"
                 [busy]="working() === post.id"
-                [disabled]="working() !== null"
+                [disabled]="working() !== null && working() !== post.id"
                 [attr.aria-label]="'Put back ' + post.title"
                 (click)="askToPutBack(post)"
               >
@@ -103,7 +104,7 @@
                 size="sm"
                 variant="quiet"
                 [busy]="working() === post.id"
-                [disabled]="working() !== null"
+                [disabled]="working() !== null && working() !== post.id"
                 [attr.aria-label]="'Delete ' + post.title"
                 (click)="askToDelete(post)"
               >
@@ -122,7 +123,7 @@
         description="Try other words, or clear the search."
         [level]="2"
       >
-        <button pp-button (click)="clear()">Clear the search</button>
+        <button pp-button (click)="clear()">{{ showAllWords() }}</button>
       </pp-empty-state>
     } @else if (tab() === 'review') {
       <pp-empty-state
@@ -141,8 +142,8 @@
     } @else {
       <pp-empty-state
         ppListEmpty
-        heading="No posts yet"
-        description="Write your first post. It's saved as you type, and nobody sees it yet."
+        heading="Nothing here yet"
+        description="Write a post. It's saved as you type, and nobody sees it until you publish it. Anything you delete waits in the trash."
         [level]="2"
       >
         <a pp-button [routerLink]="link('new')">New post</a>
@@ -166,7 +167,7 @@
     @if (asking(); as question) {
       @if (question.kind === 'take-down') {
         <a pp-button variant="primary" [routerLink]="link(question.post.id)">Open the post</a>
-        <button pp-button ppInitialFocus (click)="closeQuestion(false)">Close</button>
+        <button pp-button ppInitialFocus (click)="closeQuestion(false)">Not now</button>
       } @else {
         <button pp-button variant="primary" [busy]="answering()" (click)="answer()">
           {{ question.kind === 'delete' ? 'Move to trash' : 'Put it back' }}

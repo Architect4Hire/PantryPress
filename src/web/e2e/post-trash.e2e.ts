@@ -199,6 +199,9 @@ test('deletes a post after asking, offers Undo, and puts it back from the trash'
   await question.getByRole('button', { name: 'Move to trash' }).click();
   await expect(toasts(page).getByText('“Lemon tart” is in the trash.')).toBeVisible();
   await expect(rows(page)).toHaveText(['Plum galette', 'Rye bread']);
+  // The row that was pressed has gone, so focus is on the list: a real browser's inertness and focus return are the
+  // only place this can be proven (jsdom has neither).
+  await expect(page.locator('pp-list')).toBeFocused();
 
   // Undo on the toast puts it straight back.
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -234,10 +237,11 @@ test('puts a post back at a new address when another post took its own (PP5.21)'
   await page.getByRole('button', { name: 'Put back Lemon tart' }).click();
   const question = page.getByRole('alertdialog');
   await expect(question).toContainText('Put it back at another address?');
-  await expect(question).toContainText('Another post is at its web address now.');
+  await expect(question).toContainText("This post's web address isn't free any more.");
 
   await question.getByRole('button', { name: 'Put it back' }).click();
   await expect(toasts(page).getByText('“Lemon tart” is back, at /lemon-tart-2/.')).toBeVisible();
+  await expect(page.locator('pp-list')).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Nothing in the trash' })).toBeVisible();
   expect(api.requests).toContain('POST sites/apple-pie/posts/p1/restore');
 });
@@ -261,7 +265,7 @@ test('searches the list by title, and says when nothing matches', async ({ page 
   await search.fill('nothing like it');
   await search.press('Enter');
   await expect(page.getByRole('heading', { name: 'No posts match' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear the search' }).click();
+  await page.getByRole('button', { name: 'Show all posts' }).click();
   await expect(page).toHaveURL(new RegExp(`${POSTS}$`));
   await expect(rows(page)).toHaveText(['Lemon tart', 'Plum galette', 'Rye bread']);
 });
@@ -295,6 +299,8 @@ test('deletes a post from its editor, which then says it is in the trash', async
   const inTheTrash = page.locator('pp-notice').filter({ hasText: 'This post is in the trash' });
   await expect(toasts(page).getByText('“Lemon tart” is in the trash.')).toBeVisible();
   await expect(inTheTrash).toBeVisible();
+  // The header's Delete has gone with the post, so focus is on the one way back rather than on nothing.
+  await expect(inTheTrash.getByRole('button', { name: 'Put it back', exact: true })).toBeFocused();
   // Nothing in the trash is edited, so the title is read-only until it is put back.
   await expect(page.locator('[data-field="title"]')).toHaveAttribute('readonly', '');
 
