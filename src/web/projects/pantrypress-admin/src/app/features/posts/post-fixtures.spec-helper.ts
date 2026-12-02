@@ -25,6 +25,8 @@ export function postDetail(changes: Partial<PostDetail> = {}): PostDetail {
     seoTitle: null,
     metaDescription: null,
     canonicalUrl: null,
+    featuredImage: null,
+    pinnableImage: null,
     status: 'draft',
     scheduledAt: null,
     firstPublishedAt: null,

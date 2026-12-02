@@ -51,7 +51,7 @@ wins.
 | `.claude/skills/` (12), `.claude/agents/` (7), `.claude/hooks/` (3) | Procedures, read-only reviewers, guard rails |
 | `docs/requirements/pantrypress-requirements.md` v2.1 | Functional source of truth, PP-D01 to PP-D18 |
 | `docs/requirements/pantrypress-customization-spec.md` | Studio options, token contract, theme snapshot, plan gating |
-| `docs/prompts/pantrypress-scrub-prompts.md` | Build plan: 21 phases (PP0 to PP20), 257 prompts |
+| `docs/prompts/pantrypress-scrub-prompts.md` | Build plan: 21 phases (PP0 to PP20), 260 prompts |
 | Project files `pantrypress/` | Newer copy of the requirements (section 6 wording differs, see O-08) |
 
 ---
@@ -652,7 +652,7 @@ flowchart TB
 
 ## 12. Delivery roadmap (SCRUB phases)
 
-257 prompts in 21 phases, one seam per prompt, plan-first. Phases are ordered by value and risk; Azure is not
+260 prompts in 21 phases, one seam per prompt, plan-first. Phases are ordered by value and risk; Azure is not
 needed until PP9.
 
 ```mermaid

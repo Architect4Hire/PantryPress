@@ -58,7 +58,9 @@ public interface IPostRevisionsFacade
     /// the answer names that revision (<see cref="PostRevisionRestored.Kept"/>). A revision whose words the post already
     /// holds changes nothing (<see cref="PostRevisionRestored.Changed"/> false). A restore is a save: a post in the trash
     /// is <see cref="PostErrors.PostDeleted"/>, and a recipe card the revision shows is checked as the site's own, at that
-    /// card's place in the body (RCP-009). Otherwise <see cref="PostErrors.PostNotFound"/>,
+    /// card's place in the body (RCP-009), and so is every photo it shows that the post does not name already, as one the
+    /// blog may use (MED-001; PP6.1a). So a version holding a photo refused since is not put back, the one a restore kept
+    /// included. Otherwise <see cref="PostErrors.PostNotFound"/>,
     /// <see cref="PostErrors.RevisionNotFound"/>, <see cref="PostErrors.PostChanged"/> (nothing saved), or a validation
     /// error.
     /// <para>
@@ -170,7 +172,8 @@ public sealed record PostRevisionSummary(Guid Id, int Number, PostRevisionKind K
 /// <param name="At">When that revision was made (UTC).</param>
 /// <param name="Kept">
 /// The revision that holds the words the restore replaced - the one it kept first, or the latest draft revision when that
-/// already held them - so restoring it undoes this restore. None when nothing changed.
+/// already held them - so restoring it undoes this restore, unless it shows a photo the blog may no longer use. None when
+/// nothing changed.
 /// </param>
 public sealed record PostRevisionRestored(
     PostDetail Current,

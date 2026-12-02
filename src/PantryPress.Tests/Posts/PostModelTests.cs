@@ -33,18 +33,19 @@ public sealed class PostModelTests
                 PostConfiguration.ScheduledAtConstraintName, PostConfiguration.FirstPublishedAtConstraintName,
                 PostConfiguration.UpdatedAtConstraintName, PostConfiguration.UpdatedOnConstraintName,
             PostConfiguration.DeletedAtConstraintName, PostConfiguration.ReviewStateConstraintName,
-            PostConfiguration.ReviewConstraintName,
+            PostConfiguration.ReviewConstraintName, PostConfiguration.FeaturedImageConstraintName,
+            PostConfiguration.PinnableImageConstraintName,
             }.Order(StringComparer.Ordinal),
             entity.GetCheckConstraints().Select(c => c.Name!).Order(StringComparer.Ordinal));
 
         // No foreign key at all: not to the tenant root (the Sites module's alone; PP-D03), not to accounts (a module never
-        // names another's entities), and not yet to media (PP6.1) or taxonomy (PP5.5).
+        // names another's entities), to media (the same, PP6.1), or to taxonomy (PP5.5).
         Assert.Empty(entity.GetForeignKeys());
     }
 
-    // POST-004's fields, less what later prompts add as rows or keys of their own: categories and tags (PP5.5), and the
-    // featured and pinnable images (PP6.1); plus where the post stands with its reviewers (POST-010; PP5.17). A column added
-    // here is added on purpose.
+    // POST-004's fields, less categories and tags, which are rows of their own (PP5.5); the featured and pinnable images, each
+    // a photo id and the post's words for it (PP6.1b); plus where the post stands with its reviewers (POST-010; PP5.17). A
+    // column added here is added on purpose.
     [Fact]
     public void The_post_holds_exactly_these_columns()
     {
@@ -54,6 +55,7 @@ public sealed class PostModelTests
             new[]
             {
                 "SiteId", "Id", "Title", "Slug", "Excerpt", "Body", "AuthorAccountId", "SeoTitle", "MetaDescription", "CanonicalUrl",
+                "FeaturedImageId", "FeaturedImageAlt", "PinnableImageId", "PinnableImageAlt",
                 "Status", "ScheduledAt", "FirstPublishedAt", "UpdatedOn", "DeletedAt", "ReviewState", "ReviewNote",
                 "ReviewChangedAt", "CreatedAt", "UpdatedAt", "Version",
             }.Order(StringComparer.Ordinal),
@@ -71,6 +73,8 @@ public sealed class PostModelTests
         AssertText(db, nameof(Post.MetaDescription), PostLimits.MaxMetaDescriptionLength, nullable: true);
         AssertText(db, nameof(Post.CanonicalUrl), PostLimits.MaxCanonicalUrlLength, nullable: true);
         AssertText(db, nameof(Post.ReviewNote), PostLimits.MaxReviewNoteLength, nullable: true);
+        AssertText(db, nameof(Post.FeaturedImageAlt), BlockDocumentLimits.MaxAltLength, nullable: true);
+        AssertText(db, nameof(Post.PinnableImageAlt), BlockDocumentLimits.MaxAltLength, nullable: true);
 
         // The body is bounded by the reader's limits (BlockDocumentLimits), not the column.
         var body = Entity(db).FindProperty(nameof(Post.Body))!;

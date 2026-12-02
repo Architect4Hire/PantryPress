@@ -165,7 +165,8 @@ false`), and hydration runs without event replay or incremental hydration (on by
   reader's address once there is one), the excerpt, who the post is by, categories and tags as chips (an Editor or
   Owner adds a word by name), and what search engines show (title and description with their character counts against
   what results show, and the original address behind "First published somewhere else?", opened by a value or an error and
-  closed only by the person). Featured and pinnable images wait for the photo library. A post and a list row read
+  closed only by the person). Featured and pinnable images have no box until the photo library arrives: the form carries
+  them as read (PP6.1b), so every save sends them back and a draft kept on the device keeps them. A post and a list row read
   `authorName` (PP5.19), which is never sent back. `PostAutosave` is the recipe editor's
   shape - 1.5 seconds after a pause, one save at a time, every edit kept at once in `PostDrafts` (local storage, filed by
   account, site slug, and post or `new`, forgotten on signing out), an unanswered save sent again exactly before anything

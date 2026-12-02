@@ -21,6 +21,7 @@ internal static class PostDetails
         PostRevisionSaved? revision)
     {
         ArgumentNullException.ThrowIfNull(post);
+        var images = post.Images();
         return new PostDetail(
             post.Id.Value,
             PostVersion.Write(post.Version),
@@ -33,6 +34,8 @@ internal static class PostDetails
             post.SeoTitle,
             post.MetaDescription,
             post.CanonicalUrl,
+            images.Featured,
+            images.Pinnable,
             post.Status,
             post.ScheduledAt,
             post.FirstPublishedAt,

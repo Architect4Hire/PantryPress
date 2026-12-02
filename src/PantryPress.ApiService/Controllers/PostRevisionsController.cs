@@ -111,7 +111,8 @@ public sealed class PostRevisionsController(IPostRevisionsFacade revisions) : Ap
 
     /// <summary>
     /// Puts a version's words back into the post, if it is still the version the caller read, and answers with the post
-    /// as it now stands. The words it replaces are kept as a version first, so putting that one back undoes this.
+    /// as it now stands. The words it replaces are kept as a version first, so putting that one back undoes this, unless it
+    /// shows a photo the blog may no longer use.
     /// </summary>
     [HttpPost(List + "/{revisionId:guid}/restore")]
     [Authorize(Policy = SitePolicies.SiteAuthor)]
@@ -119,18 +120,22 @@ public sealed class PostRevisionsController(IPostRevisionsFacade revisions) : Ap
     [EnableRateLimiting(ApiRateLimits.PostSave)]
     [EndpointDescription(
         "The title, excerpt, body, and what search engines show come back; the web address, the byline, the categories and "
-        + "tags, and where the post stands stay as they are. current is the post as it now stands, whole, with the version "
-        + "to send with its next save, and kept names the version that holds the words this replaced - put it back to undo. A "
-        + "version whose words the post already holds changes nothing and answers 200 with changed false. If this answer is "
+        + "tags, the featured and pinnable images, and where the post stands stay as they are. current is the post as it now stands, whole, with the version "
+        + "to send with its next save, and kept names the version that holds the words this replaced - put it back to undo, "
+        + "unless it shows a photo this blog can no longer use. A version whose words the post already holds changes nothing "
+        + "and answers 200 with changed false. If this answer is "
         + "lost, a retry with the same Idempotency-Key gets it again; a retry without one meets a post that has moved and is "
         + "answered post-changed, with the version already back - read the post to see it.")]
     [ProducesResponseType<PostRevisionRestored>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(
         StatusCodes.Status400BadRequest,
         ApiProblems.ContentType,
-        Description = "validation-failed: version is missing or not one a post gave; revisionId is all zeros; or a recipe "
+        Description = "validation-failed: version is missing or not one a post gave; revisionId is all zeros; a recipe "
             + "card the version shows "
-            + "names a recipe that is no longer this blog's own, at that card's place (body.doc.content[2].attrs.recipeId). "
+            + "names a recipe that is no longer this blog's own, at that card's place (body.doc.content[2].attrs.recipeId); or "
+            + "the version shows a photo the post does not name now that is not one this blog can use, at that photo's place "
+            + "(body.doc.content[2].attrs.mediaId, body.doc.content[3].attrs.images[1].mediaId). This answer is replayed for "
+            + "the key it was given; ask again with a new Idempotency-Key. "
             + KeyInvalid)]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status404NotFound,

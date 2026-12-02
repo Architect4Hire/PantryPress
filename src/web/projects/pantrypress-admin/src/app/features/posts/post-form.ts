@@ -1,12 +1,14 @@
 import { BLOCK_DOCUMENT_VERSION, type BlockDocument } from '../../core/posts/block-document';
-import type { PostContent, PostDetail } from '../../core/posts/posts-client';
+import type { PostContent, PostDetail, PostImage } from '../../core/posts/posts-client';
 import { sameJson } from './editor/same-json';
 
 /**
  * A post's form as typed (POST-004): every field the editor screen shows. Text is kept as typed - a box left blank is
  * none - and the body is the editor's document. `authorId` is the byline the editor holds (PP5.20): the account a post
  * is by, or `''` for nobody, which is how an Owner or Editor's picker says "No one yet" and how a new post goes out
- * with none. An Author's screen offers no choice, so their form carries the byline the post already has.
+ * with none. An Author's screen offers no choice, so their form carries the byline the post already has. The featured and
+ * pinnable images (PP6.1b) have no box until the photo library arrives: the form carries them as read, so a save keeps
+ * them, and a draft kept on this device keeps them too.
  */
 export interface PostFields {
   readonly title: string;
@@ -17,6 +19,8 @@ export interface PostFields {
   readonly seoTitle: string;
   readonly metaDescription: string;
   readonly canonicalUrl: string;
+  readonly featuredImage: PostImage | null;
+  readonly pinnableImage: PostImage | null;
   readonly categoryIds: readonly string[];
   readonly tagIds: readonly string[];
 }
@@ -32,6 +36,8 @@ export const POST_FIELDS: readonly PostField[] = [
   'seoTitle',
   'metaDescription',
   'canonicalUrl',
+  'featuredImage',
+  'pinnableImage',
   'categoryIds',
   'tagIds',
 ];
@@ -51,6 +57,8 @@ export const EMPTY_FIELDS: PostFields = {
   seoTitle: '',
   metaDescription: '',
   canonicalUrl: '',
+  featuredImage: null,
+  pinnableImage: null,
   categoryIds: [],
   tagIds: [],
 };
@@ -80,6 +88,8 @@ export function fieldsFrom(post: PostDetail): PostFields {
     seoTitle: post.seoTitle ?? '',
     metaDescription: post.metaDescription ?? '',
     canonicalUrl: post.canonicalUrl ?? '',
+    featuredImage: post.featuredImage,
+    pinnableImage: post.pinnableImage,
     categoryIds: post.categories.map((term) => term.id),
     tagIds: post.tags.map((term) => term.id),
   };
@@ -105,6 +115,8 @@ export function contentOf(fields: PostFields): PostContent {
     seoTitle: orNull(fields.seoTitle),
     metaDescription: orNull(fields.metaDescription),
     canonicalUrl: orNull(fields.canonicalUrl.trim()),
+    featuredImage: fields.featuredImage,
+    pinnableImage: fields.pinnableImage,
     categoryIds: [...fields.categoryIds],
     tagIds: [...fields.tagIds],
   };
@@ -146,14 +158,31 @@ export function withFields(
   return merged as unknown as PostFields;
 }
 
+/** Fields the screen has no box for yet (PP6.1b): their refusals are listed apart, never in a slot nothing shows. */
+const BOXLESS: readonly string[] = ['featuredImage', 'pinnableImage'];
+
+/** A post with neither image: a new one, or one read before images existed. */
+export const NO_IMAGES: Pick<PostFields, 'featuredImage' | 'pinnableImage'> = {
+  featuredImage: null,
+  pinnableImage: null,
+};
+
+/** The images `post` holds, as a kept draft with none takes them. */
+export function imagesOf(post: PostDetail): Pick<PostFields, 'featuredImage' | 'pinnableImage'> {
+  return { featuredImage: post.featuredImage, pinnableImage: post.pinnableImage };
+}
+
 /**
  * A form read back from a draft kept on this device, or null when it is not one. A draft kept before the byline was a
  * field of its own (PP5.20) holds no `authorId`, so `author` - the byline the post itself has - is used for it: the
- * post keeps the writer it had, and nobody's writing is thrown away over a field they never chose.
+ * post keeps the writer it had, and nobody's writing is thrown away over a field they never chose. A draft kept before
+ * the images (PP6.1b) holds neither, so the post's own `images` are used, for the same reason: a save leaving one out
+ * would clear it.
  */
 export function restoreFields(
   value: Readonly<Record<string, unknown>>,
   author: string,
+  images: Pick<PostFields, 'featuredImage' | 'pinnableImage'> = NO_IMAGES,
 ): PostFields | null {
   const text = (name: string) => typeof value[name] === 'string';
   const ids = (name: string) =>
@@ -164,14 +193,38 @@ export function restoreFields(
     body !== null &&
     (body as Record<string, unknown>)['version'] === BLOCK_DOCUMENT_VERSION;
   const kept = value['authorId'];
+  const image = (name: 'featuredImage' | 'pinnableImage') => {
+    const held = value[name];
+    if (held === undefined) {
+      return images[name];
+    }
+    if (held === null) {
+      return null;
+    }
+    const record = held as Record<string, unknown>;
+    return typeof held === 'object' &&
+      typeof record['mediaId'] === 'string' &&
+      typeof record['alt'] === 'string'
+      ? { mediaId: record['mediaId'], alt: record['alt'] }
+      : undefined;
+  };
+  const featuredImage = image('featuredImage');
+  const pinnableImage = image('pinnableImage');
   const ok =
     ['title', 'slug', 'excerpt', 'seoTitle', 'metaDescription', 'canonicalUrl'].every(text) &&
     ids('categoryIds') &&
     ids('tagIds') &&
     bodyOk &&
-    (kept === undefined || typeof kept === 'string');
+    (kept === undefined || typeof kept === 'string') &&
+    featuredImage !== undefined &&
+    pinnableImage !== undefined;
   return ok
-    ? ({ ...value, authorId: typeof kept === 'string' ? kept : author } as unknown as PostFields)
+    ? ({
+        ...value,
+        authorId: typeof kept === 'string' ? kept : author,
+        featuredImage,
+        pinnableImage,
+      } as unknown as PostFields)
     : null;
 }
 
@@ -191,7 +244,8 @@ export interface PlacedErrors {
  * Places the server's errors, keyed by JSON path (`title`, `content.slug`, `body.doc.content[2].attrs.href`,
  * `categoryIds[1]`), on the box each is about. A body error goes under the editor, whatever block it names; one about a
  * field with no box of its own is listed apart. A byline refusal is a field here (PP5.20), and the editor shows it
- * beside the picker, or - for an Author, who is offered none - beside the sentence that says who the post is by.
+ * beside the picker, or - for an Author, who is offered none - beside the sentence that says who the post is by. The
+ * featured and pinnable images have no box until the photo library arrives (PP6.9), so a refusal of one is listed apart.
  */
 export function placeErrors(errors: Readonly<Record<string, readonly string[]>>): PlacedErrors {
   const slots: Partial<Record<PostField, string>> = {};
@@ -202,7 +256,7 @@ export function placeErrors(errors: Readonly<Record<string, readonly string[]>>)
       continue;
     }
     const field = path.replace(/^content\./, '').split(/[.[]/, 1)[0];
-    if ((POST_FIELDS as readonly string[]).includes(field)) {
+    if ((POST_FIELDS as readonly string[]).includes(field) && !BOXLESS.includes(field)) {
       slots[field as PostField] ??= message;
     } else {
       elsewhere.push(message);

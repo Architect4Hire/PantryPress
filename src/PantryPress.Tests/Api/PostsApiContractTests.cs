@@ -200,6 +200,19 @@ public sealed class PostsApiContractTests
 
         // And a recipe card naming another blog's recipe, which the block schema cannot see and the save checks (RCP-009).
         Assert.Contains("not this blog's own", invalid, StringComparison.Ordinal);
+
+        // And a photo the blog may not use, which the save checks too, on a new post and a save alike (PP6.1a).
+        var saved = Description(document.RootElement.GetProperty("paths").GetProperty(OnePost).GetProperty("put"), "400");
+        foreach (var said in new[]
+        {
+            "a photo the post does not name already", "attrs.mediaId", "attrs.images[1].mediaId", "new Idempotency-Key",
+            "featuredImage.mediaId", "pinnableImage.mediaId", "all-zero",
+        })
+        {
+            Assert.Contains(said, invalid, StringComparison.Ordinal);
+            Assert.Contains(said, saved, StringComparison.Ordinal);
+        }
+
         Assert.Contains(
             "wrong JSON kind",
             document.RootElement.GetProperty("paths").GetProperty(Posts).GetProperty("post")
@@ -239,14 +252,16 @@ public sealed class PostsApiContractTests
         Assert.Equal(
             [
                 "title", "slug", "excerpt", "body", "authorId", "seoTitle", "metaDescription", "canonicalUrl",
-                "categoryIds", "tagIds",
+                "featuredImage", "pinnableImage", "categoryIds", "tagIds",
             ],
             Properties(schemas, "PostContent"));
+        Assert.Equal(["mediaId", "alt"], Properties(schemas, "PostImageInput"));
+        Assert.Equal(["mediaId", "alt"], Properties(schemas, "PostImage"));
         Assert.Equal(["version", "content"], Properties(schemas, "UpdatePostRequest"));
         Assert.Equal(
             [
                 "id", "version", "title", "slug", "excerpt", "body", "authorId", "authorName", "seoTitle",
-                "metaDescription", "canonicalUrl", "status", "scheduledAt", "firstPublishedAt", "updatedOn", "deletedAt", "review", "reviewNote",
+                "metaDescription", "canonicalUrl", "featuredImage", "pinnableImage", "status", "scheduledAt", "firstPublishedAt", "updatedOn", "deletedAt", "review", "reviewNote",
                 "reviewChangedAt", "categories", "tags", "createdAt", "updatedAt", "revision",
             ],
             Properties(schemas, "PostDetail"));
@@ -267,6 +282,15 @@ public sealed class PostsApiContractTests
                 "firstPublishedAt", "updatedOn", "deletedAt", "review", "reviewChangedAt", "createdAt", "updatedAt",
             ],
             Properties(schemas, "PostSummary"));
+
+        // PP6.1b: each image is always written, an object or null, so a reader that finds none knows the post has none.
+        foreach (var image in new[] { "featuredImage", "pinnableImage" })
+        {
+            var written = schemas.GetProperty("PostDetail").GetProperty("properties").GetProperty(image).GetRawText();
+            Assert.Contains("\"null\"", written, StringComparison.Ordinal);
+            Assert.Contains("PostImage", written, StringComparison.Ordinal);
+            Assert.Contains(image, schemas.GetProperty("PostDetail").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        }
 
         // PP5.15: "Updated on" is a UTC instant that is null until a material republish, in the detail and the list alike.
         foreach (var schema in new[] { "PostDetail", "PostSummary" })

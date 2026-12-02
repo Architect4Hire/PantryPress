@@ -92,8 +92,13 @@ public sealed class PostRedirectsTests
         Assert.True(PostPublishing.IsMaterial(before, after));
     }
 
-    // What a reader does not read on the page: the address, the search result's words, the canonical address, the filing.
+    // What a reader does not read on the page: the address, the search result's words, the canonical address, the filing;
+    // and (PP6.1b, owner-approved) the featured and pinnable images, set, changed, re-worded, or taken away.
     [Theory]
+    [InlineData("featured-image")]
+    [InlineData("featured-words")]
+    [InlineData("pinnable-image")]
+    [InlineData("images-removed")]
     [InlineData("slug")]
     [InlineData("seo-title")]
     [InlineData("meta-description")]
@@ -102,10 +107,15 @@ public sealed class PostRedirectsTests
     [InlineData("tags")]
     public void A_change_readers_do_not_read_is_not_material(string change)
     {
-        var before = Snapshot();
+        var pictured = new PostImages(new PostImage(RecipeA, "A slice"), new PostImage(RevisionA, "Pin it"));
+        var before = change == "images-removed" ? Snapshot() with { Images = pictured } : Snapshot();
         var term = new PostTermRef(Guid.Parse("00000000-0000-4000-8000-0000000000c1"), "Desserts", "desserts");
         var after = change switch
         {
+            "featured-image" => Snapshot() with { Images = pictured with { Pinnable = null } },
+            "featured-words" => before with { Images = new PostImages(new PostImage(RecipeA, "A whole tart"), null) },
+            "pinnable-image" => Snapshot() with { Images = pictured with { Featured = null } },
+            "images-removed" => Snapshot(),
             "slug" => Snapshot(words: w => w with { Slug = "lemon-pie" }),
             "seo-title" => Snapshot(words: w => w with { SeoTitle = "The best lemon tart" }),
             "meta-description" => Snapshot(words: w => w with { MetaDescription = "Better." }),
@@ -161,6 +171,7 @@ public sealed class PostRedirectsTests
             categories ?? [],
             tags ?? [],
             recipes ?? [new PublishedRecipe(RecipeA, RevisionA)],
-            []);
+            [],
+            PostImages.None);
     }
 }

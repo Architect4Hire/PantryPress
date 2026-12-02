@@ -20,11 +20,13 @@ namespace PantryPress.Domain.Modules.Posts.Business;
 /// to <see cref="Read"/> for it and keeps every older one, or the history already written stops opening; anything else is
 /// refused rather than guessed at. Pure.
 /// <para>
-/// There are two formats. <see cref="CurrentVersion"/> (1) is a post's words, which every draft revision holds and every
-/// save and history comparison hashes. <see cref="PublishedVersion"/> (2) is what a published revision holds (PP5.14): the
-/// same words, written the same way, then the categories and tags it was filed under, the recipe revisions its cards
-/// pinned, and the photos its body names - everything a page is built from (ARCH-004), so the build never reads the
-/// working copy. <see cref="Read"/> answers the words of either, so history, comparison, and restore read both alike.
+/// There are three formats. <see cref="CurrentVersion"/> (1) is a post's words, which every draft revision holds and every
+/// save and history comparison hashes. A published revision holds the same words, written the same way, then everything
+/// else a page is built from (ARCH-004), so the build never reads the working copy: <see cref="FirstPublishedVersion"/> (2,
+/// PP5.14) the categories and tags it was filed under, the recipe revisions its cards pinned, and the photos its body names;
+/// <see cref="PublishedVersion"/> (3, PP6.1b) those, then the featured and pinnable images. Only format 3 is written now;
+/// format 2 is read as a publish with neither image. <see cref="Read"/> answers the words of any of them, so history,
+/// comparison, and restore read them all alike.
 /// </para>
 /// </summary>
 internal static class PostSnapshotJson
@@ -32,13 +34,20 @@ internal static class PostSnapshotJson
     /// <summary>The words' format, which draft revisions are written in and saves are hashed in.</summary>
     public const int CurrentVersion = 1;
 
-    /// <summary>The published revision's format (PP5.14): the words, then what the page is built from beside them.</summary>
-    public const int PublishedVersion = 2;
+    /// <summary>The first published format (PP5.14): the words, the filing, the pinned recipes, and the body's photos. Read, never written.</summary>
+    public const int FirstPublishedVersion = 2;
+
+    /// <summary>The published revision's format (PP6.1b): format 2's, then the featured and pinnable images.</summary>
+    public const int PublishedVersion = 3;
 
     private static readonly string[] PostProperties =
         ["id", "title", "slug", "excerpt", "seoTitle", "metaDescription", "canonicalUrl", "body"];
 
-    private static readonly string[] PublishedProperties = [.. PostProperties, "categories", "tags", "recipes", "media"];
+    private static readonly string[] FirstPublishedProperties = [.. PostProperties, "categories", "tags", "recipes", "media"];
+
+    private static readonly string[] PublishedProperties = [.. FirstPublishedProperties, "featuredImage", "pinnableImage"];
+
+    private static readonly string[] ImageProperties = ["mediaId", "alt"];
 
     private static readonly string[] TermProperties = ["id", "name", "slug"];
 
@@ -72,7 +81,8 @@ internal static class PostSnapshotJson
     /// <summary>
     /// A published revision's snapshot, in <see cref="PublishedVersion"/>: the words exactly as <see cref="Write"/> writes
     /// them, then the filing, recipes, and photos, each list in its own order - the blogger's for the filing, the reader's
-    /// for the cards and photos - so the same publish always makes the same bytes and the same hash.
+    /// for the cards and photos - then the featured and pinnable images, each an object or null, so the same publish always
+    /// makes the same bytes and the same hash. Format 2's bytes are exactly these up to the images.
     /// </summary>
     public static PostSnapshotDocument WritePublished(PublishedPostSnapshot snapshot)
     {
@@ -101,6 +111,8 @@ internal static class PostSnapshotJson
             }
 
             writer.WriteEndArray();
+            Image(writer, PublishedProperties[12], snapshot.Images.Featured);
+            Image(writer, PublishedProperties[13], snapshot.Images.Pinnable);
             writer.WriteEndObject();
         }
 
@@ -122,6 +134,20 @@ internal static class PostSnapshotJson
         // revision's hash moves only when the post's words do.
         writer.WritePropertyName(PostProperties[7]);
         writer.WriteRawValue(BlockDocumentJson.WriteUtf8(snapshot.Body));
+    }
+
+    private static void Image(Utf8JsonWriter writer, string name, PostImage? image)
+    {
+        if (image is null)
+        {
+            writer.WriteNull(name);
+            return;
+        }
+
+        writer.WriteStartObject(name);
+        writer.WriteString(ImageProperties[0], image.MediaId.ToString("D"));
+        Text(writer, ImageProperties[1], image.Alt);
+        writer.WriteEndObject();
     }
 
     private static void Terms(Utf8JsonWriter writer, string name, IReadOnlyList<PostTermRef> terms)
@@ -151,25 +177,29 @@ internal static class PostSnapshotJson
         return version switch
         {
             CurrentVersion => WordsOf(Properties(document.RootElement, PostProperties)),
+            FirstPublishedVersion => WordsOf(Properties(document.RootElement, FirstPublishedProperties)),
             PublishedVersion => WordsOf(Properties(document.RootElement, PublishedProperties)),
             _ => throw new NotSupportedException($"Post snapshot format {version} is not one this build has ever written."),
         };
     }
 
     /// <summary>
-    /// The whole of a published revision's snapshot, written in <see cref="PublishedVersion"/>, read as strictly as it was
-    /// written. A draft's format holds no filing or recipes, so it is refused rather than read as a publish of none.
+    /// The whole of a published revision's snapshot, written in <see cref="PublishedVersion"/> or
+    /// <see cref="FirstPublishedVersion"/>, read as strictly as it was written; format 2 held no images, so it reads as a
+    /// publish of neither. A draft's format holds no filing or recipes, so it is refused rather than read as a publish of none.
     /// </summary>
     public static PublishedPostSnapshot ReadPublished(int version, string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        if (version != PublishedVersion)
+        var names = version switch
         {
-            throw new NotSupportedException($"Post snapshot format {version} is not a published revision's.");
-        }
+            FirstPublishedVersion => FirstPublishedProperties,
+            PublishedVersion => PublishedProperties,
+            _ => throw new NotSupportedException($"Post snapshot format {version} is not a published revision's."),
+        };
 
         using var document = Parsed(json);
-        var post = Properties(document.RootElement, PublishedProperties);
+        var post = Properties(document.RootElement, names);
         return new PublishedPostSnapshot(
             WordsOf(post),
             TermsOf(post[8]),
@@ -179,7 +209,19 @@ internal static class PostSnapshotJson
                 var recipe = Properties(r, RecipeProperties);
                 return new PublishedRecipe(Id(recipe[0]), Id(recipe[1]));
             })],
-            [.. Items(post[11]).Select(Id)]);
+            [.. Items(post[11]).Select(Id)],
+            version == PublishedVersion ? new PostImages(ImageOf(post[12]), ImageOf(post[13])) : PostImages.None);
+    }
+
+    private static PostImage? ImageOf(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        var image = Properties(element, ImageProperties);
+        return new PostImage(Id(image[0]), RequiredText(image[1]));
     }
 
     private static PostSnapshot WordsOf(JsonElement[] post) => new(

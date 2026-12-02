@@ -119,7 +119,11 @@ public sealed class PostReadinessApiTwoSiteTests(MigratedDatabase database) : IA
         using (var wire = JsonDocument.Parse(await before.Content.ReadAsStringAsync()))
         {
             Assert.False(wire.RootElement.GetProperty("ready").GetBoolean());
-            var item = Assert.Single(wire.RootElement.GetProperty("items").EnumerateArray());
+
+            // The post has no featured image either (PP6.1b), a warning that comes after the blocking item.
+            var items = wire.RootElement.GetProperty("items").EnumerateArray().ToList();
+            Assert.Equal(["email-not-verified", "featured-image-missing"], items.Select(i => i.GetProperty("code").GetString()));
+            var item = items[0];
             Assert.Equal("email-not-verified", item.GetProperty("code").GetString());
             Assert.Equal("blocking", item.GetProperty("severity").GetString());
             Assert.Equal(JsonValueKind.Null, item.GetProperty("path").ValueKind);
@@ -131,7 +135,7 @@ public sealed class PostReadinessApiTwoSiteTests(MigratedDatabase database) : IA
 
         var ready = await ReadAsync(owner, world.A.Slug, post.Id);
         Assert.True(ready.Ready);
-        Assert.Empty(ready.Items);
+        Assert.Equal([PostReadinessCode.FeaturedImageMissing], ready.Items.Select(i => i.Code));
         Assert.Equal(post.Version, ready.Version);
         Assert.False((await ReadAsync(editor, world.A.Slug, post.Id)).Ready);
     }

@@ -8,6 +8,7 @@ using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Managers.Time;
 using PantryPress.Domain.Modules.Accounts;
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media;
 using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Recipes;
 using PantryPress.Domain.Modules.Sites.Contracts;
@@ -171,6 +172,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
         services.AddSites();
         services.AddAccountNames();
         services.AddRecipes();
+        services.AddMedia();
         services.AddPosts();
         services.AddOutbox();
         domainServices?.Invoke(services);

@@ -60,7 +60,9 @@ internal static class PostRows
         string? metaDescription = "How to make a sharp, silky lemon tart.",
         string? canonicalUrl = null,
         IReadOnlyList<Guid?>? categoryIds = null,
-        IReadOnlyList<Guid?>? tagIds = null) =>
+        IReadOnlyList<Guid?>? tagIds = null,
+        PostImageInput? featuredImage = null,
+        PostImageInput? pinnableImage = null) =>
         new(
             title,
             slug,
@@ -70,8 +72,13 @@ internal static class PostRows
             seoTitle,
             metaDescription,
             canonicalUrl,
+            featuredImage,
+            pinnableImage,
             categoryIds,
             tagIds);
+
+    /// <summary>A featured or pinnable image as a caller sends it (PP6.1b).</summary>
+    public static PostImageInput Image(Guid mediaId, string? alt = "A slice of lemon tart") => new(mediaId, alt);
 
     /// <summary>A body holding one recipe card, the second block, as a caller sends it (RCP-009).</summary>
     public static BlockDocumentInput WithRecipeCard(Guid recipe) =>

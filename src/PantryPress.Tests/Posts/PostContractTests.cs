@@ -71,6 +71,19 @@ public sealed class PostContractTests
         { New(canonicalUrl: "https://user@example.com/"), "canonicalUrl", PostMessages.CanonicalUrlInvalid },
         { New(canonicalUrl: "https://example.com/a b"), "canonicalUrl", PostMessages.CanonicalUrlInvalid },
         { New(canonicalUrl: "https://example.com/<x>"), "canonicalUrl", PostMessages.CanonicalUrlInvalid },
+
+        // The featured and pinnable images (PP6.1b): a photo's id, which nobody's is not, and words held to a body photo's.
+        { New(featuredImage: new(null, "A slice")), "featuredImage.mediaId", PostMessages.UnknownPhoto },
+        { New(featuredImage: new(Guid.Empty, "A slice")), "featuredImage.mediaId", PostMessages.UnknownPhoto },
+        { New(pinnableImage: new(null, null)), "pinnableImage.mediaId", PostMessages.UnknownPhoto },
+        {
+            New(featuredImage: new(Guid.NewGuid(), new string('x', BlockDocumentLimits.MaxAltLength + 1))),
+            "featuredImage.alt",
+            BlockDocumentReader.AltTooLong
+        },
+        { New(featuredImage: new(Guid.NewGuid(), "Two\nlines")), "featuredImage.alt", BlockDocumentReader.AltBroken },
+        { New(pinnableImage: new(Guid.NewGuid(), "Half \ud83c")), "pinnableImage.alt", BlockDocumentReader.AltBroken },
+        { Save(content: New(pinnableImage: new(Guid.Empty, null))), "content.pinnableImage.mediaId", PostMessages.UnknownPhoto },
         {
             New(canonicalUrl: "https://example.com/" + new string('a', PostLimits.MaxCanonicalUrlLength)),
             "canonicalUrl",
@@ -160,6 +173,9 @@ public sealed class PostContractTests
         New(excerpt: new string('x', PostLimits.MaxExcerptLength)),
         New(canonicalUrl: "http://example.com/lemon-tart/"),
         New(canonicalUrl: "https://example.com/?a=1#b"),
+        New(featuredImage: new(Guid.NewGuid(), null)),
+        New(featuredImage: new(Guid.NewGuid(), string.Empty), pinnableImage: new(Guid.NewGuid(), "  ")),
+        New(featuredImage: new(Guid.NewGuid(), new string('x', BlockDocumentLimits.MaxAltLength)), pinnableImage: new(Guid.NewGuid(), "Pin it, café-style 🍋")),
         New(categoryIds: []),
         New(tagIds: []),
         New(categoryIds: [.. Enumerable.Range(0, PostLimits.MaxCategoriesPerPost).Select(_ => (Guid?)Guid.NewGuid())]),
@@ -280,6 +296,8 @@ public sealed class PostContractTests
             "Lemon tart",
             "How to make one.",
             "https://example.com/lemon-tart/",
+            new PostImage(Word, "A slice of lemon tart"),
+            null,
             PostStatus.Draft,
             null,
             null,
@@ -298,11 +316,16 @@ public sealed class PostContractTests
 
         Assert.Equal(
             [
-                "authorId", "authorName", "body", "canonicalUrl", "categories", "createdAt", "deletedAt", "excerpt", "firstPublishedAt",
-                "id", "metaDescription", "review", "reviewChangedAt", "reviewNote", "revision", "scheduledAt", "seoTitle",
-                "slug", "status", "tags", "title", "updatedAt", "updatedOn", "version",
+                "authorId", "authorName", "body", "canonicalUrl", "categories", "createdAt", "deletedAt", "excerpt",
+                "featuredImage", "firstPublishedAt", "id", "metaDescription", "pinnableImage", "review", "reviewChangedAt",
+                "reviewNote", "revision", "scheduledAt", "seoTitle", "slug", "status", "tags", "title", "updatedAt", "updatedOn",
+                "version",
             ],
             written.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["alt", "mediaId"],
+            written.RootElement.GetProperty("featuredImage").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(JsonValueKind.Null, written.RootElement.GetProperty("pinnableImage").ValueKind);
         Assert.Equal("\"draft\"", written.RootElement.GetProperty("status").GetRawText());
         Assert.Equal("\"returned\"", written.RootElement.GetProperty("review").GetRawText());
         Assert.Equal(
@@ -354,7 +377,9 @@ public sealed class PostContractTests
         string? metaDescription = "How to make one.",
         string? canonicalUrl = "https://example.com/lemon-tart/",
         IReadOnlyList<Guid?>? categoryIds = null,
-        IReadOnlyList<Guid?>? tagIds = null) =>
+        IReadOnlyList<Guid?>? tagIds = null,
+        PostImageInput? featuredImage = null,
+        PostImageInput? pinnableImage = null) =>
         new(
             title,
             slug,
@@ -364,6 +389,8 @@ public sealed class PostContractTests
             seoTitle,
             metaDescription,
             canonicalUrl,
+            featuredImage,
+            pinnableImage,
             categoryIds,
             tagIds);
 

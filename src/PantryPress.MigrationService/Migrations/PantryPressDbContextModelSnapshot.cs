@@ -455,6 +455,103 @@ namespace PantryPress.MigrationService.Migrations
                     b.ToTable("RevokedSessions", (string)null);
                 });
 
+            modelBuilder.Entity("PantryPress.Domain.Modules.Media.MediaAsset", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AltText")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Caption")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<byte[]>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varbinary(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Credit")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<short>("FocalX")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("FocalY")
+                        .HasColumnType("smallint");
+
+                    b.Property<int?>("Height")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OriginalBlob")
+                        .HasMaxLength(73)
+                        .HasColumnType("nvarchar(73)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int?>("Width")
+                        .HasColumnType("int");
+
+                    b.HasKey("SiteId", "Id");
+
+                    b.ToTable("MediaAssets", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MediaAssets_ContentHash", "DATALENGTH([ContentHash]) = 32");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Dimensions", "([Status] = 2 AND [Width] IS NOT NULL AND [Width] >= 1 AND [Height] IS NOT NULL AND [Height] >= 1) OR ([Status] <> 2 AND [Width] IS NULL AND [Height] IS NULL)");
+
+                            t.HasCheckConstraint("CK_MediaAssets_FileName", "LEN([FileName]) > 0 AND [FileName] NOT LIKE '%[/\\]%' COLLATE Latin1_General_100_BIN2");
+
+                            t.HasCheckConstraint("CK_MediaAssets_FocalPoint", "[FocalX] BETWEEN 0 AND 1000 AND [FocalY] BETWEEN 0 AND 1000");
+
+                            t.HasCheckConstraint("CK_MediaAssets_OriginalBlob", "[OriginalBlob] IS NULL OR [OriginalBlob] = LOWER(CONVERT(nvarchar(36), [SiteId])) + N'/' + LOWER(CONVERT(nvarchar(36), [Id])) COLLATE Latin1_General_100_BIN2");
+
+                            t.HasCheckConstraint("CK_MediaAssets_OriginalKept", "([Status] IN (1, 2) AND [OriginalBlob] IS NOT NULL) OR ([Status] IN (0, 3) AND [OriginalBlob] IS NULL)");
+
+                            t.HasCheckConstraint("CK_MediaAssets_SizeBytes", "[SizeBytes] >= 1");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Status", "[Status] IN (0, 1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Text", "([AltText] IS NULL OR LEN([AltText]) > 0) AND ([Caption] IS NULL OR LEN([Caption]) > 0) AND ([Credit] IS NULL OR LEN([Credit]) > 0)");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Type", "[Type] IN (1, 2, 3, 4)");
+
+                            t.HasCheckConstraint("CK_MediaAssets_UpdatedAt", "[UpdatedAt] >= [CreatedAt]");
+                        });
+                });
+
             modelBuilder.Entity("PantryPress.Domain.Modules.Posts.Post", b =>
                 {
                     b.Property<Guid>("SiteId")
@@ -485,12 +582,26 @@ namespace PantryPress.MigrationService.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("FeaturedImageAlt")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("FeaturedImageId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset?>("FirstPublishedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<string>("MetaDescription")
                         .HasMaxLength(320)
                         .HasColumnType("nvarchar(320)");
+
+                    b.Property<string>("PinnableImageAlt")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("PinnableImageId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset?>("ReviewChangedAt")
                         .HasColumnType("datetimeoffset");
@@ -553,7 +664,11 @@ namespace PantryPress.MigrationService.Migrations
 
                             t.HasCheckConstraint("CK_Posts_DeletedAt", "[DeletedAt] IS NULL OR ([DeletedAt] >= [CreatedAt] AND [Status] IN (0, 3))");
 
+                            t.HasCheckConstraint("CK_Posts_FeaturedImage", "([FeaturedImageId] IS NULL AND [FeaturedImageAlt] IS NULL) OR ([FeaturedImageId] IS NOT NULL AND [FeaturedImageId] <> '00000000-0000-0000-0000-000000000000' AND [FeaturedImageAlt] IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_Posts_FirstPublishedAt", "([Status] = 0 AND [FirstPublishedAt] IS NULL) OR ([Status] IN (4, 2, 3) AND [FirstPublishedAt] IS NOT NULL) OR [Status] = 1");
+
+                            t.HasCheckConstraint("CK_Posts_PinnableImage", "([PinnableImageId] IS NULL AND [PinnableImageAlt] IS NULL) OR ([PinnableImageId] IS NOT NULL AND [PinnableImageId] <> '00000000-0000-0000-0000-000000000000' AND [PinnableImageAlt] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Posts_Review", "(([ReviewState] = 0 AND [ReviewChangedAt] IS NULL) OR ([ReviewState] <> 0 AND [ReviewChangedAt] IS NOT NULL AND [Status] <> 1 AND [DeletedAt] IS NULL)) AND ([ReviewNote] IS NULL OR ([ReviewState] = 2 AND LEN([ReviewNote]) > 0))");
 

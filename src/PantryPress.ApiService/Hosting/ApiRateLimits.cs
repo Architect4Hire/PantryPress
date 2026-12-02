@@ -125,7 +125,7 @@ public sealed class ApiRateLimitOptions
 
     /// <summary>
     /// Publish readiness checks one signed-in account may ask for in a minute (POST-006; PP5.13), across its sites. A check
-    /// reads the post's body and the working copy of every recipe its cards name - up to ten, each several reads - so it
+    /// reads the post's body, its photos, and the working copy of every recipe its cards name - up to ten, each several reads - so it
     /// has an allowance of its own rather than spending the post reads the editor needs. A person asks before publishing,
     /// and the publish panel asks again after a save (PP5.18), not on every keystroke.
     /// </summary>

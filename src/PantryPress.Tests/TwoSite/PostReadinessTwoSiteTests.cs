@@ -102,7 +102,7 @@ public sealed class PostReadinessTwoSiteTests(MigratedDatabase database) : IAsyn
             .CheckAsync(world.A.Owner, world.A.Slug, post.Id, CancellationToken.None);
 
         Assert.True(readiness.IsSuccess, readiness.Error?.Code);
-        Assert.Empty(readiness.Value.Items);
+        Assert.Equal([PostReadinessCode.FeaturedImageMissing], readiness.Value.Items.Select(i => i.Code));
 
         // Exactly what a card naming no recipe at all hears.
         var nothing = PostRows.NewPost(slug: "nothing");
@@ -141,7 +141,7 @@ public sealed class PostReadinessTwoSiteTests(MigratedDatabase database) : IAsyn
 
         Assert.True(owners.IsSuccess, owners.Error?.Code);
         Assert.True(owners.Value.Ready);
-        Assert.Empty(owners.Value.Items);
+        Assert.Equal([PostReadinessCode.FeaturedImageMissing], owners.Value.Items.Select(i => i.Code));
         Assert.Equal(PostErrors.PostNotFound, shared.Error);
     }
 

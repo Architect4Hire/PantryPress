@@ -57,6 +57,8 @@ internal static class PostPublishing
     /// they were last shown (POST-007; PP5.15): a change to what a reader reads on the post's page - its title, its summary,
     /// its body, or a recipe its cards show (a recipe re-frozen unchanged keeps its revision, so a new one is a change). A new
     /// address, search-result wording, a canonical address, or filing alone is not one: the page a reader reads says the same.
+    /// Nor is a new featured or pinnable image, or new words for one (PP6.1b, owner-approved): a photo changed is not the
+    /// post changed, and "Updated on" promises readers new words. A photo changed in the body is, because the body is.
     /// A first publish has nothing to differ from, so it is never one; "Updated on" begins at the first change after it.
     /// </summary>
     public static bool IsMaterial(PublishedPostSnapshot? previous, PublishedPostSnapshot next)
@@ -86,17 +88,32 @@ internal static class PostPublishing
     }
 
     /// <summary>
+    /// Whether <paramref name="next"/> is a publish of exactly what <paramref name="previous"/>, an earlier published revision
+    /// read back in whatever format it was written in, already shows. Both are written in today's format and their bytes
+    /// compared, so a revision from before a format existed is still a repeat of the same post published again unchanged.
+    /// </summary>
+    public static bool IsRepeat(PublishedPostSnapshot previous, PostSnapshotDocument next)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(next);
+        return PostRevisionRules.IsRepeat(PostSnapshotJson.WritePublished(previous).Hash, next.Hash);
+    }
+
+    /// <summary>
     /// What a published revision freezes: the post's words, its filing as it stands, the recipe revisions frozen for its
-    /// cards in the order a reader meets the cards, and the photos its body names. Null when a card names a recipe that was
-    /// not frozen - one the blog does not have - which a publish refuses at the card rather than freezing a post short of it.
+    /// cards in the order a reader meets the cards, the photos its body names, and its featured and pinnable images (PP6.1b).
+    /// Null when a card names a recipe that was not frozen - one the blog does not have - which a publish refuses at the card
+    /// rather than freezing a post short of it.
     /// </summary>
     public static PublishedPostSnapshot? Snapshot(
         PostSnapshot words,
+        PostImages images,
         IReadOnlyList<PostTermRef> categories,
         IReadOnlyList<PostTermRef> tags,
         IReadOnlyList<RecipePublishedForPost> recipes)
     {
         ArgumentNullException.ThrowIfNull(words);
+        ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(recipes);
         var frozen = recipes.ToDictionary(r => r.Readiness.Id.Value, r => r.Revision.Id.Value);
         var pinned = new List<PublishedRecipe>();
@@ -110,6 +127,6 @@ internal static class PostPublishing
             pinned.Add(new PublishedRecipe(recipe, revision));
         }
 
-        return new PublishedPostSnapshot(words, categories, tags, pinned, BlockReferences.Media(words.Body));
+        return new PublishedPostSnapshot(words, categories, tags, pinned, BlockReferences.Media(words.Body), images);
     }
 }

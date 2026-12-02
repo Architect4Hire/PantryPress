@@ -19,6 +19,8 @@ import {
   EMPTY_FIELDS,
   fieldsFrom,
   fieldsOf,
+  imagesOf,
+  NO_IMAGES,
   placeErrors,
   type PlacedErrors,
   type PostField,
@@ -229,7 +231,8 @@ export class PostAutosave {
     this.baseState.set(post);
     this.fieldsState.set(fieldsFrom(post));
     const draft = this.deps.drafts.read(this.account, this.slug, post.id);
-    const fields = draft === null ? null : restoreFields(draft.fields, post.authorId ?? '');
+    const fields =
+      draft === null ? null : restoreFields(draft.fields, post.authorId ?? '', imagesOf(post));
     if (draft === null || fields === null) {
       if (post.deletedAt !== null) {
         this.stopState.set('deleted');
@@ -305,7 +308,12 @@ export class PostAutosave {
 
   /** Puts back what `useSaved` let go: its undo. */
   bringBack(kept: PostDraft): void {
-    const fields = restoreFields(kept.fields, this.baseState()?.authorId ?? '');
+    const base = this.baseState();
+    const fields = restoreFields(
+      kept.fields,
+      base?.authorId ?? '',
+      base === null ? NO_IMAGES : imagesOf(base),
+    );
     if (fields === null) {
       return;
     }

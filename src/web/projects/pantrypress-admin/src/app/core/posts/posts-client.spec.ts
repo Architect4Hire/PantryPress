@@ -30,6 +30,8 @@ const DETAIL = {
   seoTitle: null,
   metaDescription: 'Pie, explained.',
   canonicalUrl: null,
+  featuredImage: { mediaId: '3c2b1a09-0000-4000-8000-00000000f00d', alt: ' A slice, café-style ' },
+  pinnableImage: null,
   status: 'draft',
   scheduledAt: null,
   firstPublishedAt: null,
@@ -61,6 +63,8 @@ const CONTENT: PostContent = {
   seoTitle: null,
   metaDescription: null,
   canonicalUrl: null,
+  featuredImage: null,
+  pinnableImage: null,
   categoryIds: [],
   tagIds: [],
 };
@@ -280,6 +284,11 @@ describe('reading posts', () => {
     ['an excerpt that is not words', { excerpt: 7 }],
     ['an updated-on date that is not one', { updatedOn: 'last week' }],
     ['an author name that is not words', { authorName: { first: 'Robin' } }],
+    // PP6.1b: an image is an id and words, or none - and one left out is no answer, since a save would clear it.
+    ['an image with no words', { featuredImage: { mediaId: 'm' } }],
+    ['an image with no id', { pinnableImage: { alt: 'Pin it' } }],
+    ['an image that is only an id', { featuredImage: 'm' }],
+    ['an answer that leaves an image out', { pinnableImage: undefined }],
   ])('refuses %s', (_, change) => {
     expect(readPostDetail({ ...DETAIL, ...change })).toBeNull();
   });
@@ -639,6 +648,33 @@ describe('reading publishing answers (PP5.18)', () => {
     expect(readPostDetail({ ...DETAIL, reviewNote: 3 })).toBeNull();
   });
 
+  it('reads a post with no featured image by its code (PP6.1b)', () => {
+    const readiness = readPostReadiness({
+      postId: DETAIL.id,
+      version: 'v',
+      ready: true,
+      items: [
+        { ...ITEM, code: 'featured-image-missing', severity: 'warning', path: 'featuredImage' },
+      ],
+    });
+
+    expect(readiness?.items[0]).toMatchObject({
+      code: 'featured-image-missing',
+      path: 'featuredImage',
+    });
+  });
+
+  it('reads a photo the blog cannot use by its code (PP6.1a)', () => {
+    const readiness = readPostReadiness({
+      postId: DETAIL.id,
+      version: 'v',
+      ready: false,
+      items: [{ ...ITEM, code: 'photo-unavailable', severity: 'blocking' }],
+    });
+
+    expect(readiness?.items[0]?.code).toBe('photo-unavailable');
+  });
+
   it('keeps an item with a code it does not know, by its message and severity', () => {
     const readiness = readPostReadiness({
       postId: DETAIL.id,
@@ -648,7 +684,7 @@ describe('reading publishing answers (PP5.18)', () => {
         ITEM,
         {
           ...ITEM,
-          code: 'featured-image-missing',
+          code: 'video-missing',
           severity: 'blocking',
           path: null,
           message: 'Add a photo.',

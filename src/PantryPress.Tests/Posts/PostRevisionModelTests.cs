@@ -152,11 +152,14 @@ public sealed class PostRevisionModelTests
     // never a post from the trash; the times and version are the row's own bookkeeping. The "Updated on" date (PP5.15) is a
     // publish's, set beside the revision rather than in it, because a snapshot's hash must depend on the words alone. Where
     // the post stands with its reviewers, and a reviewer's note (PP5.17), are the workflow's, never the post's words: a
-    // restore never puts a post back into review, and a reviewer's note never reaches a reader.
+    // restore never puts a post back into review, and a reviewer's note never reaches a reader. The featured and pinnable
+    // images (PP6.1b) stand with the byline and the filing: the words' format never moves, so a published revision freezes
+    // them in its own format (3) and a draft revision does not, and a restore leaves them as they stand.
     private static readonly string[] NotFrozen =
     [
         "SiteId", "AuthorAccountId", "Status", "ScheduledAt", "FirstPublishedAt", "DeletedAt", "CreatedAt", "UpdatedAt",
-        "UpdatedOn", "Version", "ReviewState", "ReviewNote", "ReviewChangedAt",
+        "UpdatedOn", "Version", "ReviewState", "ReviewNote", "ReviewChangedAt", "FeaturedImageId", "FeaturedImageAlt",
+        "PinnableImageId", "PinnableImageAlt",
     ];
 
     [Fact]

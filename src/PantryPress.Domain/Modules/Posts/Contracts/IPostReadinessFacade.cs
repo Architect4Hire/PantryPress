@@ -10,15 +10,14 @@ namespace PantryPress.Domain.Modules.Posts.Contracts;
 /// decides who reaches the post exactly as the post's own routes do (SITE-010): an Author's answer for anyone else's post is
 /// <see cref="PostErrors.PostNotFound"/>.
 /// <para>
-/// It saves nothing and is deterministic: the same post, the same recipes, and the same account always get the same
-/// items in the same order. It checks the post's working copy, as last saved, and names the version it checked, so an
+/// It saves nothing and is deterministic: the same post, recipes, photos, and account always get the same items in the same
+/// order. It checks the post's working copy, as last saved, and names the version it checked, so an
 /// answer about words since changed can be told from a fresh one. Publishing (PP5.14) decides with the same pure check
-/// (<c>PostReadinessCheck</c>) under the post's lock, judging the recipe revisions it freezes, and refuses while anything
-/// blocks.
+/// (<c>PostReadinessCheck</c>) under the post's lock, judging the recipe revisions it freezes and the photos as they stand
+/// then, and refuses while anything blocks.
 /// </para>
 /// <para>
-/// The codes will grow (a featured image, PP6.1; a review an Owner requires, POST-010): a client meeting a code it does
-/// not know shows its message as it is and goes by its severity.
+/// The codes will grow: a client meeting a code it does not know shows its message as it is and goes by its severity.
 /// </para>
 /// </summary>
 public interface IPostReadinessFacade
@@ -77,7 +76,7 @@ public enum PostReadinessSeverity
 }
 
 /// <summary>
-/// What the readiness check finds (POST-006, ACCT-001, MED-003, RCP-008). Written as kebab-case names (api-contract.md), so
+/// What the readiness check finds (POST-006, ACCT-001, MED-001, MED-003, RCP-008). Written as kebab-case names (api-contract.md), so
 /// renaming a member is a breaking change; a test pins them. Items come blocking first, then in this order within each
 /// severity.
 /// New codes may be added: a client shows an unknown code's message as it is and goes by its severity.
@@ -124,4 +123,18 @@ public enum PostReadinessCode
     /// that page keeps the revision it was published with.
     /// </summary>
     RecipeArchived,
+
+    /// <summary>
+    /// Blocking: the post names a photo this blog may not use (MED-001; PP6.1a): one refused since it was chosen, or an id
+    /// nothing checked when it was saved. Choose another, or take it out. The featured and pinnable images are judged with
+    /// the body's photos (PP6.1b), at <c>featuredImage.mediaId</c> and <c>pinnableImage.mediaId</c>.
+    /// </summary>
+    PhotoUnavailable,
+
+    /// <summary>
+    /// Warning: the post has no featured image (POST-006; PP6.1b), the photo readers see first and shares and archives show.
+    /// A recipe card's recipe takes its image from the post, so for a post with one the message says its recipe won't show
+    /// as a recipe in search results without it. Never blocking: a post with no photo may still be published.
+    /// </summary>
+    FeaturedImageMissing,
 }

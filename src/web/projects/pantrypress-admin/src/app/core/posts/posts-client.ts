@@ -65,8 +65,22 @@ export interface PostContent {
   readonly seoTitle: string | null;
   readonly metaDescription: string | null;
   readonly canonicalUrl: string | null;
+  /** Sent back as read: a save without one clears it (PP6.1b). */
+  readonly featuredImage: PostImage | null;
+  /** Sent back as read, as `featuredImage` is. */
+  readonly pinnableImage: PostImage | null;
   readonly categoryIds: readonly string[];
   readonly tagIds: readonly string[];
+}
+
+/**
+ * A featured or pinnable image (`PostImage`, PP6.1b): a photo from the blog's library, by id, and this post's words for it
+ * - for the featured image, what it shows, for readers who can't see it; for the pinnable image, what Pinterest shows
+ * with it. Empty words are none.
+ */
+export interface PostImage {
+  readonly mediaId: string;
+  readonly alt: string;
 }
 
 /** What the last save kept in the post's history (`PostRevisionSaved`). */
@@ -94,6 +108,8 @@ export interface PostDetail {
   readonly seoTitle: string | null;
   readonly metaDescription: string | null;
   readonly canonicalUrl: string | null;
+  readonly featuredImage: PostImage | null;
+  readonly pinnableImage: PostImage | null;
   readonly status: PostStatus;
   readonly scheduledAt: string | null;
   readonly firstPublishedAt: string | null;
@@ -238,7 +254,9 @@ export type PostReadinessCode =
   | 'image-alt-missing'
   | 'recipe-group-empty'
   | 'recipe-search-gap'
-  | 'recipe-archived';
+  | 'recipe-archived'
+  | 'photo-unavailable'
+  | 'featured-image-missing';
 
 const READINESS_CODES: readonly string[] = [
   'email-not-verified',
@@ -250,6 +268,8 @@ const READINESS_CODES: readonly string[] = [
   'recipe-group-empty',
   'recipe-search-gap',
   'recipe-archived',
+  'photo-unavailable',
+  'featured-image-missing',
 ] satisfies PostReadinessCode[];
 
 /** One thing the readiness check found (`PostReadinessItem`). */
@@ -899,6 +919,8 @@ export const readPostDetail: Reader<PostDetail> = (body) => {
   const seoTitle = optional(body['seoTitle'], isString);
   const metaDescription = optional(body['metaDescription'], isString);
   const canonicalUrl = optional(body['canonicalUrl'], isString);
+  const featuredImage = readImage(body['featuredImage']);
+  const pinnableImage = readImage(body['pinnableImage']);
   const reviewNote = optional(body['reviewNote'], isString);
   const categories = listOf(body['categories'], readTermRef);
   const tags = listOf(body['tags'], readTermRef);
@@ -912,6 +934,8 @@ export const readPostDetail: Reader<PostDetail> = (body) => {
     seoTitle === undefined ||
     metaDescription === undefined ||
     canonicalUrl === undefined ||
+    featuredImage === undefined ||
+    pinnableImage === undefined ||
     reviewNote === undefined ||
     categories === null ||
     tags === null ||
@@ -925,12 +949,24 @@ export const readPostDetail: Reader<PostDetail> = (body) => {
     seoTitle,
     metaDescription,
     canonicalUrl,
+    featuredImage,
+    pinnableImage,
     reviewNote,
     categories,
     tags,
     revision,
   };
 };
+
+/** An image as a post answers with it: null for none, and undefined - a malformed answer - for anything else. */
+function readImage(value: unknown): PostImage | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  return isRecord(value) && isString(value['mediaId']) && isString(value['alt'])
+    ? { mediaId: value['mediaId'], alt: value['alt'] }
+    : undefined;
+}
 
 export const readPostTerm: Reader<PostTerm> = (body) => {
   if (

@@ -25,9 +25,26 @@ describe('the post form (PP5.11)', () => {
       seoTitle: null,
       metaDescription: null,
       canonicalUrl: null,
+      featuredImage: null,
+      pinnableImage: null,
       categoryIds: [],
       tagIds: [],
     });
+  });
+
+  // PP6.1b: no box holds the images yet, so a save sends them back exactly as read; one left out would clear it.
+  it('sends the featured and pinnable images back as they were read', () => {
+    const featuredImage = { mediaId: 'm1', alt: ' A slice ' };
+    const pinnableImage = { mediaId: 'm2', alt: '' };
+    const post = postDetail({ featuredImage, pinnableImage });
+
+    expect(contentOf({ ...fieldsFrom(post), title: 'Plum pie' })).toEqual(
+      expect.objectContaining({ title: 'Plum pie', featuredImage, pinnableImage }),
+    );
+    expect(differsFrom(fieldsFrom(post), post)).toBe(false);
+    expect(changedFields(fieldsFrom(post), { ...fieldsFrom(post), featuredImage: null })).toEqual([
+      'featuredImage',
+    ]);
   });
 
   it('sends a saved post back as it was read, byline and address included', () => {
@@ -121,6 +138,42 @@ describe('the post form (PP5.11)', () => {
       },
       elsewhere: ['Not a status.'],
     });
+  });
+
+  // PP6.1b: the images have no box yet, so a refusal of one is listed apart rather than put in a slot nothing shows.
+  it('lists a refused image apart until the images have a box', () => {
+    expect(
+      placeErrors({
+        'content.featuredImage.mediaId': ["This photo isn't one this blog can use."],
+        'pinnableImage.alt': ['Keep the description on one line.'],
+      }),
+    ).toEqual({
+      slots: {},
+      elsewhere: ["This photo isn't one this blog can use.", 'Keep the description on one line.'],
+    });
+  });
+
+  // PP6.1b: a draft kept before the images existed takes the post's own, so its save never clears them; one that holds
+  // them keeps them, none included; and one holding something that is not an image is no form.
+  it('gives a draft kept before the images the images the post has, and refuses one that is not an image', () => {
+    const images = {
+      featuredImage: { mediaId: 'm1', alt: 'A slice' },
+      pinnableImage: { mediaId: 'm2', alt: '' },
+    };
+    const kept: Record<string, unknown> = { ...EMPTY_FIELDS };
+    delete kept['featuredImage'];
+    delete kept['pinnableImage'];
+
+    expect(restoreFields(kept, '', images)).toEqual({ ...EMPTY_FIELDS, ...images });
+    expect(restoreFields(kept, '')).toEqual(EMPTY_FIELDS);
+    expect(restoreFields({ ...kept, featuredImage: null }, '', images)?.featuredImage).toBeNull();
+    expect(
+      restoreFields({ ...kept, pinnableImage: { mediaId: 'm3', alt: 'Pin it' } }, '', images)
+        ?.pinnableImage,
+    ).toEqual({ mediaId: 'm3', alt: 'Pin it' });
+    for (const broken of ['m1', { mediaId: 'm1' }, { alt: 'x' }, { mediaId: 1, alt: '' }]) {
+      expect(restoreFields({ ...kept, featuredImage: broken }, '', images)).toBeNull();
+    }
   });
 
   it('reads back only a form that is one', () => {

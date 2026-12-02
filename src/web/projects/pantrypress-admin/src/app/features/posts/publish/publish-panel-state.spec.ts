@@ -74,6 +74,10 @@ describe('what the publish panel offers (PP5.18)', () => {
 describe('where a readiness item is (PP5.13 hand-off)', () => {
   it('places a body path on its top-level block, whatever it points at inside', () => {
     expect(targetOf('body.doc.content[3].attrs.alt')).toEqual({ kind: 'block', index: 3 });
+    expect(targetOf('body.doc.content[2].attrs.images[1].mediaId')).toEqual({
+      kind: 'block',
+      index: 2,
+    });
     expect(targetOf('body.doc.content[12].content[0].content[1]')).toEqual({
       kind: 'block',
       index: 12,

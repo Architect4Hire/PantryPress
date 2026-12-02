@@ -46,7 +46,8 @@ public sealed record CalloutBlock(CalloutKind Kind, IReadOnlyList<Block> Content
 /// <summary>
 /// A photo from the site's media library, and the words that describe it in this post. Empty <see cref="Alt"/> is allowed
 /// here and is a readiness warning at publishing (MED-003). The id is a plain <see cref="Guid"/> until the Media module
-/// brings its own (PP6); that the photo is the site's own is checked where a save is made, never here.
+/// brings its own (PP6); that the photo is the site's own to use is checked where a save, a
+/// restore, and a publish are made (PP6.1a), never here.
 /// </summary>
 public sealed record BlockImage(Guid MediaId, string Alt);
 
