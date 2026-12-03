@@ -1,0 +1,3 @@
+# Photo fixtures (PP6.4) are bytes, never text: no line-ending conversion, no diff.
+* binary
+.gitattributes text eol=lf

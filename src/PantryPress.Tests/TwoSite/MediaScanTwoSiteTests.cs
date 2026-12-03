@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Aspire.Hosting.Testing;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,7 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
     private readonly MigratedDatabase _database;
     private readonly InMemoryMediaStaging _staging = new();
     private readonly InMemoryMediaOriginals _originals = new();
+    private readonly InMemoryMediaNormalized _normalized = new();
     private readonly ScriptedScanVerdicts _verdicts;
     private TwoSiteHarness _harness = null!;
     private ServiceProvider _worker = null!;
@@ -62,6 +64,7 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
         services.AddMediaScanning(useDevelopmentScanner: false);
         services.Replace(ServiceDescriptor.Singleton<IMediaStaging>(_staging));
         services.Replace(ServiceDescriptor.Singleton<IMediaOriginals>(_originals));
+        services.Replace(ServiceDescriptor.Singleton<IMediaNormalized>(_normalized));
         services.Replace(ServiceDescriptor.Singleton<IMediaScanVerdicts>(_verdicts));
         services.AddOutboxDispatcher(new ConfigurationBuilder().Build());
         _worker = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
@@ -123,6 +126,11 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
         Assert.Equal(bFile, _originals.Files[MediaAsset.OriginalBlobName(world.B.Id, id)]);
         Assert.Equal(aFile, _staging.Files[MediaAsset.OriginalBlobName(world.A.Id, id)]);
 
+        // The reading B's acceptance staged (PP6.4) is B's alone, for its own twin.
+        var reading = Assert.Single(await MessagesAsync(world.B.Id, MediaNormalizeDueMessage.OutboxType));
+        Assert.Equal(id.Value, JsonSerializer.Deserialize<MediaNormalizeDueMessage>(reading.Payload!, OutboxRules.Json)!.AssetId);
+        Assert.Empty(await MessagesAsync(world.A.Id, MediaNormalizeDueMessage.OutboxType));
+
         await MediaScanWorkerTests.DeliverAsync(_worker, new MediaScanDueMessage(id.Value), world.A.Id);
 
         Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, id)).Status);
@@ -134,6 +142,7 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
         Assert.Empty(await RemovalMessagesAsync(world.B.Id));
         Assert.Single(await MalwareEntriesAsync(world.A.Id));
         Assert.Empty(await MalwareEntriesAsync(world.B.Id));
+        Assert.Empty(await MessagesAsync(world.A.Id, MediaNormalizeDueMessage.OutboxType));
     }
 
     // A removal staged under B naming A's refused photo - or B's own twin, which is accepted, not refused - removes nothing
@@ -147,19 +156,24 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
         await StageTwinAsync(world.B.Id, id, MediaUploadFacadeTests.Photo(MediaType.Png, 4_000), MediaStatus.Accepted);
         _originals.Put(world.A.Id, id, [1, 2, 3]);
         _originals.Put(world.B.Id, id, [4, 5, 6]);
+        _normalized.Put(world.A.Id, id, [7, 8, 9]);
+        _normalized.Put(world.B.Id, id, [10, 11, 12]);
 
         await MediaScanWorkerTests.DeliverAsync(_worker, new MediaFileRemovalMessage(id.Value), world.B.Id);
 
         Assert.Contains(MediaAsset.OriginalBlobName(world.A.Id, id), _staging.Files.Keys);
         Assert.Contains(MediaAsset.OriginalBlobName(world.B.Id, id), _staging.Files.Keys);
         Assert.Equal(2, _originals.Files.Count);
-        Assert.Equal((0, 0), (_staging.Removals, _originals.Removals));
+        Assert.Equal(2, _normalized.Files.Count);
+        Assert.Equal((0, 0, 0), (_staging.Removals, _originals.Removals, _normalized.Removals));
 
         await MediaScanWorkerTests.DeliverAsync(_worker, new MediaFileRemovalMessage(id.Value), world.A.Id);
 
         Assert.Equal([MediaAsset.OriginalBlobName(world.B.Id, id)], _staging.Files.Keys);
         Assert.Equal([MediaAsset.OriginalBlobName(world.B.Id, id)], _originals.Files.Keys);
+        Assert.Equal([MediaAsset.OriginalBlobName(world.B.Id, id)], _normalized.Files.Keys);
         Assert.Equal([4, 5, 6], _originals.Files[MediaAsset.OriginalBlobName(world.B.Id, id)]);
+        Assert.Equal([10, 11, 12], _normalized.Files[MediaAsset.OriginalBlobName(world.B.Id, id)]);
     }
 
     // tenancy.md's floor for the gate's new read: the locked row a decision is saved through. Working as A, every id either
@@ -225,12 +239,14 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
             .AsNoTracking().SingleAsync(m => m.Id == id);
     }
 
-    private async Task<List<OutboxMessage>> RemovalMessagesAsync(SiteId site)
+    private Task<List<OutboxMessage>> RemovalMessagesAsync(SiteId site) => MessagesAsync(site, MediaFileRemovalMessage.OutboxType);
+
+    private async Task<List<OutboxMessage>> MessagesAsync(SiteId site, string type)
     {
         await using var scope = _harness.Scope();
         return await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<OutboxMessage>()
             .AsNoTracking()
-            .Where(m => m.Type == MediaFileRemovalMessage.OutboxType && m.SiteId == site.Value)
+            .Where(m => m.Type == type && m.SiteId == site.Value)
             .ToListAsync();
     }
 

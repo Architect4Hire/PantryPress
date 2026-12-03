@@ -50,7 +50,8 @@ public static class MediaServiceCollectionExtensions
     /// <summary>
     /// The malware scanning gate (MED-001, PSEC-006; PP6.3), for the Worker alone: an uploaded photo's scan is looked for from
     /// the outbox, and a refused photo's files are removed from it. The staged file, the originals, and the scan's result all
-    /// go through the host's blob client, which the host registers from its <c>blobs</c> reference.
+    /// go through the host's blob client, which the host registers from its <c>blobs</c> reference. An acceptance stages its
+    /// photo's reading (<see cref="AddMediaNormalizing"/>; PP6.4), and a refusal's removal takes any normalized copy too.
     /// </summary>
     /// <param name="useDevelopmentScanner">
     /// True on a developer's machine alone, where no Defender scans Azurite: <see cref="DevelopmentMediaScanVerdicts"/> stands
@@ -64,6 +65,7 @@ public static class MediaServiceCollectionExtensions
         services.AddAuditLog();
         services.TryAddScoped<IMediaStaging, AzureBlobMediaStaging>();
         services.TryAddScoped<IMediaOriginals, AzureBlobMediaOriginals>();
+        services.TryAddScoped<IMediaNormalized, AzureBlobMediaNormalized>();
         if (useDevelopmentScanner)
         {
             services.TryAddScoped<IMediaScanVerdicts, DevelopmentMediaScanVerdicts>();
@@ -78,6 +80,32 @@ public static class MediaServiceCollectionExtensions
         services.TryAddScoped<MediaScanFacade>();
         services.AddOutboxHandler<MediaScanDueMessage, MediaScanDueHandler>();
         services.AddOutboxHandler<MediaFileRemovalMessage, MediaFileRemovalHandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// Reading an accepted photo into its normalized copy (MED-001, MED-002; PP6.4), for the Worker alone, from the outbox
+    /// message its acceptance staged. The original and the copy go through the host's blob client.
+    /// <para>
+    /// Registering it loads the photo reader's security policy there and then, and proves it holds
+    /// (<see cref="MagickPhotoNormalizer.EnsureConfigured"/>): the policy is in force only when loaded before anything else
+    /// touches the image library, so it is loaded as the host is composed, and a host where it would not hold refuses to start.
+    /// </para>
+    /// </summary>
+    public static IServiceCollection AddMediaNormalizing(this IServiceCollection services)
+    {
+        MagickPhotoNormalizer.EnsureConfigured();
+        services.AddMediaReferences();
+        services.AddOutbox();
+        services.TryAddScoped<IMediaOriginals, AzureBlobMediaOriginals>();
+        services.TryAddScoped<IMediaNormalized, AzureBlobMediaNormalized>();
+
+        // One for the process: it reads one photo at a time, whichever delivery asks.
+        services.TryAddSingleton<IPhotoNormalizer, MagickPhotoNormalizer>();
+        services.TryAddScoped<MediaUnitOfWork>();
+        services.TryAddScoped<MediaNormalizeDataLayer>();
+        services.TryAddScoped<MediaNormalizeFacade>();
+        services.AddOutboxHandler<MediaNormalizeDueMessage, MediaNormalizeDueHandler>();
         return services;
     }
 }

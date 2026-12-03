@@ -13,6 +13,9 @@
     <PackageReference Include="StackExchange.Redis" Version="2.13.17" />
     <!-- PP6.2: photo staging. Only Media's staging gateway may name it (MediaStorageWiringTests). The version Aspire.Azure.Storage.Blobs 13.6.5 brings. -->
     <PackageReference Include="Azure.Storage.Blobs" Version="12.29.2" />
+    <!-- PP6.4: reading photos (HEIC included) - Apache-2.0, no license key; its native libraries are bundled per platform. Only
+         Media's MagickPhotoNormalizer may name it (MediaStorageWiringTests), and only the Worker registers it. -->
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
   </ItemGroup>
 
   <ItemGroup>

@@ -10,10 +10,13 @@ public enum MediaStatus
     /// <summary>Uploaded to private staging (PP6.2) and not yet scanned: nothing decodes it, and no original is kept.</summary>
     Staged = 0,
 
-    /// <summary>Scanned clean (PP6.3) and kept as the original; the versions readers are sent are not made yet.</summary>
+    /// <summary>Scanned clean (PP6.3) and kept as the original, waiting to be read into its normalized copy (PP6.4).</summary>
     Accepted = 1,
 
-    /// <summary>Its dimensions are known and it may be used (PP6.4, PP6.5).</summary>
+    /// <summary>
+    /// Read into its normalized copy - upright, in sRGB, with no metadata (PP6.4) - so its dimensions are known and it may be
+    /// used. What readers are sent is made from that copy (PP6.5).
+    /// </summary>
     Ready = 2,
 
     /// <summary>Refused: the scan did not pass it, or it could not be read as a photo. No original is kept.</summary>

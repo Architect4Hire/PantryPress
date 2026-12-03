@@ -43,12 +43,13 @@ resource "azurerm_storage_account" "pantrypress" {
 }
 
 locals {
-  blob_containers = ["media-staging", "media-originals", "media-public", "pagedata", "data-protection", "data-protection-gateway"]
+  blob_containers = ["media-staging", "media-originals", "media-normalized", "media-public", "pagedata", "data-protection", "data-protection-gateway"]
 }
 
 # media-staging holds uploads waiting for their scan (MED-001, PP6.2) and is never served; the lifecycle rule below removes
 # anything left there after a week. media-originals holds what the scan passed, exactly as uploaded (PP6.3), and is never
-# served either. media-public is private for now as well: it is served "through Front Door only", and that origin and route are
+# served either. media-normalized holds the copy each original is read into (PP6.4): upright, sRGB, with no metadata
+# at all, a JPEG or a PNG; what readers are sent is made from it (PP6.5), and it is never served itself. media-public is private for now as well: it is served "through Front Door only", and that origin and route are
 # still open item O-04. Front Door Standard cannot use Private Link, so when O-04 lands the account (or a separate
 # public-media account) must admit Front Door - decide that there.
 resource "azurerm_storage_container" "pantrypress" {
@@ -104,7 +105,7 @@ resource "azurerm_storage_management_policy" "pantrypress" {
 locals {
   # Each app reaches only the containers it works in (PP6.2 narrowed ApiService and the Site API; PP6.3 the Worker, once its
   # work was known): ApiService writes uploads into staging, the Site API only reads page data, and the Worker reads and
-  # tidies staging, keeps the originals (PP6.3), and will write derivatives (PP6.5) and page data (PP7). The key rings are
+  # tidies staging, keeps the originals (PP6.3), reads them into their normalized copies (PP6.4), and will write derivatives (PP6.5) and page data (PP7). The key rings are
   # assigned below. No role here can read or write a blob's tags: Storage Blob Data Contributor and Reader have no tag
   # permission, and the blob data owner role is never assigned, so Defender's scan result cannot be written by any app.
   blob_container_access = {
@@ -112,6 +113,7 @@ locals {
     site-pagedata            = { app = "site", container = "pagedata", role = "Storage Blob Data Reader" }
     worker-media-staging     = { app = "worker", container = "media-staging", role = "Storage Blob Data Contributor" }
     worker-media-originals   = { app = "worker", container = "media-originals", role = "Storage Blob Data Contributor" }
+    worker-media-normalized  = { app = "worker", container = "media-normalized", role = "Storage Blob Data Contributor" }
     worker-media-public      = { app = "worker", container = "media-public", role = "Storage Blob Data Contributor" }
     worker-pagedata          = { app = "worker", container = "pagedata", role = "Storage Blob Data Contributor" }
   }

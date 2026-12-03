@@ -91,6 +91,10 @@ builder.AddAzureBlobServiceClient(
     }));
 builder.Services.AddMediaScanning(useDevelopmentScanner: builder.Environment.IsDevelopment());
 
+// Each accepted photo is read into its normalized copy and made ready (PP6.4). Registering it loads the photo reader's
+// security policy at once and proves it holds, so a Worker where it would not hold stops here.
+builder.Services.AddMediaNormalizing();
+
 // The outbox dispatcher and the sweep that also purges expired idempotency keys and sign-outs (PP1.10, PP1.12).
 builder.Services.AddIdempotency(builder.Configuration.GetSection("Idempotency"));
 builder.Services.AddOutboxDispatcher(builder.Configuration.GetSection("Outbox"));

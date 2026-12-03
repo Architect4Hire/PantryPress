@@ -16,6 +16,8 @@ public sealed partial class MediaStorageWiringTests
     [
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaStaging.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaOriginals.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaNormalized.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "WriteOnceBlobContainer.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "DefenderMediaScanVerdicts.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "DevelopmentMediaScanVerdicts.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "BlobReadStream.cs"),
@@ -90,6 +92,7 @@ public sealed partial class MediaStorageWiringTests
 
         Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.StagingContainer}\")", appHost, StringComparison.Ordinal);
         Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.OriginalsContainer}\")", appHost, StringComparison.Ordinal);
+        Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.NormalizedContainer}\")", appHost, StringComparison.Ordinal);
 
         // ApiService (uploads) and the Worker (the scan) hold the reference and wait for it: the public site and the gateway
         // never reach the store.
@@ -116,6 +119,64 @@ public sealed partial class MediaStorageWiringTests
             StringComparison.Ordinal);
         Assert.Contains("settings => settings.DisableHealthChecks = true", program, StringComparison.Ordinal);
     }
+
+    // PP6.4: the Worker alone reads photos, so it alone registers the reader - whose registration loads ImageMagick's security
+    // policy - and no other host does.
+    [Fact]
+    public void The_worker_alone_reads_photos()
+    {
+        var program = File.ReadAllText(Path.Combine(Source, "PantryPress.Worker", "Program.cs"));
+        Assert.Single(Regex.Matches(program, @"\bAddMediaNormalizing\(\)"));
+        foreach (var host in new[] { "PantryPress.ApiService", "PantryPress.Site", "PantryPress.Gateway", "PantryPress.MigrationService" })
+        {
+            Assert.DoesNotContain("AddMediaNormalizing", File.ReadAllText(Path.Combine(Source, host, "Program.cs")), StringComparison.Ordinal);
+        }
+    }
+
+    // PP6.4 (external.md): the image library is one provider behind one gateway. Only MagickPhotoNormalizer names it, and only
+    // the Domain project carries its package, so nothing reaches ImageMagick around the security policy that gateway loads.
+    [Fact]
+    public void Only_the_photo_reader_names_the_image_library()
+    {
+        var reader = Path.Combine(Source, "PantryPress.Domain", "Modules", "Media", "Gateways", "MagickPhotoNormalizer.cs");
+        Assert.True(File.Exists(reader));
+        var domainProject = Path.Combine("PantryPress.Domain", "PantryPress.Domain.csproj");
+        var scanned = 0;
+        foreach (var project in new DirectoryInfo(Source).GetDirectories("PantryPress.*").Where(d => d.Name != "PantryPress.Tests"))
+        {
+            var generated = new[] { Path.Combine(project.FullName, "bin"), Path.Combine(project.FullName, "obj") };
+            foreach (var file in project.EnumerateFiles("*", SearchOption.AllDirectories)
+                .Where(f => f.Extension is ".cs" or ".csproj")
+                .Where(f => !generated.Any(g => f.FullName.StartsWith(g + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))))
+            {
+                scanned++;
+                var text = File.ReadAllText(file.FullName);
+                var relative = Path.GetRelativePath(Source, file.FullName);
+                if (file.Extension == ".csproj")
+                {
+                    Assert.Equal(
+                        string.Equals(relative, domainProject, StringComparison.OrdinalIgnoreCase) ? 1 : 0,
+                        MagickPackage().Matches(text).Count);
+                }
+                else if (!string.Equals(file.FullName, reader, StringComparison.OrdinalIgnoreCase))
+                {
+                    Assert.False(ImageLibrary().IsMatch(text), $"{relative} names the image library; read photos through IPhotoNormalizer.");
+                }
+            }
+        }
+
+        Assert.True(scanned > 100, "The scan found too few source files to be looking in the right place.");
+    }
+
+    [Theory]
+    [InlineData("using ImageMagick;", true)]
+    [InlineData("using ImageMagick.Formats;", true)]
+    [InlineData("using var image = new MagickImage(bytes);", true)]
+    [InlineData("MagickNET.Initialize(files);", true)]
+    [InlineData("await reader.NormalizeAsync(original, type, token);", false)]
+    [InlineData("services.TryAddSingleton<IPhotoNormalizer, MagickPhotoNormalizer>();", false)]
+    public void The_image_library_scan_sees_the_library_and_not_the_gateway(string code, bool library) =>
+        Assert.Equal(library, ImageLibrary().IsMatch(code));
 
     // Defender's result tag is believed because nothing PantryPress runs can write one (DefenderMediaScanVerdicts): no code
     // sets a blob's tags, on an upload or after it.
@@ -160,6 +221,7 @@ public sealed partial class MediaStorageWiringTests
         Assert.True(containers.Success);
         Assert.Contains($"\"{MediaStorage.StagingContainer}\"", containers.Value, StringComparison.Ordinal);
         Assert.Contains($"\"{MediaStorage.OriginalsContainer}\"", containers.Value, StringComparison.Ordinal);
+        Assert.Contains($"\"{MediaStorage.NormalizedContainer}\"", containers.Value, StringComparison.Ordinal);
         Assert.Contains("for_each = toset(local.blob_containers)", storage, StringComparison.Ordinal);
         Assert.Contains("container_access_type = \"private\"", storage, StringComparison.Ordinal);
 
@@ -175,7 +237,7 @@ public sealed partial class MediaStorageWiringTests
             $"{{ app = \"apiservice\", container = \"{MediaStorage.StagingContainer}\", role = \"Storage Blob Data Contributor\" }}",
             access.Value,
             StringComparison.Ordinal);
-        foreach (var container in new[] { MediaStorage.StagingContainer, MediaStorage.OriginalsContainer })
+        foreach (var container in new[] { MediaStorage.StagingContainer, MediaStorage.OriginalsContainer, MediaStorage.NormalizedContainer })
         {
             Assert.Contains(
                 $"{{ app = \"worker\", container = \"{container}\", role = \"Storage Blob Data Contributor\" }}",
@@ -246,6 +308,12 @@ public sealed partial class MediaStorageWiringTests
 
     [GeneratedRegex(@"\bAzure\.(?:Storage|Core|Identity)\b|\busing Azure(?:\.\w+)*;|\bRequestFailedException\b|\bBlob(?:Service|Container)?Client\b|\bAdd(?:Keyed)?AzureBlob\w*")]
     private static partial Regex StorageCode();
+
+    [GeneratedRegex(@"\bImageMagick\b|\bMagick(?:Image\w*|NET|ReadSettings|Format|Color\w*|\w*Exception)\b")]
+    private static partial Regex ImageLibrary();
+
+    [GeneratedRegex(@"Include=""Magick\.NET[^""]*""")]
+    private static partial Regex MagickPackage();
 
     [GeneratedRegex(@"\bSetTags(?:Async)?\b|\bTags\s*=(?!=)|\bCopySourceTags\w*|(?i:x-ms-tags)")]
     private static partial Regex TagWrite();

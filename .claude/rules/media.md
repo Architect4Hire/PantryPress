@@ -24,6 +24,23 @@ Requirements MED-001 to MED-005, PSEC-006.
   (Contributor has no tag permission; the Worker's custom role only reads them) and no code does; tests hold both. Defender
   scans `media-staging` alone (the Terraform excludes the rest), and locally a Development-only stand-in refuses the EICAR test
   string. Originals are never rescanned: a late detection is an operator's.
+- Normalization (PP6.4) is the Worker's, from `media.normalize-due { assetId }`, which an acceptance stages in its own commit.
+  It reads the original as the type sniffed at upload (never one ImageMagick guesses), checks the header against
+  `MediaLimits.MaxPhotoPixels` (50 MP) and `MaxPhotoSide` (20,000) before a pixel is decoded, takes the first frame, turns it
+  upright once (a HEIC's turn is its container's), brings it into sRGB through its own profile (one that does not fit the
+  pixels is set aside, as browsers do), and strips every piece of metadata - not only location. The copy is a JPEG (quality 92, 4:4:4), or a PNG with no ancillary chunk when any pixel is
+  see-through, kept once in the private `media-normalized/{siteId}/{assetId}`; then `MakeReady` saves the size it is seen at,
+  under `FindLockedAsync`. Unreadable, too large, or an original gone is `Rejected` for good with `media.file-removal` (which
+  removes the copy too), not audited. The host's failures are never the photo's: the store's, and the reader's own once the
+  header has passed (memory, temporary file, a reader missing from the build: `PhotoReaderUnavailableException`), are retried
+  and poison with the photo left `Accepted`. Only `MagickPhotoNormalizer` names ImageMagick (Magick.NET, Apache-2.0);
+  registering it (`AddMediaNormalizing`, the Worker alone) loads a security policy - read JPEG, PNG, WebP, and HEIC, write
+  JPEG and PNG, nothing else, no delegates, no `@` paths, no memory maps - and proves it holds and that all four types read,
+  or the Worker refuses to start, because ImageMagick ignores a policy loaded after anything else touched it. One photo is
+  read at a time per process; pixels past 16 megapixels go to a temporary file and the JPEG is written in one pass, so a photo
+  at the cap peaks at about 140 MiB (measured on the runtime image in 512 MiB). A read cannot be interrupted once started.
+  What readers are sent is made from the copy, never the original (PP6.5). A scan that finds its photo accepted meanwhile
+  never removes the original: only a refused photo's (PP6.4 review).
 - A photo is a site-owned, private `MediaAsset` row (PP6.1) that fails closed: `Staged`, `Accepted` (scanned clean), `Ready`
   (may be used), `Rejected`. Only `Accept`, `MakeReady`, and `Reject` move it, one step at a time, and a refusal is final. Its
   name, type, size, and SHA-256 are settled when the row is made; dimensions are known only once `Ready`, because unscanned
@@ -37,7 +54,7 @@ Requirements MED-001 to MED-005, PSEC-006.
   photo refused or deleted just after is caught where it is shown: only a `Ready` one is. A post's featured and pinnable
   images (PP6.1b) are asked about the same way, beside its body's photos. Focal points are whole thousandths.
 - Originals are private and immutable. Public derivatives (AVIF and WebP at responsive widths, JPEG fallback,
-  1000×1500 pinnable image) are generated on demand by the Worker. EXIF location is stripped.
+  1000×1500 pinnable image) are generated on demand by the Worker from the normalized copy, so no metadata reaches them.
 - Alt text, caption, credit, and focal point per image. Missing alt text is a readiness warning.
 - Usage tracking: deleting an in-use image is blocked; unused derivatives are cleaned up after a grace period.
 - Storage counts against the plan quota through the entitlements facade.

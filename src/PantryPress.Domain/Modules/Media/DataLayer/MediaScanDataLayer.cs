@@ -8,7 +8,8 @@ namespace PantryPress.Domain.Modules.Media.DataLayer;
 
 /// <summary>
 /// Composes what the malware scan gate reads and writes (ARCH-002; MED-001, PSEC-006; PP6.3): the photo's row, through its
-/// repository and the module's unit of work; the scan's result; the staged file; and the original.
+/// repository and the module's unit of work; the scan's result; the staged file; the original; and, for a refusal's removal,
+/// the normalized copy (PP6.4).
 /// <para>
 /// Every file's site is the entered one, read here and never taken from a caller or a scan result (tenancy.md rule 8): the
 /// Worker's delivery entered the site its message was staged under, so a result is only ever read, and a file only ever
@@ -21,6 +22,7 @@ internal sealed class MediaScanDataLayer(
     MediaUnitOfWork unitOfWork,
     IMediaStaging staging,
     IMediaOriginals originals,
+    IMediaNormalized normalized,
     IMediaScanVerdicts verdicts,
     ISiteContext siteContext)
 {
@@ -62,7 +64,7 @@ internal sealed class MediaScanDataLayer(
     /// was already kept there, which is left as it was. What reading <paramref name="content"/> threw leaves as it was thrown.
     /// </summary>
     public async Task<bool> KeepOriginalAsync(MediaAssetId asset, Stream content, CancellationToken cancellationToken) =>
-        await originals.KeepAsync(siteContext.Required, asset, content, cancellationToken) == OriginalWrite.Written;
+        await originals.KeepAsync(siteContext.Required, asset, content, cancellationToken) == FileWrite.Written;
 
     /// <summary>Opens <paramref name="asset"/>'s original on the entered site, or null when none is kept.</summary>
     public Task<Stream?> OpenOriginalAsync(MediaAssetId asset, CancellationToken cancellationToken) =>
@@ -88,13 +90,15 @@ internal sealed class MediaScanDataLayer(
     }
 
     /// <summary>
-    /// Removes both of <paramref name="asset"/>'s files on the entered site - the staged upload and any original - if they
-    /// are there. Safe to repeat; the store's own failure leaves as <see cref="MediaStorageUnavailableException"/>.
+    /// Removes every file of <paramref name="asset"/>'s on the entered site - the staged upload, any original, and any
+    /// normalized copy (PP6.4) - if they are there. Safe to repeat; the store's own failure leaves as
+    /// <see cref="MediaStorageUnavailableException"/>.
     /// </summary>
     public async Task RemoveFilesAsync(MediaAssetId asset, CancellationToken cancellationToken)
     {
         await staging.RemoveAsync(siteContext.Required, asset, cancellationToken);
         await originals.RemoveAsync(siteContext.Required, asset, cancellationToken);
+        await normalized.RemoveAsync(siteContext.Required, asset, cancellationToken);
     }
 }
 

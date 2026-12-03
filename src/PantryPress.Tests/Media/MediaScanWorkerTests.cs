@@ -46,6 +46,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
     private readonly MigratedDatabase _database;
     private readonly InMemoryMediaStaging _staging = new();
     private readonly InMemoryMediaOriginals _originals = new();
+    private readonly InMemoryMediaNormalized _normalized = new();
     private readonly List<ServiceProvider> _workers = [];
     private readonly ScriptedScanVerdicts _verdicts;
     private TwoSiteHarness _harness = null!;
@@ -121,6 +122,11 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         // Accepted is not Ready: nothing may name the photo until PP6.4 has read it.
         await using var scope = _harness.In(world.A.Id);
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<IMediaReferences>().FindUsableAsync([photo], CancellationToken.None));
+
+        // ...which the acceptance staged in its own commit (PP6.4): once, on A, for that photo, due at once.
+        var reading = Assert.Single(await NormalizeMessagesAsync(world.A.Id));
+        Assert.Equal((OutboxState.Pending, Start + TimeSpan.FromSeconds(15)), (reading.State, reading.AvailableAt));
+        Assert.Equal(photo.Value, JsonSerializer.Deserialize<MediaNormalizeDueMessage>(reading.Payload!, OutboxRules.Json)!.AssetId);
     }
 
     [Fact]
@@ -140,6 +146,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Assert.Empty(_originals.Files);
         Assert.DoesNotContain(MediaAsset.OriginalBlobName(world.A.Id, photo), _staging.Files.Keys);
         Assert.Equal(OutboxState.Succeeded, Assert.Single(await RemovalMessagesAsync(world.A.Id)).State);
+        Assert.Empty(await NormalizeMessagesAsync(world.A.Id));
 
         // Ids and codes alone: PantryPress itself, on the photo, on the site it was uploaded to.
         var entry = Assert.Single(await AuditAsync(world.A.Id));
@@ -571,6 +578,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Assert.Equal(file, Assert.Single(_originals.Files).Value);
         Assert.Single(await RemovalMessagesAsync(world.A.Id));
         Assert.Single(await AuditAsync(world.A.Id));
+        Assert.Single(await NormalizeMessagesAsync(world.A.Id));
     }
 
     // A refused photo keeps no original: one left behind - kept by a delivery just as another refused the photo, and not taken
@@ -610,6 +618,34 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Assert.Empty(await RemovalMessagesAsync(world.A.Id));
         Assert.Empty(await AuditAsync(world.A.Id));
         Assert.Equal(OutboxState.Succeeded, Assert.Single(await ScanMessagesAsync(world.A.Id)).State);
+    }
+
+    // PP6.4 (from review): a slow look that finds the photo accepted by another delivery - and already read and made ready,
+    // which follows an acceptance within seconds - keeps its original. Only a photo refused meanwhile loses the copy just kept.
+    [Fact]
+    public async Task A_look_that_finds_the_photo_made_ready_meanwhile_keeps_its_original()
+    {
+        var world = await _harness.SeedAsync("msw-ready-race");
+        var file = MediaUploadFacadeTests.Photo(MediaType.Jpeg, 10_000);
+        var photo = await UploadAsync(world.A.Id, world.A.Owner, file);
+        _verdicts.BeforeRead = async () =>
+        {
+            _verdicts.BeforeRead = null;
+            await _harness.ChangeAsync(world.A.Id, db =>
+            {
+                var row = db.Set<MediaAsset>().Single(m => m.Id == photo);
+                row.Accept();
+                row.MakeReady(40, 30);
+            });
+        };
+
+        Time.Advance(TimeSpan.FromSeconds(15));
+        await DrainAsync([Processor(AddWorker())]);
+
+        Assert.Equal(MediaStatus.Ready, (await RowAsync(world.A.Id, photo)).Status);
+        Assert.Equal(file, _originals.Files[MediaAsset.OriginalBlobName(world.A.Id, photo)]);
+        Assert.Equal(0, _originals.Removals);
+        Assert.Empty(await RemovalMessagesAsync(world.A.Id));
     }
 
     // Two deliveries of one photo's look at once - a lease that ran out under a slow one - both copy, and the row's lock
@@ -737,6 +773,23 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Assert.Equal((OutboxState.Succeeded, 1), (message.State, message.Attempts));
     }
 
+    // PP6.4: a photo refused when it is read had a normalized copy, perhaps; its removal takes that too, with its original.
+    [Fact]
+    public async Task A_removal_takes_a_refused_photos_normalized_copy_too()
+    {
+        var world = await _harness.SeedAsync("msw-rm-normalized");
+        var photo = await UploadAsync(world.A.Id, world.A.Owner, MediaUploadFacadeTests.Photo(MediaType.Jpeg, 10_000));
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject());
+        _originals.Put(world.A.Id, photo, [1, 2, 3]);
+        _normalized.Put(world.A.Id, photo, [4, 5, 6]);
+
+        await DeliverAsync(AddWorker(), new MediaFileRemovalMessage(photo.Value), world.A.Id);
+
+        Assert.Empty(_staging.Files);
+        Assert.Empty(_originals.Files);
+        Assert.Empty(_normalized.Files);
+    }
+
     // A removal for a photo that was accepted - not refused - removes nothing.
     [Fact]
     public async Task A_removal_for_an_accepted_photo_removes_nothing()
@@ -858,6 +911,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
             services.AddSingleton(new BlobServiceClient("UseDevelopmentStorage=true"));
             services.Replace(ServiceDescriptor.Singleton<IMediaStaging>(_staging));
             services.Replace(ServiceDescriptor.Singleton<IMediaOriginals>(_originals));
+            services.Replace(ServiceDescriptor.Singleton<IMediaNormalized>(_normalized));
             if (!developmentScanner)
             {
                 services.Replace(ServiceDescriptor.Singleton<IMediaScanVerdicts>(_verdicts));
@@ -905,6 +959,8 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
     private Task<List<OutboxMessage>> ScanMessagesAsync(SiteId site) => MessagesAsync(site, MediaScanDueMessage.OutboxType);
 
     private Task<List<OutboxMessage>> RemovalMessagesAsync(SiteId site) => MessagesAsync(site, MediaFileRemovalMessage.OutboxType);
+
+    private Task<List<OutboxMessage>> NormalizeMessagesAsync(SiteId site) => MessagesAsync(site, MediaNormalizeDueMessage.OutboxType);
 
     // Each test seeds sites of its own, so a site's messages of a type are this test's.
     private async Task<List<OutboxMessage>> MessagesAsync(SiteId site, string type)

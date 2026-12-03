@@ -5,8 +5,8 @@ using PantryPress.Domain.Modules.Media.Contracts;
 namespace PantryPress.Domain.Modules.Media.Facades;
 
 /// <summary>
-/// Removes a refused photo's files, from the outbox, in the Worker (MED-001; PP6.1, PP6.3): the staged upload and any original
-/// kept for it, both named from the delivery's site and the photo's id. Only while the photo is refused, which is for good;
+/// Removes a refused photo's files, from the outbox, in the Worker (MED-001; PP6.1, PP6.3, PP6.4): the staged upload and any
+/// original and normalized copy kept for it, each named from the delivery's site and the photo's id. Only while the photo is refused, which is for good;
 /// removing is safe to repeat, and a store that cannot be reached is retried with the outbox's backoff.
 /// </summary>
 internal sealed partial class MediaFileRemovalHandler(

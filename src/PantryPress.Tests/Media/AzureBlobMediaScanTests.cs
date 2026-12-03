@@ -134,9 +134,9 @@ public sealed class AzureBlobMediaScanTests(MigratedDatabase database) : IAsyncL
         var id = new MediaAssetId(Guid.NewGuid());
         var file = MediaUploadFacadeTests.Photo(MediaType.Jpeg, 9 * 1024 * 1024);
 
-        Assert.Equal(OriginalWrite.Written, await Originals().KeepAsync(site, id, new MemoryStream(file), CancellationToken.None));
+        Assert.Equal(FileWrite.Written, await Originals().KeepAsync(site, id, new MemoryStream(file), CancellationToken.None));
         Assert.Equal(
-            OriginalWrite.AlreadyThere,
+            FileWrite.AlreadyThere,
             await Originals().KeepAsync(site, id, new MemoryStream(MediaUploadFacadeTests.Photo(MediaType.Png, 1_000)), CancellationToken.None));
 
         var blob = _service.GetBlobContainerClient(MediaStorage.OriginalsContainer).GetBlobClient($"{site.Value:D}/{id.Value:D}");
@@ -162,8 +162,8 @@ public sealed class AzureBlobMediaScanTests(MigratedDatabase database) : IAsyncL
         var aFile = MediaUploadFacadeTests.Photo(MediaType.Jpeg, 3_000);
         var bFile = MediaUploadFacadeTests.Photo(MediaType.Png, 4_000);
 
-        Assert.Equal(OriginalWrite.Written, await Originals().KeepAsync(a, id, new MemoryStream(aFile), CancellationToken.None));
-        Assert.Equal(OriginalWrite.Written, await Originals().KeepAsync(b, id, new MemoryStream(bFile), CancellationToken.None));
+        Assert.Equal(FileWrite.Written, await Originals().KeepAsync(a, id, new MemoryStream(aFile), CancellationToken.None));
+        Assert.Equal(FileWrite.Written, await Originals().KeepAsync(b, id, new MemoryStream(bFile), CancellationToken.None));
 
         await Originals().RemoveAsync(a, id, CancellationToken.None);
 

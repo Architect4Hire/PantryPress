@@ -91,14 +91,18 @@ internal sealed class MediaScanFacade(MediaScanDataLayer data, IOutbox outbox, I
 
                 current.Accept();
                 current.UpdatedAt = clock.UtcNow;
+
+                // Read into its normalized copy next (PP6.4), if and only if this acceptance is saved.
+                outbox.Enqueue(new MediaNormalizeDueMessage(asset.Value), SiteScope.Current);
                 return (true, current.Status);
             },
             cancellationToken);
 
-        if (!accepted && standing != MediaStatus.Accepted)
+        if (!accepted && standing is MediaStatus.Rejected or null)
         {
             // Refused meanwhile by another delivery: the original just kept is not to be kept either. A removal that fails
-            // here is retried, and the redelivery finds the photo refused and removes it then (above).
+            // here is retried, and the redelivery finds the photo refused and removes it then (above). Only then: a photo
+            // accepted meanwhile may already be read and ready (PP6.4), and its original is the one this delivery checked.
             await data.RemoveOriginalAsync(asset, cancellationToken);
             return MediaScanOutcome.AlreadyDecided;
         }
@@ -109,7 +113,7 @@ internal sealed class MediaScanFacade(MediaScanDataLayer data, IOutbox outbox, I
     }
 
     /// <summary>
-    /// Removes a refused photo's files (PP6.3), from the message its refusal staged: only while it is still refused, which
+    /// Removes a refused photo's files (PP6.3, PP6.4), from the message its refusal staged: only while it is still refused, which
     /// is for good, so a photo of another site or none at all has nothing removed. False when there was nothing to do.
     /// </summary>
     public async Task<bool> RemoveRefusedFilesAsync(MediaAssetId asset, CancellationToken cancellationToken)

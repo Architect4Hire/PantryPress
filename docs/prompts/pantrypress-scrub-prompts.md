@@ -8309,7 +8309,7 @@ excluded; originals never rescanned; a Development-only stand-in that refuses th
   - No entity or column changed, so no model change. `dotnet format --verify-no-changes` on the changed C# files: clean, but for
     the line endings of the untouched comment block in `AppHost.cs` PP6.2 recorded.
 
-### PP6.4 Normalization and HEIC conversion
+### PP6.4 Normalization and HEIC conversion - done
 
 ```text
 SCOPE: Normalize accepted images (orientation, color profile, HEIC to JPEG) and strip EXIF location data.
@@ -8318,6 +8318,42 @@ BEHAVIOR: Verify the image library's current support, plan, wait for approval, i
 ```
 
 *Hand-off from PP6.3:* an accepted photo's original is `media-originals/{siteId}/{assetId}` (`MediaAsset.OriginalBlobName`), the bytes exactly as uploaded, read through `IMediaOriginals.OpenAsync` (a `BlobReadStream`, whose failures are `MediaStorageUnavailableException`). Nothing starts this prompt's work yet: `MediaScanFacade`'s accept commits no message, so stage this prompt's own (`SiteScope.Current`) in that same attempt, under the row's lock, and say what becomes of photos accepted before it, which have none. Read the original only once the row is `Accepted`, and move it with `MakeReady` under `FindLockedAsync`, as the scan's decisions are. The Worker's blob roles already cover `media-originals` and `media-public` (storage.tf).
+
+*PP6.4 delivery note (2026-12-03):* the library's support was verified first, by running it rather than from its notes: Magick.NET-Q8-AnyCPU 15.1.1 (ImageMagick 7.1.2-36; Apache-2.0, no license key, its bundled native libraries under their own permissive and LGPL licences, used unmodified) decodes a real HEIC on win-x64 and on the `aspnet:10.0` runtime image (Ubuntu 24.04). ImageSharp 4.x has no HEIC or AVIF and refuses to build without a paid Six Labors key; NetVips.Native's binaries leave out the HEVC decoder; SkiaSharp has no HEIC on Linux. The plan was approved with its three recommendations: a private normalized copy, 50 megapixels, transparency kept as PNG.
+
+- **Shipped.** No route, table, column, migration, or module edge.
+  - The scan's acceptance stages `media.normalize-due { assetId }` (`SiteScope.Current`) in its own commit, under the row's lock.
+  - The Worker's `MediaNormalizeDueHandler` asks `MediaNormalizeFacade` on the delivery's site. Only an `Accepted` photo is read: a copy already kept is measured from its header (`NormalizedHeader`), or the original is read through `IPhotoNormalizer` (`MagickPhotoNormalizer`) as the type sniffed at upload - header against `MediaLimits.MaxPhotoPixels` (50,000,000) and `MaxPhotoSide` (20,000) first, then the first frame, turned upright once, into sRGB through its own profile, every piece of metadata stripped - and kept once in `media-normalized/{siteId}/{assetId}` (`IMediaNormalized`), a JPEG (quality 92, 4:4:4) or, with any see-through pixel, a PNG with no ancillary chunk. `MakeReady` saves the seen size under `FindLockedAsync`. Unreadable, too large, or an original gone is `Rejected` with `media.file-removal` in the same commit, which now removes the copy too; not audited.
+  - `AddMediaNormalizing` (the Worker alone) loads ImageMagick's security policy as it registers - read JPEG, PNG, WebP, HEIC; write JPEG, PNG; no delegates, `@` paths, or memory maps; an empty delegate map - and proves it holds (an SVG is refused) and that all four types read, or the Worker does not start.
+  - `WriteOnceBlobContainer` now holds the write-once blob logic for the originals and the copies; `OriginalWrite` is `FileWrite`.
+  - The AppHost declares `media-normalized`; Terraform adds it to the containers, with the Worker's Contributor on it, and Defender's exclusion takes it by its `for` expression.
+- **What differs from the hand-offs.** Photos accepted before this deploy have no reading and stay `Accepted` - unusable, never refused - until uploaded again or an operator re-drive exists (PP19); outside a developer's machine none should exist, since PP6.3 shipped the same day. The Worker roles needed one more container, not only `media-originals` and `media-public`.
+- **From review** (`architecture-reviewer`, `site-isolation-auditor`, `integration-reviewer`; no blocker, no isolation hole):
+  - A slow scan delivery that found its photo accepted meanwhile removed the original whenever it was not exactly `Accepted`, so once reading made it `Ready` seconds later a live photo could lose its original. PP6.3's condition, made reachable here: now only a refused photo's (or a vanished row's) original goes, with a test.
+  - The 1 GiB pixel budget exceeded dev's 0.5 GiB Worker: a 50-megapixel photo was OOM-killed in a 512 MiB container. Pixels past 16 megapixels now spill to a temporary file (`ResourceLimits.Area`; memory maps refused, since ImageMagick tries one before the disk), memory 256 MiB, disk 1 GiB, and the JPEG is written in one pass (optimized coding held every coefficient, about 300 MB). Measured on the runtime image in 512 MiB: 50 megapixels peaks at 141 MiB in 0.85 s; the 12-megapixel sideways HEIC at 124 MiB in 0.36 s.
+  - The host's failures were refusing photos: memory, temporary file, or a reader missing from the build after the header passed now throw `PhotoReaderUnavailableException`, retried, and poison with the photo left `Accepted`.
+  - A profile that does not fit the pixels is set aside, as browsers do; a policy refusal leaves as `InvalidOperationException`, never an ImageMagick type; the reader is waited for before the original is read; the refusal mapping moved to Business (`PhotoNormalizing.Refusal`); WebP writing waits for PP6.5; three more two-site checks (B's removal never takes A's copy, B's reading of A's refused photo removes nothing, the acceptance's message is the accepting site's).
+  - Tried and removed: a per-read deadline through Magick.NET's progress event (it raises none for these operations) and ImageMagick's time limit (it never stops a read). The pixel cap and `jpeg:max-scan-number` (100) bound a read instead.
+- **Recorded, not changed.**
+  - A read cannot be interrupted once started, and a native crash in a decoder kills the Worker: the attempt is counted as delivery starts, so after `MaxAttempts` crashes the message is poisoned, but each one restarts the Worker. A reader in a separate process is not built.
+  - A HEIF file may hold AV1, JPEG 2000, HTJ2K, H.264, or uncompressed items, which libheif decodes with plugins bundled in Magick.NET (aom, openjpeg, openjph, openh264, libde265) beyond the coder policy's reach.
+  - Magick.NET's native libraries ship in every host that references Domain (ApiService, Site, MigrationService), though only the Worker loads them, pinned by `MediaStorageWiringTests`. A Worker-only assembly would keep them out.
+  - The site's status is not re-checked before the facade (as PP6.3): a suspended or deleted site's photo is still read.
+  - One photo is read at a time per Worker; others' deliveries wait behind it while the outbox's other slots go on. A 50-megapixel HEIC's own decoding buffers are libheif's, outside ImageMagick's limits, and were not measured.
+  - A HEIC that states its colour only as nclx (HDR, BT.2020) is read as sRGB. The size of a kept copy is read from a streamed download aborted after 64 KiB.
+  - Decoding HEVC may carry patent-licensing questions no software licence answers: the owner's.
+- **Hand-offs** (each written into its prompt): PP6.5, PP6.6, PP6.7, PP6.8, PP6.9, and PP19's erasure.
+- **Tests.** New: `Media/MagickPhotoNormalizerTests` (orientations 1, 3, 6, 8; EXIF, XMP, IPTC, and comment stripped; a profile applied, and one that does not fit set aside; CMYK and grey; transparency; an animated WebP; the HEIC; a polyglot; unreadable files, SVG and MVG under photo types; pixel bombs and exactly the cap; the policy for the process), `Media/PhotoNormalizingTests`, `Media/MediaNormalizeWorkerTests` (the Worker's composition and outbox processor; competing Workers, a dead Worker, a stopped one, retries, poison, the host's failures, replay, a kept and a damaged copy, the race with a refusal, the real store through Azurite), `TwoSite/MediaNormalizeTwoSiteTests`; fixtures `Media/TestPhotos` and `Media/Photos/` (a 10 KB HEIC made with libheif's `heif-enc`, a 230-byte animated WebP), fake `InMemoryMediaNormalized`. Changed: `MediaScanWorkerTests` (the message, the removal, the ready race), `MediaScanTwoSiteTests`, `MediaStorageWiringTests` (the container, the role, only the reader names ImageMagick, only Domain carries the package, only the Worker registers it).
+- **Not verified or left.**
+  - The owner's `aspire run` was up throughout and was not restarted; the Worker gets `media-normalized` and the reader on its next start.
+  - Terraform was not validated (`terraform` is not installed here). Consider the Worker at 1 vCPU / 2 GiB in dev before PP6.5 adds encoding to the same process; nothing was resized.
+  - No photo from a real phone was read: the HEIC is libheif's own, rotated as phones rotate. linux-arm64 was not tried.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - `dotnet test`: 6,489 of 6,489 (one earlier run had one unrelated failure, `SitesApiContractTests`' zone check throwing `ObjectDisposedException`, which passed on every run after).
+  - Mutation: four changes, one at a time, all caught - the scan's removal condition put back, the strip removed, the header check removed, ready from any status.
+  - The reader on the `aspnet:10.0` runtime image, in a 512 MiB container, as above.
+  - `dotnet format --verify-no-changes` on the changed C# files: clean, but for the untouched comment block in `AppHost.cs` PP6.2 recorded.
 
 ### PP6.5 Public derivative specification and generation
 
@@ -8336,6 +8372,8 @@ format 3's `pinnableImage`); decide whether a post with none gets one cropped fr
 `{assetHash}/{variant}` collides for any crop made from it: such a variant carries the focal point (whole thousandths) in its
 name. Decide whether publishing the original's own SHA-256 in an address is wanted. Two-site: the same file on both sites, and
 generating or removing B's leaves A's alone.
+
+*Hand-off from PP6.4:* make every derivative from the normalized copy (`media-normalized/{siteId}/{assetId}`, `IMediaNormalized`), never the original: upright, sRGB, no metadata, a JPEG or - when the photo has transparency - a PNG; its first bytes say which (`NormalizedHeader`), and the row's `Width`/`Height` are its size. Only `MagickPhotoNormalizer` names ImageMagick, and its security policy writes JPEG and PNG alone: add `WEBP` and `AVIF` write rights there on purpose (and the `filter` domain if resizing needs it), with `MagickPhotoNormalizerTests`' refusals updated, never a second policy. Keep the memory lessons: pixels past 16 megapixels spill to a file (`ResourceLimits.Area`, memory maps refused), one image at a time per process, and no encoder setting that holds the whole photo (JPEG optimized coding or progressive scans); measure a 50-megapixel photo in a 512 MiB container on the runtime image, as PP6.4 did. A `Ready` photo already has its copy; one stuck `Accepted` (a poisoned reading) has none and gets no derivatives.
 
 ### PP6.6 Media endpoints
 
@@ -8361,6 +8399,8 @@ change (SITE-010); see PP6.2. A delete stages the file's removal with the same s
 
 *Hand-off from PP6.3:* `media.file-removal { assetId }` (`MediaFileRemovalHandler`) removes a photo's staged file and its original, but only while its row is `Rejected`: a deleted row is no row through the filter, so a delete's removal would remove nothing. Either widen that condition with the delete's own state, or stage a message of its own. A refused photo has no reason on its row (malware, not checked, too late, gone, other bytes): decide whether the blogger is told which, which needs a column. `MediaAudit.MalwareFound` is the only audited media action so far.
 
+*Hand-off from PP6.4:* a photo has a third file now, its normalized copy (`media-normalized/{siteId}/{assetId}`), which `media.file-removal` removes with the others, still only while the row is `Rejected`; a delete removes it too. A refusal at reading (`MediaNormalizeRefusal`: unreadable, too large - over `MediaLimits.MaxPhotoPixels` or `MaxPhotoSide` - or the original gone) is not on the row either: decide it with the scan's reasons. `Width` and `Height` are the photo as seen, upright, and exist only once `Ready`.
+
 ### PP6.7 Usage tracking and cleanup
 
 ```text
@@ -8383,6 +8423,8 @@ a published revision. Format 2 revisions hold neither.
 *Hand-off from PP6.1:* "unused" is never decided from a hash or an id alone: ids repeat across sites, and every row of the
 site holding the same file counts. List blobs by `{siteId}/`, slash included.
 
+*Hand-off from PP6.4:* the normalized copies in `media-normalized` are files of the site's too: "unused" cleanup and erasure list that container's `{siteId}/` folder beside the originals'. A copy is made once per photo, never per use.
+
 ### PP6.8 Storage quota
 
 ```text
@@ -8397,6 +8439,8 @@ BEHAVIOR: Plan, wait for approval, implement.
 *Hand-off from PP6.2:* an upload's own concurrency is capped per account (2 at once) but not across accounts; decide with
 the quota whether a global cap on uploads streaming at once is owed, sized to ApiService's memory. An upload is refused over
 the quota before a byte of it is written: the facade already checks the name and the type first, so the quota check goes beside them, with the declared length when there is one and the bytes actually read (`MeteredUpload.BytesRead`) when there is not. Two uploads at once can each fit alone and not together; decide whether that is checked again when the row is saved.
+
+*Hand-off from PP6.4:* the normalized copy is not counted (owner-approved): it is PantryPress's working file, a fraction of the original's size, made once per photo. `SizeBytes` stays the original's.
 
 ### PP6.9 Media library UI and picker
 
@@ -8415,6 +8459,8 @@ box to take the person to yet: add them to the publish panel's `BOXES`. A save s
 cleared.
 
 *Hand-off from PP6.3:* a photo whose scan is poisoned (the store never answered, or a Worker died on its last attempt) stays `Staged` for ever, never accepted. Show it as still being checked for a while, then as not checked, with upload again as the one way on; a refused photo's words are the same whatever refused it, until PP6.6 decides a reason. Malware is never named to the blogger beyond "this file isn't safe to use".
+
+*Hand-off from PP6.4:* a photo is usable only once `Ready`, a second or two after it is accepted. One whose reading is poisoned (the store or the reader never recovered) stays `Accepted` for ever, like a poisoned scan's `Staged`: show it as still being prepared for a while, then upload again as the way on. Photos accepted before PP6.4 was deployed have no reading and stay `Accepted` the same way. A refusal at reading reads to the blogger as one that will not open ("we couldn't open this photo"), never as unsafe. A photo larger than 50 megapixels or 20,000 pixels a side is refused for good: say so before upload if the browser can tell.
 
 ### PP6.10 Media audit
 
@@ -10222,7 +10268,7 @@ freezes the author into an append-only revision, this paragraph must say how era
 
 *Hand-off from PP5.15:* site erasure lists `Redirects` itself (no foreign key to `Sites`) and removes its rows before `Posts`, whose key it references with `Restrict`. It holds no account data.
 
-*Hand-off from PP6.1:* site erasure lists `MediaAssets` itself (no foreign key) and removes the site's files by its `{siteId}/` folder in staging, originals, and public media, not by rows alone, since a refused photo's row no longer points at one. The table holds no account id; a file name or credit may hold a person's name. *PP6.2 changed that:* `MediaAssets.CreatedByAccountId` is who uploaded a photo, so erasing an account clears it across sites, as for `Recipes.CreatedByAccountId` (operator code or a reviewed raw statement over a table scan; no foreign key, no account-led index). It is settled in EF (a save that changes it throws), so the clearing is a bulk update. A photo with no uploader is one the publishing API or an import made.
+*Hand-off from PP6.1:* site erasure lists `MediaAssets` itself (no foreign key) and removes the site's files by its `{siteId}/` folder in staging, originals, normalized copies (`media-normalized`, PP6.4), and public media, not by rows alone, since a refused photo's row no longer points at one. The table holds no account id; a file name or credit may hold a person's name. *PP6.2 changed that:* `MediaAssets.CreatedByAccountId` is who uploaded a photo, so erasing an account clears it across sites, as for `Recipes.CreatedByAccountId` (operator code or a reviewed raw statement over a table scan; no foreign key, no account-led index). It is settled in EF (a save that changes it throws), so the clearing is a bulk update. A photo with no uploader is one the publishing API or an import made.
 
 *Hand-off from PP5.19a:* erasing an account removes its `DisplayName` with its row, and `authorName` is then null wherever a post still holds its id; other callers' stored answers (`IdempotencyRecords.ResponseBody`) may hold the name until they expire, 24 hours at most. The export includes the name.
 

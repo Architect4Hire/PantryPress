@@ -19,6 +19,13 @@ internal static class MediaStorage
     public const string OriginalsContainer = "media-originals";
 
     /// <summary>
+    /// Each original read once into its normalized copy (PP6.4): upright, in sRGB, with no metadata at all, a JPEG - or a PNG
+    /// when the photo has transparency - under <see cref="MediaAsset.OriginalBlobName"/>, written once and never replaced.
+    /// Private and never served: what readers are sent is made from it (PP6.5).
+    /// </summary>
+    public const string NormalizedContainer = "media-normalized";
+
+    /// <summary>
     /// How long a file may wait in staging before the store removes it by its own rule (Terraform's lifecycle policy): a week,
     /// far longer than any scan takes. A photo whose file is gone by the time it is scanned is refused (PP6.3).
     /// </summary>

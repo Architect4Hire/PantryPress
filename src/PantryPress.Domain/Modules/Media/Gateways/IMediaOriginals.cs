@@ -12,11 +12,11 @@ internal interface IMediaOriginals
 {
     /// <summary>
     /// Writes <paramref name="content"/>, read once to its end, as <paramref name="asset"/>'s original on <paramref name="site"/>,
-    /// only where nothing is: <see cref="OriginalWrite.AlreadyThere"/> when a file is already kept under that name, which is left
+    /// only where nothing is: <see cref="FileWrite.AlreadyThere"/> when a file is already kept under that name, which is left
     /// exactly as it was. Nothing is kept when reading <paramref name="content"/> throws, and the exception it threw is the one
     /// that leaves. The store's own failure is <see cref="MediaStorageUnavailableException"/>.
     /// </summary>
-    Task<OriginalWrite> KeepAsync(SiteId site, MediaAssetId asset, Stream content, CancellationToken cancellationToken);
+    Task<FileWrite> KeepAsync(SiteId site, MediaAssetId asset, Stream content, CancellationToken cancellationToken);
 
     /// <summary>
     /// Opens <paramref name="asset"/>'s original on <paramref name="site"/> for reading from its start, or null when there is
@@ -30,14 +30,4 @@ internal interface IMediaOriginals
     /// them. The store's own failure is <see cref="MediaStorageUnavailableException"/>.
     /// </summary>
     Task RemoveAsync(SiteId site, MediaAssetId asset, CancellationToken cancellationToken);
-}
-
-/// <summary>What keeping an original came to (PP6.3).</summary>
-internal enum OriginalWrite
-{
-    /// <summary>Written now, from the content given.</summary>
-    Written,
-
-    /// <summary>A file was already kept under the name, and was left as it was; the content given was not kept.</summary>
-    AlreadyThere,
 }

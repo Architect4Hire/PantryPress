@@ -15,6 +15,19 @@ public static class MediaLimits
     /// </summary>
     public const long MaxUploadBytes = 20 * 1024 * 1024;
 
+    /// <summary>
+    /// How many pixels a photo may have to be used (MED-001; PP6.4, owner-approved): fifty million, which takes a 48-megapixel
+    /// phone's full-size photo. Larger is refused for good from its header, before a pixel of it is decoded, because the
+    /// memory reading a photo takes grows with its pixels, not its bytes: a small file can claim billions of them.
+    /// </summary>
+    public const long MaxPhotoPixels = 50_000_000;
+
+    /// <summary>
+    /// How long either side of a photo may be, in pixels (PP6.4): twenty thousand, past a phone's panorama. A strip of fewer
+    /// pixels than <see cref="MaxPhotoPixels"/> may still be too long to make anything readers are sent from it.
+    /// </summary>
+    public const int MaxPhotoSide = 20_000;
+
     /// <summary>The file's name as the blogger uploaded it.</summary>
     public const int MaxFileNameLength = 255;
 
