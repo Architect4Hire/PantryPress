@@ -533,6 +533,9 @@ public sealed class MediaUploadTwoSiteTests(MigratedDatabase database) : IAsyncL
 
         public Task RemoveAsync(SiteId site, MediaAssetId asset, CancellationToken cancellationToken) =>
             inner.RemoveAsync(site, asset, cancellationToken);
+
+        public Task<StagedFileRead> OpenAsync(SiteId site, MediaAssetId asset, string? expectedVersion, CancellationToken cancellationToken) =>
+            inner.OpenAsync(site, asset, expectedVersion, cancellationToken);
     }
 
     /// <summary>A body whose length is never told, so the client sends it in chunks.</summary>

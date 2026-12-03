@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using PantryPress.Domain.Managers.Outbox;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Results;
 using PantryPress.Domain.Managers.Tenancy;
@@ -60,6 +61,12 @@ public sealed class MediaUploadFacadeTests(MigratedDatabase database) : IAsyncLi
 
         // Under the site's folder and the new id, and nowhere else.
         Assert.Equal(file, Assert.Single(_staging.Files, f => f.Key == MediaAsset.OriginalBlobName(world.A.Id, Id(uploaded))).Value);
+
+        // PP6.3: the row's own commit stages its scan, on its site, naming its id alone, held a few seconds for the scan.
+        var scan = Assert.Single(await ScanMessagesAsync(world.A.Id));
+        Assert.Equal(OutboxState.Pending, scan.State);
+        Assert.Equal(row.CreatedAt + TimeSpan.FromSeconds(15), scan.AvailableAt);
+        Assert.Equal($"{{\"assetId\":\"{uploaded.Id:D}\"}}", scan.Payload);
     }
 
     // What the photo is comes from its bytes alone: a PNG named like a JPEG is a PNG, and each accepted kind is itself.
@@ -227,6 +234,7 @@ public sealed class MediaUploadFacadeTests(MigratedDatabase database) : IAsyncLi
 
         Assert.Equal(2, fault.Attempts);
         Assert.Equal(1, await CountAsync(world.A.Id));
+        Assert.Single(await ScanMessagesAsync(world.A.Id));
         Assert.Equal(Id(uploaded), (await RowAsync(world.A.Id, Id(uploaded))).Id);
     }
 
@@ -434,6 +442,17 @@ public sealed class MediaUploadFacadeTests(MigratedDatabase database) : IAsyncLi
     {
         Assert.DoesNotContain(_staging.Files.Keys, k => k.StartsWith($"{site.Value:D}/", StringComparison.Ordinal));
         Assert.Equal(0, await CountAsync(site));
+        Assert.Empty(await ScanMessagesAsync(site));
+    }
+
+    // The scans staged on a site (PP6.3); each test seeds sites of its own.
+    private async Task<List<OutboxMessage>> ScanMessagesAsync(SiteId site)
+    {
+        await using var scope = _harness.Scope();
+        return await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(m => m.Type == MediaScanDueMessage.OutboxType && m.SiteId == site.Value)
+            .ToListAsync();
     }
 
     /// <summary>A save the database never gets: refused before it is sent, every time.</summary>

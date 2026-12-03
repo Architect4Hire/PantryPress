@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Azure;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using PantryPress.Domain.Integrations.DevelopmentMail;
 using PantryPress.Domain.Managers.Idempotency;
@@ -70,6 +71,25 @@ builder.Services.AddMediaReferences();
 builder.Services.AddAccountPublishingEligibility();
 builder.Services.AddSiteMembership();
 builder.Services.AddPostsWorker();
+
+// Media's share: the malware scanning gate (MED-001, PSEC-006; PP6.3). An uploaded photo's scan is looked for from the outbox,
+// a clean one is copied into the originals and accepted, and a refused one's files are removed. Through the blob store - Azurite
+// locally, the product's own account with a managed identity in Azure - with no readiness check, as ApiService has it: storage
+// being away delays a scan, which the outbox retries, and stops nothing else the Worker does. The SDK's own retries are this
+// provider's resilience, since ServiceDefaults' HTTP resilience never reaches its pipeline: three, each try at most 30 seconds
+// - ample for a four-mebibyte block - so a store that is away holds an outbox batch for two minutes a call at most, and the
+// outbox's own backoff spaces the looks after that. Locally, where no Defender scans Azurite, a stand-in reads the file
+// instead (Development only, and only against the emulator's account).
+builder.AddAzureBlobServiceClient(
+    "blobs",
+    settings => settings.DisableHealthChecks = true,
+    client => client.ConfigureOptions(options =>
+    {
+        options.Retry.Mode = Azure.Core.RetryMode.Exponential;
+        options.Retry.MaxRetries = 3;
+        options.Retry.NetworkTimeout = TimeSpan.FromSeconds(30);
+    }));
+builder.Services.AddMediaScanning(useDevelopmentScanner: builder.Environment.IsDevelopment());
 
 // The outbox dispatcher and the sweep that also purges expired idempotency keys and sign-outs (PP1.10, PP1.12).
 builder.Services.AddIdempotency(builder.Configuration.GetSection("Idempotency"));

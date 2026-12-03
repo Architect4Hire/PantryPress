@@ -8202,7 +8202,7 @@ deduplication; a 7-day staging lifecycle; its own allowance; any member, no conf
   - `dotnet format --verify-no-changes` on the 52 changed C# files: clean, but for the line endings of an untouched
     comment block in `AppHost.cs`.
 
-### PP6.3 Malware scanning gate
+### PP6.3 Malware scanning gate - done
 
 ```text
 SCOPE: Scan staged files (Defender for Storage malware scanning or an approved alternative) and accept only
@@ -8231,6 +8231,84 @@ until the photo is out (`photo-unavailable`). A publish reads the photo's row un
 refusal may land between that read and the publish's commit; only showing `Ready` photos (PP7.11) catches it. Whatever locks
 both takes the post first, then the photo.
 
+*PP6.3 delivery note (2026-12-03):* the service contract was verified first (Defender for Storage on-upload malware scanning,
+December 2026: scans on blob commit, results in blob index tags or an Event Grid topic, tags not tamper-resistant, filters GA
+since `2025-06-01`, `2026-09-01` the latest GA settings API). The plan was approved with its eight recommendations: Defender
+for Storage; the result read from tags, believed because no PantryPress identity or code can write one; every result but clean
+refuses for good; only malware audited; one storage account; the Terraform through `azapi` with every other container
+excluded; originals never rescanned; a Development-only stand-in that refuses the EICAR test string.
+
+- **Shipped.** No route, table, column, migration, or module edge.
+  - The upload's save stages `media.scan-due { assetId }` (`SiteScope.Current`, held 15 seconds) with the row, once.
+  - The Worker's `MediaScanDueHandler` asks `MediaScanFacade` on the delivery's site. The result comes through
+    `IMediaScanVerdicts` for that site's file alone: `DefenderMediaScanVerdicts` reads the `Malware Scanning scan result` tag
+    between two reads of the file's ETag. On `No threats found`, exactly, the scanned version is read `If-Match` its ETag,
+    streamed through `MeteredUpload` into `media-originals/{siteId}/{assetId}` (`IMediaOriginals`, `If-None-Match: *`,
+    `application/octet-stream`, `attachment`), and `Accepted` under the row's lock only when the size and SHA-256 are the
+    row's; the staged copy is then tidied. Everything else is `Rejected` in a commit that stages `media.file-removal` and, for
+    malware, `media.malware-found` (`MediaAudit`). No result an hour after upload, or at the outbox's last attempt, is a
+    refusal too (`MediaScanning`, `MediaScanRules`).
+  - The Worker gains `blobs` (`Aspire.Azure.Storage.Blobs`, 3 retries, 30-second tries, no readiness check) and
+    `AddMediaScanning`; the AppHost declares `media-originals`. Locally `DevelopmentMediaScanVerdicts` stands in, in Development
+    and against the emulator's account only.
+  - Terraform: `azapi_resource` `Microsoft.Security/defenderForStorageSettings@2026-09-01` (on-upload scanning, 1,000 GB cap,
+    tags, no automated response, every container but `media-staging` excluded); a `tags/read`-only custom role for the Worker
+    on `media-staging`; the Worker's account-wide Contributor narrowed to four containers; the account ignores changes to the
+    resource access rules Defender adds.
+- **What differs from the hand-offs.** The scan reads and copies through a data layer of its own (`MediaScanDataLayer`) and an
+  originals gateway of its own (`IMediaOriginals`), not through `MediaUploadDataLayer`; `IMediaStaging` gained the read. The
+  handlers take the facade class, not a contract interface: nothing outside Media, and no route, reaches it.
+- **From review** (`integration-reviewer`, `site-isolation-auditor`, `architecture-reviewer`, `test-gap-analyzer`; no blocker in
+  the code, no isolation hole, no path where the gate fails open):
+  - A decision reads its row under `UPDLOCK, ROWLOCK`, so two deliveries of one look take turns; a delivery that finds the photo
+    accepted by the other answers `Accepted`.
+  - A refused photo's leftover original is removed when its look comes again; an original already kept is judged before
+    staging is read again; the copy's outcome has an explicit accept and a refusing default.
+  - The SDK's `AggregateException` after its retries, and failures partway through a read (`BlobReadStream`), leave every Media
+    gateway as `MediaStorageUnavailableException`. PP6.2's upload had the same gap - a store refusing connections answered 500,
+    not 503 `photo-storage-unavailable` - and is fixed with it.
+  - Only Defender's exact words are clean; the stand-in's second guard; the EICAR halves are read-only fields, which the compiler
+    does not fold into one literal; the Worker's tries went from 60 to 30 seconds.
+  - Tests: replay after a decision; a refusal and an acceptance each finding the other made meanwhile; two deliveries at once;
+    the same size with another hash; a file larger than any photo; a clean result with the file gone; a tidy that fails; a
+    removal for an accepted photo; no site; the real store end to end with Defender's tag; every gateway call against a store
+    that cannot be reached, with and without retries; the read-path floor for the locked read; twins' removal and audit on
+    their own site; the Program's scanner choice; more tag-write and Terraform pins. The reviewers read the version before
+    these fixes and were not run again.
+- **Recorded, not changed.**
+  - A photo with no result yet is a retried failure in the outbox's logs and metrics (`MediaScanPendingException`), usually
+    once or twice an upload. A "not yet" outcome is the outbox's own change (`Managers/`), for a prompt of its own.
+  - No circuit breaker in front of the blob SDK: a store that is away holds an outbox batch for up to two minutes a call. A
+    403 (the tag role missing) is a store failure like any other, so a misconfigured deploy poisons every scan quietly.
+  - A store that never answers, or a Worker that dies on the last attempt, poisons the look with the photo left `Staged`:
+    never accepted, but nothing tells the blogger (PP6.9) and no operator re-queues it yet (PP19).
+  - Defender's ETag check before and after the tags is not exercised by a test (it cannot be raced against Azurite); the
+    `If-Match` read and the hash comparison stand behind it.
+  - Photos already `Staged` before this deploy have no scan message and stay `Staged`.
+  - A refused file stays recoverable to the operator for the soft-delete window (approved).
+- **Hand-offs** (each written into its prompt): PP6.4, PP6.6, PP6.9, PP6.10.
+- **Tests.** New: `Media/MediaScanWorkerTests` (the Worker's composition and outbox processor, in memory), `Media/AzureBlobMediaScanTests`
+  (Azurite), `Media/MediaScanRulesTests`, `TwoSite/MediaScanTwoSiteTests`; fakes `InMemoryMediaOriginals`, `ScriptedScanVerdicts`.
+  Changed: `MediaUploadFacadeTests` (the scan message), `MediaStorageWiringTests` (the SDK's files, the Worker's package and
+  reference, both containers, no tag write in code or Terraform, the Defender settings, the tag role, the Program's scanner
+  choice), `InMemoryMediaStaging`.
+- **Not verified or left.**
+  - The owner's `aspire run` was up throughout and was not restarted; the Worker gets `blobs` and the stand-in on its next start.
+  - Terraform was not validated (`terraform` is not installed here). Before applying: `terraform init -upgrade` (the lock file
+    has no `azapi` yet), `terraform providers lock -platform=linux_amd64 -platform=windows_amd64`, and `terraform validate`.
+  - The tag key `Malware Scanning scan result` is Microsoft's documented name; confirm it on the dev account's first scanned
+    upload before relying on it. Register the `Microsoft.Security` and `Microsoft.EventGrid` resource providers on the
+    subscription if they are not.
+  - Nothing was uploaded through a browser; there is no UI until PP6.9.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - `dotnet test`: 6,403 of 6,403 (6,379 before the review's fixes).
+  - Mutation: seven changes, one at a time, all caught - the refusal's guard, a size-only comparison, the copy without
+    `If-Match`, the decision without its lock, the stand-in without its guard, a lenient clean match, and an aggregate of the
+    provider's failures left unmapped (rewritten once, because the first form did not compile).
+  - No entity or column changed, so no model change. `dotnet format --verify-no-changes` on the changed C# files: clean, but for
+    the line endings of the untouched comment block in `AppHost.cs` PP6.2 recorded.
+
 ### PP6.4 Normalization and HEIC conversion
 
 ```text
@@ -8238,6 +8316,8 @@ SCOPE: Normalize accepted images (orientation, color profile, HEIC to JPEG) and 
 CONSTRAINT: MED-001, MED-002; Template G.
 BEHAVIOR: Verify the image library's current support, plan, wait for approval, implement.
 ```
+
+*Hand-off from PP6.3:* an accepted photo's original is `media-originals/{siteId}/{assetId}` (`MediaAsset.OriginalBlobName`), the bytes exactly as uploaded, read through `IMediaOriginals.OpenAsync` (a `BlobReadStream`, whose failures are `MediaStorageUnavailableException`). Nothing starts this prompt's work yet: `MediaScanFacade`'s accept commits no message, so stage this prompt's own (`SiteScope.Current`) in that same attempt, under the row's lock, and say what becomes of photos accepted before it, which have none. Read the original only once the row is `Accepted`, and move it with `MakeReady` under `FindLockedAsync`, as the scan's decisions are. The Worker's blob roles already cover `media-originals` and `media-public` (storage.tf).
 
 ### PP6.5 Public derivative specification and generation
 
@@ -8278,6 +8358,8 @@ with. The words are refused blank by the table (none, never empty), so the valid
 change (SITE-010); see PP6.2. A delete stages the file's removal with the same save.
 
 *Hand-off from PP6.2:* `MediaAssets.CreatedByAccountId` records who uploaded each photo (none for the few made before it, and for the publishing API's and imports'), so an Author may be limited to their own here. The photo's read route is this prompt's: once it exists, the upload's 201 gains `Location` and `MediaController.Upload` drops `[CreatedWithoutLocation]` (`api-contract-spec.md`). The answer's shape is `MediaUploaded` (`id`, `fileName`, `type`, `sizeBytes`, `status`, `createdAt`); keep a read's names the same.
+
+*Hand-off from PP6.3:* `media.file-removal { assetId }` (`MediaFileRemovalHandler`) removes a photo's staged file and its original, but only while its row is `Rejected`: a deleted row is no row through the filter, so a delete's removal would remove nothing. Either widen that condition with the delete's own state, or stage a message of its own. A refused photo has no reason on its row (malware, not checked, too late, gone, other bytes): decide whether the blogger is told which, which needs a column. `MediaAudit.MalwareFound` is the only audited media action so far.
 
 ### PP6.7 Usage tracking and cleanup
 
@@ -8332,6 +8414,8 @@ then the form carries both as read (`PostFields.featuredImage`, `pinnableImage`)
 box to take the person to yet: add them to the publish panel's `BOXES`. A save sends both images back, since one left out is
 cleared.
 
+*Hand-off from PP6.3:* a photo whose scan is poisoned (the store never answered, or a Worker died on its last attempt) stays `Staged` for ever, never accepted. Show it as still being checked for a while, then as not checked, with upload again as the one way on; a refused photo's words are the same whatever refused it, until PP6.6 decides a reason. Malware is never named to the blogger beyond "this file isn't safe to use".
+
 ### PP6.10 Media audit
 
 ```text
@@ -8341,6 +8425,8 @@ UTILIZATION: site-isolation-auditor, public-site-reviewer.
 BEHAVIOR: Return findings and checkpoint evidence.
 ```
 
+
+*Hand-off from PP6.3:* check against a real account that Defender's result tag is `Malware Scanning scan result` with the values `DefenderMediaScanVerdicts` names, that `media-staging` alone is scanned, and that no identity can write a tag. Recorded for a decision: no operator re-queue for a poisoned scan; no circuit breaker in front of the blob SDK; a 403 from the store is a store failure like any other; a waiting scan is a retried failure in the outbox's metrics; originals are never rescanned, so a late detection is an operator's, and `Reject` from `Ready` shows nothing new to readers until page data honours it (PP7.11).
 
 ## PP7 — Renderer and first theme
 

@@ -14,6 +14,16 @@ Requirements MED-001 to MED-005, PSEC-006.
   private, never served, and empties itself of anything older than a week (`MediaStorage.StagingRetentionDays`, Terraform's
   lifecycle rule). Only Media's staging gateway names the blob SDK.
 - Every file is malware-scanned before acceptance, including imports and publishing-API fetches.
+- The scan gate (PP6.3) fails closed. An upload's save stages `media.scan-due { assetId }` held 15 seconds; the Worker reads
+  Defender for Storage's result from the staged file's index tags, on the delivery's site and the photo's id alone. Only
+  `No threats found` lets a photo on: the Worker copies that scanned version (read `If-Match` on its ETag) into
+  `media-originals/{siteId}/{assetId}` (written once), counted and hashed, and accepts it only when the size and SHA-256 are
+  the row's. Anything else - malicious, error, not scanned, unknown, the file gone, other bytes, or no result an hour after
+  upload or at the outbox's last attempt - is `Rejected` for good, with `media.file-removal` staged in the same commit and
+  malware audited (`media.malware-found`). The result is believed because no PantryPress identity can write a tag
+  (Contributor has no tag permission; the Worker's custom role only reads them) and no code does; tests hold both. Defender
+  scans `media-staging` alone (the Terraform excludes the rest), and locally a Development-only stand-in refuses the EICAR test
+  string. Originals are never rescanned: a late detection is an operator's.
 - A photo is a site-owned, private `MediaAsset` row (PP6.1) that fails closed: `Staged`, `Accepted` (scanned clean), `Ready`
   (may be used), `Rejected`. Only `Accept`, `MakeReady`, and `Reject` move it, one step at a time, and a refusal is final. Its
   name, type, size, and SHA-256 are settled when the row is made; dimensions are known only once `Ready`, because unscanned

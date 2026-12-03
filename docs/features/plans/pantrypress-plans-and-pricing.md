@@ -103,7 +103,7 @@ Production at launch, using the SKUs in `docs/infrastructure/terraform/pantrypre
 | Managed Redis B0 with HA (2 nodes) | 2 × $0.016 × 730 | 23.36 |
 | Private endpoints (SQL, Redis, blob, Key Vault) | 4 × $0.01 × 730 | 29.20 |
 | Private DNS zones | 4 × $0.50 | 2.00 |
-| Defender for Storage (malware scanning, PP6.3; **not in the Terraform yet**) | $0.0134 × 730, one storage account | 9.78 |
+| Defender for Storage (malware scanning, PP6.3; in `storage.tf` since PP6.3, scanning `media-staging` alone, plus a per-GB scanning charge capped at 1,000 GB a month) | $0.0134 × 730, one storage account | 9.78 |
 | Storage at launch | 20 GB × $0.023, plus about $1 in operations | 1.46 |
 | Key Vault | About 170,000 operations × $0.03 / 10,000 | 0.50 |
 | Public DNS | 1 zone $0.50, plus about 2 million queries × $0.40 / million | 1.30 |
@@ -645,7 +645,7 @@ trial can convert to), and `recommended: true` on exactly one plan. Enums are ke
 
 | Topic | Draft | This document | Why |
 | --- | --- | --- | --- |
-| Fixed cost | "$200 a month for the first 100 sites" | **≈ $248 prod, ≈ $308 with dev** | The Terraform's prod SKUs add up to more: always-on compute about $97, private endpoints $31, Redis HA $23, and Defender for Storage $10, which PP6.3 needs but the Terraform doesn't have yet. Break-even moves from about 22 to about 26 accounts |
+| Fixed cost | "$200 a month for the first 100 sites" | **≈ $248 prod, ≈ $308 with dev** | The Terraform's prod SKUs add up to more: always-on compute about $97, private endpoints $31, Redis HA $23, and Defender for Storage $10, which PP6.3 added to the Terraform. Break-even moves from about 22 to about 26 accounts |
 | Stripe Tax | "Add 0.5% if you turn on Stripe Tax" | Always included | BILL-007 requires Stripe Tax. It is charged only where PantryPress is registered, so 0.5% on everything is the conservative figure |
 | Pro price | $45 annual / $55 monthly | **$49.17 annual ($590) / $59 monthly** | At 200,000 pageviews with Stripe Tax and telemetry included, $45 contributes $5.11 (11%). $49.17 contributes $9.11 (19%) and is still about $30 under the self-hosted stack |
 | Starter price | $6 annual / $9 monthly | **$7.50 annual ($90) / $9 monthly** | One annual-discount rule across plans (section 5.2). Starter isn't meant to win on price against WordPress.com's $4 |

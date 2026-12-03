@@ -15,18 +15,29 @@ internal sealed class MediaUnitOfWork(PantryPressDbContext db)
     /// commit landed before the connection failed finds its own row and stages nothing. Changes are accepted only once the
     /// transaction commits.
     /// </summary>
-    public async Task RunAsync(Func<CancellationToken, Task> attempt, CancellationToken cancellationToken)
+    public Task RunAsync(Func<CancellationToken, Task> attempt, CancellationToken cancellationToken) =>
+        RunAsync(
+            async token =>
+            {
+                await attempt(token);
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>As <see cref="RunAsync(Func{CancellationToken, Task}, CancellationToken)"/>, answering what the committed attempt answered.</summary>
+    public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> attempt, CancellationToken cancellationToken)
     {
         var saved = false;
+        T answer;
         try
         {
-            await db.Database.CreateExecutionStrategy().ExecuteAsync(
+            answer = await db.Database.CreateExecutionStrategy().ExecuteAsync(
                 async token =>
                 {
                     db.ChangeTracker.Clear();
                     saved = false;
                     await using var transaction = await db.Database.BeginTransactionAsync(token);
-                    await attempt(token);
+                    var attempted = await attempt(token);
                     if (db.ChangeTracker.HasChanges())
                     {
                         await db.SaveChangesAsync(acceptAllChangesOnSuccess: false, token);
@@ -34,6 +45,7 @@ internal sealed class MediaUnitOfWork(PantryPressDbContext db)
                     }
 
                     await transaction.CommitAsync(token);
+                    return attempted;
                 },
                 cancellationToken);
         }
@@ -52,5 +64,7 @@ internal sealed class MediaUnitOfWork(PantryPressDbContext db)
         {
             db.ChangeTracker.Clear();
         }
+
+        return answer;
     }
 }

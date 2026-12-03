@@ -20,9 +20,9 @@ internal sealed class AzureBlobMediaStaging(BlobServiceClient service) : IMediaS
 
     /// <summary>
     /// Four-mebibyte blocks, two at a time: an upload holds a few blocks of a photo in memory however large it is, rather
-    /// than the whole file the client's defaults would buffer before one request.
+    /// than the whole file the client's defaults would buffer before one request. Keeping an original writes the same way.
     /// </summary>
-    private static readonly StorageTransferOptions Transfer = new()
+    internal static readonly StorageTransferOptions Transfer = new()
     {
         InitialTransferSize = 4 * 1024 * 1024,
         MaximumTransferSize = 4 * 1024 * 1024,
@@ -71,9 +71,58 @@ internal sealed class AzureBlobMediaStaging(BlobServiceClient service) : IMediaS
         {
             throw new MediaStorageUnavailableException();
         }
+        catch (AggregateException failure) when (BlobStoreFailures.AreAll(failure))
+        {
+            throw new MediaStorageUnavailableException();
+        }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // A try that outlived the client's network timeout: the store's slowness, not the caller going away.
+            throw new MediaStorageUnavailableException();
+        }
+    }
+
+    /// <summary>
+    /// One streamed read of the whole file (PP6.3). With a version, the read is conditional on it, so a file written again
+    /// since is <see cref="StagedFileState.Changed"/> rather than other bytes; the SDK's own resumed reads keep to the version
+    /// the first one found.
+    /// </summary>
+    public async Task<StagedFileRead> OpenAsync(
+        SiteId site,
+        MediaAssetId asset,
+        string? expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var blob = Container().GetBlobClient(MediaAsset.OriginalBlobName(site, asset));
+        try
+        {
+            var download = await blob.DownloadStreamingAsync(
+                new BlobDownloadOptions
+                {
+                    Conditions = expectedVersion is null ? null : new BlobRequestConditions { IfMatch = new ETag(expectedVersion) },
+                },
+                cancellationToken);
+            return StagedFileRead.Opened(new BlobReadStream(download.Value.Content), download.Value.Details.ETag.ToString());
+        }
+        catch (RequestFailedException failure) when (failure.ErrorCode == BlobErrorCode.BlobNotFound)
+        {
+            return StagedFileRead.Missing;
+        }
+        catch (RequestFailedException failure) when (failure.ErrorCode == BlobErrorCode.ConditionNotMet
+            || failure.Status == (int)System.Net.HttpStatusCode.PreconditionFailed)
+        {
+            return StagedFileRead.Changed;
+        }
+        catch (RequestFailedException)
+        {
+            throw new MediaStorageUnavailableException();
+        }
+        catch (AggregateException failure) when (BlobStoreFailures.AreAll(failure))
+        {
+            throw new MediaStorageUnavailableException();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
             throw new MediaStorageUnavailableException();
         }
     }
@@ -94,6 +143,10 @@ internal sealed class AzureBlobMediaStaging(BlobServiceClient service) : IMediaS
         {
             throw new MediaStorageUnavailableException();
         }
+        catch (AggregateException failure) when (BlobStoreFailures.AreAll(failure))
+        {
+            throw new MediaStorageUnavailableException();
+        }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new MediaStorageUnavailableException();
@@ -108,6 +161,10 @@ internal sealed class AzureBlobMediaStaging(BlobServiceClient service) : IMediaS
             return properties.Value.Metadata.TryGetValue(UploadMark, out var kept) && kept == mark;
         }
         catch (RequestFailedException)
+        {
+            throw new MediaStorageUnavailableException();
+        }
+        catch (AggregateException failure) when (BlobStoreFailures.AreAll(failure))
         {
             throw new MediaStorageUnavailableException();
         }

@@ -8,13 +8,23 @@ namespace PantryPress.Domain.Modules.Media.Gateways;
 /// named by its site's id and its own (<see cref="MediaAsset.OriginalBlobName"/>) and nothing else, so no file name and no
 /// request ever chooses where bytes land, and one site's files are found under its own folder alone (tenancy.md rule 8).
 /// <para>
-/// Writes and removes only. Reading a staged file is the scan's (PP6.3), which moves it into the originals once it passes.
-/// What is staged and never moved on - a save that failed after its file landed, a photo never scanned - is removed by the
-/// store's own rule after <see cref="MediaStorage.StagingRetentionDays"/> days, so staging never keeps a file for good.
+/// Only the scan reads a staged file (PP6.3), to copy it into the originals once it passes. What is staged and never moved on
+/// - a save that failed after its file landed, a photo never scanned - is removed by the store's own rule after
+/// <see cref="MediaStorage.StagingRetentionDays"/> days, so staging never keeps a file for good.
 /// </para>
 /// </summary>
 internal interface IMediaStaging
 {
+    /// <summary>
+    /// Opens <paramref name="asset"/>'s staged file on <paramref name="site"/> for reading, once, from its start (PP6.3) - always
+    /// the entered site, which only the Media data layers pass. With <paramref name="expectedVersion"/>, only that version of
+    /// the file: one written since is <see cref="StagedFileState.Changed"/>, so what is read is exactly what a scan result was
+    /// about. A file gone since may answer either <see cref="StagedFileState.Missing"/> or Changed (Azurite says the second):
+    /// the gate waits on Changed, and its next look finds the file missing. The caller disposes the stream. The store's own
+    /// failure is <see cref="MediaStorageUnavailableException"/>.
+    /// </summary>
+    Task<StagedFileRead> OpenAsync(SiteId site, MediaAssetId asset, string? expectedVersion, CancellationToken cancellationToken);
+
     /// <summary>
     /// Writes <paramref name="content"/>, read once to its end, as <paramref name="asset"/>'s staged file on
     /// <paramref name="site"/> - always the entered site, which only <c>MediaUploadDataLayer</c> passes. Never replaces a

@@ -8,6 +8,11 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 5.10"
     }
+    # For what azurerm does not cover: Defender for Storage's malware scanning filters (PP6.3).
+    azapi = {
+      source  = "Azure/azapi"
+      version = "~> 2.5"
+    }
     random = {
       source  = "hashicorp/random"
       version = "~> 3.9"
@@ -31,4 +36,8 @@ provider "azurerm" {
   }
   subscription_id     = var.subscription_id
   storage_use_azuread = true
+}
+
+provider "azapi" {
+  subscription_id = var.subscription_id
 }

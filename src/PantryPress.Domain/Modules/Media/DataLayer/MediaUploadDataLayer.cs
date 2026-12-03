@@ -80,16 +80,18 @@ internal sealed class MediaUploadDataLayer(
     }
 
     /// <summary>
-    /// Saves a new photo's row (PP6.2), once: an attempt run again after a commit that landed finds the row already there
-    /// and adds nothing, so the save is safe to retry with the same id.
+    /// Saves a new photo's row (PP6.2), once, with whatever <paramref name="stageWithRow"/> stages beside it in the same
+    /// commit - the scan's message (PP6.3): an attempt run again after a commit that landed finds the row already there and
+    /// adds nothing, neither row nor message, so the save is safe to retry with the same id.
     /// </summary>
-    public Task AddAsync(MediaAsset asset, CancellationToken cancellationToken) =>
+    public Task AddAsync(MediaAsset asset, Action stageWithRow, CancellationToken cancellationToken) =>
         unitOfWork.RunAsync(
             async token =>
             {
                 if (await assets.FindAsync(asset.Id, token) is null)
                 {
                     assets.StageAdded(asset);
+                    stageWithRow();
                 }
             },
             cancellationToken);

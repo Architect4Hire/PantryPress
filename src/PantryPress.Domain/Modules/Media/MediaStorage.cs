@@ -6,8 +6,17 @@ namespace PantryPress.Domain.Modules.Media;
 /// </summary>
 internal static class MediaStorage
 {
-    /// <summary>Uploads waiting for their scan (PP6.2). Nothing here is ever served or kept for good.</summary>
+    /// <summary>
+    /// Uploads waiting for their scan (PP6.2). Nothing here is ever served or kept for good, and it is the one container the
+    /// malware scan looks in (PP6.3): the Terraform excludes every other container from Defender's scanning.
+    /// </summary>
     public const string StagingContainer = "media-staging";
+
+    /// <summary>
+    /// Originals the scan has passed (PP6.3), each the bytes exactly as uploaded under <see cref="MediaAsset.OriginalBlobName"/>,
+    /// written once and never replaced. Private and never served: what readers are sent is made from them (PP6.5).
+    /// </summary>
+    public const string OriginalsContainer = "media-originals";
 
     /// <summary>
     /// How long a file may wait in staging before the store removes it by its own rule (Terraform's lifecycle policy): a week,

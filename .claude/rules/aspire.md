@@ -7,12 +7,15 @@
   database (PP2.12): it resolves each request's site from its Host
   through the host map in Redis, reading the database only on a miss. ApiService references Redis too, because creating a
   site refreshes the map. Both connect through `AddCacheConnection` (ServiceDefaults), which never waits for Redis and adds
-  no readiness check for it: each host carries on without the cache. ApiService alone references `blobs` and waits for it
-  (PP6.2): it stages photo uploads in the `media-staging` container, which the AppHost declares (`AddBlobContainer`) so the
-  emulator creates it, as the Terraform does in Azure. Its blob client adds no readiness check either - storage being away
-  fails an upload, never every admin route - and sets its own retries and timeout, because ServiceDefaults' HTTP resilience
-  never reaches the Azure SDK's pipeline. Azurite has no lifecycle rules, so a local staging container is never emptied. Locally a site answers at `{slug}.localhost` on the
-  Site resource's port (SITE-009).
+  no readiness check for it: each host carries on without the cache. ApiService and the Worker reference `blobs` and wait
+  for it, and nothing else does: ApiService stages photo uploads in `media-staging` (PP6.2), and the Worker runs the
+  malware scan gate, reading staging and keeping originals in `media-originals` (PP6.3). The AppHost declares both
+  containers (`AddBlobContainer`) so the emulator creates them, as the Terraform does in Azure. Neither blob client adds a
+  readiness check - storage being away fails an upload or delays a scan, never every admin route or the Worker's other
+  work - and each sets its own retries and timeout, because ServiceDefaults' HTTP resilience never reaches the Azure SDK's
+  pipeline. Azurite has no lifecycle rules, so a local staging container is never emptied, and no Defender, so the Worker
+  uses its Development-only stand-in scanner (EICAR) locally. Locally a site answers at `{slug}.localhost` on the Site
+  resource's port (SITE-009).
 - The development seed (PP3.9a) is local Development only, three ways: the AppHost declares the `dev-seed-password`
   parameter inside its local-Development branch alone, so it is in no manifest and no IaC; the migration job registers
   the seeder that does nothing - and none of what seeding needs - outside Development; and that job refuses to start

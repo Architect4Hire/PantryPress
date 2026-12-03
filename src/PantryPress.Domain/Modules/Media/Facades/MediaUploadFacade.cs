@@ -1,4 +1,5 @@
 using FluentValidation;
+using PantryPress.Domain.Managers.Outbox;
 using PantryPress.Domain.Managers.Results;
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Managers.Time;
@@ -16,12 +17,14 @@ namespace PantryPress.Domain.Modules.Media.Facades;
 /// the file to staging and, only once it is all there, the row - so no row ever names a file that is not whole. A save that
 /// fails takes the file back out, unless the row turns out to be there after all (a commit that landed and lost its
 /// answer). A crash between the two leaves a file no row names, which the store removes after a week
-/// (<see cref="MediaStorage.StagingRetentionDays"/>). Nothing is audited or sent through the outbox: an upload changes nothing
-/// a reader sees, and a staged photo is no use to anyone until it is scanned.
+/// (<see cref="MediaStorage.StagingRetentionDays"/>). The row's save also stages the scan's message (PP6.3), which is the
+/// one thing sent through the outbox. Nothing is audited: an upload changes nothing a reader sees, and a staged photo is no
+/// use to anyone until it is scanned.
 /// </remarks>
 internal sealed class MediaUploadFacade(
     IValidator<MediaUploadRequest> validator,
     MediaUploadDataLayer data,
+    IOutbox outbox,
     ISiteContext siteContext,
     IClock clock) : IMediaUploadFacade
 {
@@ -90,9 +93,14 @@ internal sealed class MediaUploadFacade(
         };
 
         // Not cancelled with the request once the file is whole: a caller who goes away now leaves a photo, not half of one.
+        // The scan is looked for with the row's own commit (PP6.3), so a saved photo is always looked at and an unsaved one
+        // never is; held for a few seconds, since the scan has only just begun.
         try
         {
-            await data.AddAsync(asset, CancellationToken.None);
+            await data.AddAsync(
+                asset,
+                () => outbox.Enqueue(new MediaScanDueMessage(asset.Id.Value), SiteScope.Current, now + MediaScanning.FirstLook),
+                CancellationToken.None);
         }
         catch
         {

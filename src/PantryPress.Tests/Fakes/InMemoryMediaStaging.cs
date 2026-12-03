@@ -75,4 +75,43 @@ internal sealed class InMemoryMediaStaging : IMediaStaging
         _files.TryRemove(MediaAsset.OriginalBlobName(site, asset), out _);
         return Task.CompletedTask;
     }
+
+    /// <summary>The next open fails as the store's own failure does.</summary>
+    public bool FailNextOpen { get; set; }
+
+    /// <summary>
+    /// A file's version, as the real store's ETag: the same until <see cref="Replace"/> writes it again. A file staged through
+    /// <see cref="StageAsync"/> is at its first version.
+    /// </summary>
+    public string VersionOf(SiteId site, MediaAssetId asset) =>
+        _versions.GetValueOrDefault(MediaAsset.OriginalBlobName(site, asset), 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Writes a staged file again, as nothing in PantryPress does: its version moves on.</summary>
+    public void Replace(SiteId site, MediaAssetId asset, byte[] bytes)
+    {
+        var name = MediaAsset.OriginalBlobName(site, asset);
+        _files[name] = bytes;
+        _versions.AddOrUpdate(name, 2, (_, version) => version + 1);
+    }
+
+    private readonly ConcurrentDictionary<string, int> _versions = new(StringComparer.Ordinal);
+
+    public Task<StagedFileRead> OpenAsync(SiteId site, MediaAssetId asset, string? expectedVersion, CancellationToken cancellationToken)
+    {
+        if (FailNextOpen)
+        {
+            FailNextOpen = false;
+            throw new MediaStorageUnavailableException();
+        }
+
+        if (!_files.TryGetValue(MediaAsset.OriginalBlobName(site, asset), out var bytes))
+        {
+            return Task.FromResult(StagedFileRead.Missing);
+        }
+
+        var version = VersionOf(site, asset);
+        return Task.FromResult(expectedVersion is not null && expectedVersion != version
+            ? StagedFileRead.Changed
+            : StagedFileRead.Opened(new MemoryStream(bytes, writable: false), version));
+    }
 }

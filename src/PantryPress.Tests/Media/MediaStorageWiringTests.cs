@@ -3,9 +3,10 @@ using PantryPress.Domain.Modules.Media;
 
 namespace PantryPress.Tests.Media;
 
-// PP6.2 (external.md): blob storage is one provider behind one gateway. Only Media's Gateways/ name the storage SDK, and only
-// ApiService registers its client; and the staging container and how long it keeps a file are the same in the code, the
-// AppHost that declares it locally, and the Terraform that declares it in Azure, which are kept in step by hand (OPS-001).
+// PP6.2, PP6.3 (external.md): blob storage is one provider behind Media's gateways. Only those gateways name the storage SDK,
+// and only ApiService and the Worker register its client; the containers and how long staging keeps a file are the same in
+// the code, the AppHost that declares them locally, and the Terraform that declares them in Azure, which are kept in step by
+// hand (OPS-001). Defender's scan result is believed because no PantryPress identity, and no PantryPress code, can write it.
 public sealed partial class MediaStorageWiringTests
 {
     private static readonly string Source = DomainSource.Project.Parent!.FullName;
@@ -14,13 +15,20 @@ public sealed partial class MediaStorageWiringTests
     private static readonly string[] Allowed =
     [
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaStaging.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaOriginals.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "DefenderMediaScanVerdicts.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "DevelopmentMediaScanVerdicts.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "BlobReadStream.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "BlobStoreFailures.cs"),
         Path.Combine("PantryPress.ApiService", "Program.cs"),
+        Path.Combine("PantryPress.Worker", "Program.cs"),
     ];
 
     private static readonly Dictionary<string, string> Packages = new(StringComparer.OrdinalIgnoreCase)
     {
         [Path.Combine("PantryPress.Domain", "PantryPress.Domain.csproj")] = "Azure.Storage.Blobs",
         [Path.Combine("PantryPress.ApiService", "PantryPress.ApiService.csproj")] = "Aspire.Azure.Storage.Blobs",
+        [Path.Combine("PantryPress.Worker", "PantryPress.Worker.csproj")] = "Aspire.Azure.Storage.Blobs",
     };
 
     [Fact]
@@ -76,17 +84,72 @@ public sealed partial class MediaStorageWiringTests
         Assert.Equal(storage, StorageCode().IsMatch(code));
 
     [Fact]
-    public void The_apphost_declares_the_staging_container_and_hands_it_to_the_api()
+    public void The_apphost_declares_both_containers_and_hands_the_store_to_the_api_and_the_worker()
     {
         var appHost = File.ReadAllText(Path.Combine(Source, "PantryPress.AppHost", "AppHost.cs"));
 
         Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.StagingContainer}\")", appHost, StringComparison.Ordinal);
+        Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.OriginalsContainer}\")", appHost, StringComparison.Ordinal);
 
-        // ApiService alone holds the reference: the public site and the gateway never reach the store.
-        Assert.Single(Regex.Matches(appHost, @"\.WithReference\(blobs\)"));
-        var api = ProjectDeclaration().Matches(appHost).Single(m => m.Groups["name"].Value == "apiservice").Value;
-        Assert.Contains(".WithReference(blobs)", api, StringComparison.Ordinal);
+        // ApiService (uploads) and the Worker (the scan) hold the reference and wait for it: the public site and the gateway
+        // never reach the store.
+        Assert.Equal(2, Regex.Matches(appHost, @"\.WithReference\(blobs\)").Count);
+        foreach (var name in new[] { "apiservice", "worker" })
+        {
+            var project = ProjectDeclaration().Matches(appHost).Single(m => m.Groups["name"].Value == name).Value;
+            Assert.Contains(".WithReference(blobs)", project, StringComparison.Ordinal);
+            Assert.Contains(".WaitFor(blobs)", project, StringComparison.Ordinal);
+        }
     }
+
+    // The stand-in scanner is a developer's machine's alone: the Worker registers it only in Development (and the stand-in
+    // answers only against the emulator's account), so a deployed Worker reads Defender's result.
+    [Fact]
+    public void The_worker_uses_the_stand_in_scanner_in_development_alone()
+    {
+        var program = File.ReadAllText(Path.Combine(Source, "PantryPress.Worker", "Program.cs"));
+
+        Assert.Single(Regex.Matches(program, @"AddMediaScanning\("));
+        Assert.Contains(
+            "builder.Services.AddMediaScanning(useDevelopmentScanner: builder.Environment.IsDevelopment());",
+            program,
+            StringComparison.Ordinal);
+        Assert.Contains("settings => settings.DisableHealthChecks = true", program, StringComparison.Ordinal);
+    }
+
+    // Defender's result tag is believed because nothing PantryPress runs can write one (DefenderMediaScanVerdicts): no code
+    // sets a blob's tags, on an upload or after it.
+    [Fact]
+    public void No_code_writes_a_blob_tag()
+    {
+        var scanned = 0;
+        foreach (var project in new DirectoryInfo(Source).GetDirectories("PantryPress.*").Where(d => d.Name != "PantryPress.Tests"))
+        {
+            var generated = new[] { Path.Combine(project.FullName, "bin"), Path.Combine(project.FullName, "obj") };
+            foreach (var file in project.EnumerateFiles("*.cs", SearchOption.AllDirectories)
+                .Where(f => !generated.Any(g => f.FullName.StartsWith(g + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))))
+            {
+                scanned++;
+                Assert.False(
+                    TagWrite().IsMatch(File.ReadAllText(file.FullName)),
+                    $"{Path.GetRelativePath(Source, file.FullName)} writes a blob tag; only Defender may.");
+            }
+        }
+
+        Assert.True(scanned > 100, "The scan found too few source files to be looking in the right place.");
+    }
+
+    [Theory]
+    [InlineData("await blob.SetTagsAsync(tags);", true)]
+    [InlineData("blob.SetTags(tags);", true)]
+    [InlineData("new BlobUploadOptions { Tags = tags }", true)]
+    [InlineData("options.Tags = new Dictionary<string, string>();", true)]
+    [InlineData("CopySourceTagsMode = BlobCopySourceTagsMode.Copy", true)]
+    [InlineData("request.Headers.Add(\"x-ms-tags\", \"a=b\");", true)]
+    [InlineData("var tags = (await blob.GetTagsAsync(cancellationToken: token)).Value.Tags;", false)]
+    [InlineData("tags.TryGetValue(ResultTag, out var result)", false)]
+    public void The_tag_scan_sees_a_write_and_not_a_read(string code, bool write) =>
+        Assert.Equal(write, TagWrite().IsMatch(code));
 
     [Fact]
     public void The_terraform_declares_the_staging_container_private_and_empties_it_after_the_same_week()
@@ -96,22 +159,33 @@ public sealed partial class MediaStorageWiringTests
         var containers = ContainerList().Match(storage);
         Assert.True(containers.Success);
         Assert.Contains($"\"{MediaStorage.StagingContainer}\"", containers.Value, StringComparison.Ordinal);
+        Assert.Contains($"\"{MediaStorage.OriginalsContainer}\"", containers.Value, StringComparison.Ordinal);
+        Assert.Contains("for_each = toset(local.blob_containers)", storage, StringComparison.Ordinal);
         Assert.Contains("container_access_type = \"private\"", storage, StringComparison.Ordinal);
 
         // The account itself: no key to leak, and nothing in it may ever be made public.
         Assert.Contains("shared_access_key_enabled       = false", storage, StringComparison.Ordinal);
         Assert.Contains("allow_nested_items_to_be_public = false", storage, StringComparison.Ordinal);
 
-        // Who reaches staging: ApiService writes it, the Worker (the scan, PP6.3) keeps the account, and the public site
-        // reads page data alone - never an unscanned upload.
+        // Who reaches staging: ApiService writes it, the Worker (the scan, PP6.3) reads it and keeps the originals, and the
+        // public site reads page data alone - never an unscanned upload or an original. No app reaches the whole account.
         var access = AccessMap().Match(storage);
         Assert.True(access.Success, "storage.tf has no per-container access map.");
         Assert.Contains(
             $"{{ app = \"apiservice\", container = \"{MediaStorage.StagingContainer}\", role = \"Storage Blob Data Contributor\" }}",
             access.Value,
             StringComparison.Ordinal);
+        foreach (var container in new[] { MediaStorage.StagingContainer, MediaStorage.OriginalsContainer })
+        {
+            Assert.Contains(
+                $"{{ app = \"worker\", container = \"{container}\", role = \"Storage Blob Data Contributor\" }}",
+                access.Value,
+                StringComparison.Ordinal);
+        }
+
         Assert.Contains("{ app = \"site\", container = \"pagedata\", role = \"Storage Blob Data Reader\" }", access.Value, StringComparison.Ordinal);
         Assert.DoesNotContain("app = \"site\", container = \"media", access.Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("scope                = azurerm_storage_account.pantrypress.id", storage, StringComparison.Ordinal);
 
         var rule = StagingRule().Match(storage);
         Assert.True(rule.Success, "storage.tf has no lifecycle rule for staged uploads.");
@@ -122,14 +196,71 @@ public sealed partial class MediaStorageWiringTests
             StringComparison.Ordinal);
     }
 
+    // PP6.3: Defender scans uploads in staging and nothing else, writes its result into tags, removes nothing itself, and has a
+    // cap; and the result is believed because no PantryPress identity can write a tag - the Worker's tag role reads, on
+    // staging alone, and no role anywhere in the Terraform writes tags or is Storage Blob Data Owner.
+    [Fact]
+    public void The_terraform_scans_staging_alone_and_no_app_can_write_the_result()
+    {
+        var folder = Path.Combine(Source, "..", "docs", "infrastructure", "terraform", "pantrypress");
+        var storage = File.ReadAllText(Path.Combine(folder, "storage.tf"));
+
+        var scanning = ScanningSettings().Match(storage);
+        Assert.True(scanning.Success, "storage.tf does not enable Defender's malware scanning.");
+        foreach (var setting in new[]
+        {
+            "type      = \"Microsoft.Security/defenderForStorageSettings@2026-09-01\"",
+            "parent_id = azurerm_storage_account.pantrypress.id",
+            "isEnabled     = true",
+            "capGBPerMonth = 1000",
+            $"excludeBlobsWithPrefix = [for container in local.blob_containers : \"${{container}}/\" if container != \"{MediaStorage.StagingContainer}\"]",
+            "blobScanResultsOptions = \"BlobIndexTags\"",
+            "automatedResponse      = \"None\"",
+        })
+        {
+            Assert.Contains(setting, scanning.Value, StringComparison.Ordinal);
+        }
+
+        Assert.Contains(
+            "data_actions = [\"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/read\"]",
+            storage,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"scope              = azurerm_storage_container.pantrypress[\"{MediaStorage.StagingContainer}\"].id",
+            storage,
+            StringComparison.Ordinal);
+        var reader = TagReaderAssignment().Match(storage);
+        Assert.True(reader.Success, "storage.tf assigns no tag reader.");
+        Assert.Contains("principal_id       = azurerm_user_assigned_identity.app[\"worker\"].principal_id", reader.Value, StringComparison.Ordinal);
+        Assert.Contains("    actions      = []", storage, StringComparison.Ordinal);
+
+        foreach (var file in Directory.EnumerateFiles(folder, "*.tf", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("Storage Blob Data Owner", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("tags/write", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("blobs/*", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Microsoft.Storage/*", text, StringComparison.Ordinal);
+        }
+    }
+
     [GeneratedRegex(@"\bAzure\.(?:Storage|Core|Identity)\b|\busing Azure(?:\.\w+)*;|\bRequestFailedException\b|\bBlob(?:Service|Container)?Client\b|\bAdd(?:Keyed)?AzureBlob\w*")]
     private static partial Regex StorageCode();
+
+    [GeneratedRegex(@"\bSetTags(?:Async)?\b|\bTags\s*=(?!=)|\bCopySourceTags\w*|(?i:x-ms-tags)")]
+    private static partial Regex TagWrite();
+
+    [GeneratedRegex(@"resource ""azurerm_role_assignment"" ""worker_scan_results"" \{[\s\S]*?\n\}")]
+    private static partial Regex TagReaderAssignment();
 
     [GeneratedRegex(@"Include=""[^""]*Azure\.Storage[^""]*""")]
     private static partial Regex StoragePackage();
 
-    [GeneratedRegex(@"for_each = toset\(\[[^\]]*\]\)")]
+    [GeneratedRegex(@"blob_containers = \[[^\]]*\]")]
     private static partial Regex ContainerList();
+
+    [GeneratedRegex(@"resource ""azapi_resource"" ""malware_scanning"" \{[\s\S]*?\n\}")]
+    private static partial Regex ScanningSettings();
 
     [GeneratedRegex(@"name\s+= ""expire-staged-uploads""[\s\S]*?\n  \}")]
     private static partial Regex StagingRule();

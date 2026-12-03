@@ -39,6 +39,10 @@ var blobs = storage.AddBlobs("blobs");
 // creates it; in Azure the Terraform does (storage.tf), with the rule that removes what waits longer than a week.
 storage.AddBlobContainer("media-staging");
 
+// A photo the scan passed is kept here as its original, private, under the same name (PP6.3). Locally no Defender scans
+// Azurite, so the Worker's development stand-in decides instead.
+storage.AddBlobContainer("media-originals");
+
 // The migration service applies migrations once the database exists (waiting on the database also waits on the
 // server), then exits. It has no endpoints: its exit code is its health signal. Everything else starts only after it
 // finishes with exit code 0 (OPS-003); a failed run leaves dependents unstarted. Other references arrive with their
@@ -93,10 +97,13 @@ var site = builder.AddProject<Projects.PantryPress_Site>("site")
     .WaitFor(redis)
     .WaitForCompletion(migrations);
 // The Worker delivers the transactional outbox - account email included (PP1.10b) - and sweeps expired rows (PP1.10), so
-// it needs the database; like the API, it starts only once the migrations are in.
+// it needs the database; like the API, it starts only once the migrations are in. It runs the malware scan gate (PP6.3),
+// reading staged uploads and keeping the originals, so it holds the blob reference too.
 var worker = builder.AddProject<Projects.PantryPress_Worker>("worker")
     .WithReference(db)
+    .WithReference(blobs)
     .WithHttpHealthCheck("/health")
+    .WaitFor(blobs)
     .WaitForCompletion(migrations);
 // The gateway forwards the admin app's /api/v1 calls to ApiService (PP1.5), so it needs the reference for service
 // discovery and reports whether the API is reachable in its own /health. It does not wait for the API: an API restart
