@@ -51,8 +51,8 @@ public interface IPostsFacade
 
     /// <summary>
     /// The site's posts, most recently edited first, a page at a time: the posts that are not deleted, or the trash,
-    /// narrowed by status, by whether the caller is their author, and by words in the title, all at once. An Author's list
-    /// holds only their own posts whatever they ask for.
+    /// narrowed by status, by where they stand with the blog's reviewers, by whether the caller is their author, and by
+    /// words in the title, all at once. An Author's list holds only their own posts whatever they ask for.
     /// </summary>
     Task<Result<PostSummaryPage>> ListAsync(
         AccountId account,
@@ -221,6 +221,9 @@ public sealed record UpdatePostRequest(string? Version, PostContent? Content);
 /// <param name="Status">Only the posts with this status; none for any status.</param>
 /// <param name="Mine">True for only the posts the caller is the author of; none or false for the blog's.</param>
 /// <param name="Search">Text the title contains, as typed, ignoring case and accents, up to 100 characters.</param>
+/// <param name="Review">
+/// Only the posts at this point with the blog's reviewers (PP5.17): <c>submitted</c> is a reviewer's queue. None for any.
+/// </param>
 public sealed record ListPostsQuery(
     int? Limit,
     string? Cursor,

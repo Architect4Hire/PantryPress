@@ -12,6 +12,7 @@ import {
   type PostContent,
   type PostDetail,
   type PostPublished,
+  type PostPutBackAddress,
   type PostReadiness,
   type PostReadinessItem,
   type PostRevisionComparison,
@@ -313,9 +314,34 @@ class FakePosts {
       },
     );
   };
-  restore = () => {
+  /** What each put-back asked for the address (PP5.21): nothing, or `{ derive: true }`. */
+  readonly putBacks: (PostPutBackAddress | undefined)[] = [];
+  putBackAnswers: ApiResult<PostDetail>[] = [];
+  /** The post the put-back answers with, which is where the post then is. */
+  putBackTo: PostDetail = postDetail({ deletedAt: null });
+  readonly deletes: { id: string; key: string }[] = [];
+  deleteAnswers: ApiResult<void>[] = [];
+  restore = (_slug: string, _id: string, _key: string, address?: PostPutBackAddress) => {
     this.restored++;
-    this.getAnswer = { ok: true, status: 200, value: postDetail({ deletedAt: null }) };
+    this.putBacks.push(address);
+    const answer = this.putBackAnswers.shift();
+    if (answer !== undefined) {
+      return Promise.resolve(answer);
+    }
+    this.getAnswer = { ok: true, status: 200, value: this.putBackTo };
+    return Promise.resolve({ ok: true as const, status: 200, value: this.putBackTo });
+  };
+  delete = (_slug: string, id: string, key: string) => {
+    this.deletes.push({ id, key });
+    const answer = this.deleteAnswers.shift();
+    if (answer !== undefined) {
+      return Promise.resolve(answer);
+    }
+    this.getAnswer = {
+      ok: true,
+      status: 200,
+      value: postDetail({ deletedAt: '2026-11-27T09:00:00Z' }),
+    };
     return Promise.resolve({ ok: true as const, status: 204, value: undefined });
   };
   allPostAuthors = (): Promise<ApiResult<readonly PostAuthor[]>> => {
@@ -724,6 +750,89 @@ describe('the post editor (PP5.11)', () => {
     expect(page.input('Title').readOnly).toBe(false);
   });
 
+  // PP5.22: deleting from the editor, which asks first and then leaves the post on screen read-only.
+  it('asks before deleting, and does nothing when the question is cancelled', async () => {
+    const page = await open(EDITOR_URL);
+    page.button('Delete').click();
+    await page.settle();
+
+    const question = page.root().querySelector('dialog[open]');
+    expect(question?.textContent).toContain('Move this post to the trash?');
+    page.button('Cancel', question as ParentNode).click();
+    await page.settle();
+
+    expect(page.posts.deletes).toEqual([]);
+    expect(page.input('Title').readOnly).toBe(false);
+  });
+
+  it('moves the post to the trash, says so with Undo, and holds it read-only', async () => {
+    const page = await open(EDITOR_URL);
+    page.button('Delete').click();
+    await page.settle();
+    page.button('Move to trash', page.root().querySelector('dialog[open]') as ParentNode).click();
+    await page.settle();
+
+    expect(page.posts.deletes[0]?.id).toBe(POST_ID);
+    expect(page.posts.deletes[0]?.key).toMatch(/^post-delete-/);
+    expect(page.notices()[0]).toContain('This post is in the trash');
+    expect(page.input('Title').readOnly).toBe(true);
+    // The header's Delete has gone with the post, so focus is on the one way back.
+    expect(document.activeElement?.textContent?.trim()).toBe('Put it back');
+
+    const toast = TestBed.inject(PpToaster).toasts().at(-1)!;
+    expect(toast.message).toBe('“Apple pie” is in the trash.');
+    expect(toast.action?.label).toBe('Undo');
+  });
+
+  it('tells a post readers can see to be taken down first, and deletes nothing', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = { ok: true, status: 200, value: postDetail({ status: 'published' }) };
+    });
+    page.button('Delete').click();
+    await page.settle();
+
+    const question = page.root().querySelector('dialog[open]');
+    expect(question?.textContent).toContain('Take this post down first');
+    expect(question?.textContent).toContain('Readers can see this post.');
+    page.button('See what to do', question as ParentNode).click();
+    await page.settle();
+
+    // The question hands over to the panel that takes a post down (PP5.14), and nothing was deleted.
+    expect(page.posts.deletes).toEqual([]);
+    expect(page.root().querySelector('ppa-post-publish-panel')).not.toBeNull();
+  });
+
+  // PP5.21: its own address went while it was in the trash, so the notice says why and offers the one way back.
+  it('puts a post back at a new address when its own has gone, and says where it landed', async () => {
+    const page = await open(EDITOR_URL, (posts) => {
+      posts.getAnswer = {
+        ok: true,
+        status: 200,
+        value: postDetail({ deletedAt: '2026-11-27T09:00:00Z' }),
+      };
+      posts.putBackAnswers.push({
+        ok: false,
+        problem: { status: 409, code: 'post-slug-taken', title: 'Another post has it.' },
+      });
+      posts.putBackTo = postDetail({ deletedAt: null, slug: 'apple-pie-2' });
+    });
+
+    page.button('Put it back').click();
+    await page.settle();
+    expect(page.notices()[0]).toContain("This post's web address isn't free any more");
+    // One notice says why and offers the way on, so the refusal is not said twice.
+    expect(page.notices().filter((said) => said?.includes('isn’t free') === true)).toHaveLength(0);
+
+    page.button('Put it back at a new address').click();
+    await page.settle();
+
+    expect(page.posts.putBacks).toEqual([undefined, { derive: true }]);
+    expect(page.input('Title').readOnly).toBe(false);
+    expect(TestBed.inject(PpToaster).toasts().at(-1)?.message).toBe(
+      'This post is back, at /apple-pie-2/.',
+    );
+  });
+
   it('asks before leaving with a change not saved, and stays unless told to go', async () => {
     const page = await open(EDITOR_URL, (posts) => {
       for (let i = 0; i < 20; i++) {
@@ -983,6 +1092,30 @@ describe('who a post is by, in the editor (PP5.20, POST-004)', () => {
     );
   });
 
+  it('passes axe with the delete question and the trash notice showing (PP5.22)', async () => {
+    const page = await open(EDITOR_URL);
+    page.button('Delete').click();
+    await page.settle();
+
+    const tags = {
+      type: 'tag' as const,
+      values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+    };
+    const asked = await axe.run(page.root(), {
+      runOnly: tags,
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(asked.violations.map((v) => v.id)).toEqual([]);
+
+    page.button('Move to trash', page.root().querySelector('dialog[open]') as ParentNode).click();
+    await page.settle();
+    const trashed = await axe.run(page.root(), {
+      runOnly: tags,
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(trashed.violations.map((v) => v.id)).toEqual([]);
+  });
+
   it('passes axe with the picker showing (contrast is the browser run’s)', async () => {
     const page = await open(EDITOR_URL);
     const results = await axe.run(page.main(), {
@@ -1232,7 +1365,7 @@ describe('the posts list (PP5.11)', () => {
 
   it('says when there are none, and when they could not be read', async () => {
     const empty = await open('/dashboard/sites/apple-pie/posts');
-    expect(empty.main().textContent).toContain('No posts yet');
+    expect(empty.main().textContent).toContain('Nothing here yet');
     TestBed.resetTestingModule();
 
     const failed = await open('/dashboard/sites/apple-pie/posts', (posts) => {

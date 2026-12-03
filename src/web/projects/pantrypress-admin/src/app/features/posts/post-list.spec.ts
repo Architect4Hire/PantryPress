@@ -211,6 +211,9 @@ async function open(
       await harness.fixture.whenStable();
       harness.fixture.detectChanges();
     }
+    // What a question left to say is said after its close has run (PP5.22), so the timers are let out too.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    harness.fixture.detectChanges();
   };
   await router.navigateByUrl(url);
   await settle();
@@ -302,10 +305,11 @@ describe('the post list (PP5.11, PP5.18, PP5.22)', () => {
   it('gives an editor the reviewer queue, and names who each post is by', async () => {
     const view = await open(POSTS, { role: 'editor' });
     expect(view.tabs()).toEqual(['All posts', 'Waiting for review', 'Trash']);
-    // The dot between them is drawn in CSS, so it is seen and not read out.
+    // The dot between them is a character of its own, hidden from what is read out, and spaced by its margin - so the
+    // DOM text has no spaces around it and a screen reader reads the date straight into the name.
     expect(view.metas()).toEqual([
-      'Edited Nov 14, 2026by Sam Crumb',
-      'Edited Nov 14, 2026by Robin Baker',
+      'Edited Nov 14, 2026·by Sam Crumb',
+      'Edited Nov 14, 2026·by Robin Baker',
     ]);
   });
 
@@ -345,7 +349,7 @@ describe('the post list (PP5.11, PP5.18, PP5.22)', () => {
   it('says so when a search matches nothing, and offers to clear it', async () => {
     const view = await open(`${POSTS}?q=nothing`, { prepare: (p) => p.listCalls.answer(page([])) });
     expect(view.main().textContent).toContain('No posts match');
-    await view.press(view.button('Clear the search'));
+    await view.press(view.button('Show all posts'));
     expect(view.url()).toBe(POSTS);
   });
 
@@ -427,7 +431,7 @@ describe('the post list (PP5.11, PP5.18, PP5.22)', () => {
         [...(view.dialog()?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href')),
       ).toEqual([`${POSTS}/p3`]);
       expect(view.maybe('Move to trash')).toBeUndefined();
-      await view.press(view.dialogButton('Close'));
+      await view.press(view.dialogButton('Not now'));
       expect(view.posts.deleteCalls.made).toEqual([]);
     });
 
@@ -487,6 +491,60 @@ describe('the post list (PP5.11, PP5.18, PP5.22)', () => {
 
       expect(view.posts.restoreCalls.made[1]?.[3]).toEqual({ derive: true });
       expect(view.toasts[0]?.message).toBe('“Lemon tart” is back, at /lemon-tart-2/.');
+    });
+
+    // The Undo of a delete is the same request as the Trash tab's own, so a lost address asks the same question there.
+    it('asks the same question when a delete’s Undo finds the address gone', async () => {
+      const view = await open(POSTS, {
+        prepare: (p) => {
+          p.restoreCalls.answer(
+            refused(
+              409,
+              'post-slug-taken',
+              'Another post already uses that web address. Pick a different one.',
+            ),
+            { ok: true, status: 200, value: detail('lemon-tart-2') },
+          );
+        },
+      });
+      await view.press(view.button('Delete Lemon tart'));
+      await view.press(view.dialogButton('Move to trash'));
+      view.toasts[0]?.action?.run();
+      await view.settle();
+
+      expect(view.dialog()?.textContent).toContain('Put it back at another address?');
+      await view.press(view.dialogButton('Put it back'));
+      expect(view.posts.restoreCalls.made[1]?.[3]).toEqual({ derive: true });
+      expect(view.toasts.at(-1)?.message).toBe('“Lemon tart” is back, at /lemon-tart-2/.');
+    });
+
+    // A put-back the server settled refuses at its `slug` field, not with a code of its own (PP5.21): its title says
+    // the same thing for every refused field, so the field's own sentence is what is read out.
+    it('reads out what a settled address was refused for, not the title', async () => {
+      const view = await open(`${POSTS}?deleted=true`, {
+        prepare: (p) => {
+          p.listCalls.answer(page([trashed]));
+          p.restoreCalls.answer(
+            refused(
+              409,
+              'post-slug-taken',
+              'Another post already uses that web address. Pick a different one.',
+            ),
+            refused(400, 'validation-failed', 'Some of the details need another look.', {
+              slug: [
+                'Give this post a web address of its own: its old one and the hundred next to it are taken.',
+              ],
+            }),
+          );
+        },
+      });
+      await view.press(view.button('Put back Lemon tart'));
+      await view.press(view.dialogButton('Put it back'));
+
+      expect(view.toasts.at(-1)?.tone).toBe('danger');
+      expect(view.toasts.at(-1)?.message).toBe(
+        'Give this post a web address of its own: its old one and the hundred next to it are taken.',
+      );
     });
 
     it('leaves the post in the trash when the question is cancelled', async () => {

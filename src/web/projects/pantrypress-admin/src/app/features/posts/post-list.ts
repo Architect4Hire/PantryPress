@@ -27,6 +27,7 @@ import {
   PpTab,
   PpTabs,
   PpToaster,
+  type PpToastOptions,
 } from '@pantrypress/ui';
 import type { ApiProblem } from '../../core/api/api-problem';
 import { POST_SLUG_TAKEN_CODE, PostsClient, type PostSummary } from '../../core/posts/posts-client';
@@ -57,6 +58,9 @@ export function readPostFilters(params: ParamMap): PostListFilters {
   return { tab, search: params.get('q') ?? '' };
 }
 
+/** What a delete or a put-back left to say, once any question it was answered from has closed. */
+type Settled = { readonly toast: PpToastOptions; readonly left: boolean } | null;
+
 /** What the person is being asked about a post, and what saying yes would do. */
 type Question =
   /** Move it to the trash. */
@@ -65,6 +69,15 @@ type Question =
   | { readonly kind: 'take-down'; readonly post: PostSummary }
   /** Its own address is taken, so putting it back means taking a nearby one (PP5.21). */
   | { readonly kind: 'taken'; readonly post: PostSummary };
+
+/**
+ * What a refusal says at its fields, as one sentence, or null when it named none. A validation failure's own title is
+ * the same words whatever was wrong (`Error.Validation`), so the field's sentence is the only one worth reading out.
+ */
+function fieldMessages(problem: ApiProblem): string | null {
+  const said = Object.values(problem.errors ?? {}).flat();
+  return said.length > 0 ? said.join(' ') : null;
+}
 
 /** What a post readers see, or are about to, has to be done with before it is deleted (PP5.14, PP5.16). */
 const TAKE_DOWN: Readonly<Record<string, string>> = {
@@ -128,6 +141,8 @@ export class PostList {
   protected readonly asking = signal<Question | null>(null);
   protected readonly answering = signal(false);
   private asked = 0;
+  /** The Undo toast in view, so it never outlives the thing it would undo. */
+  private undoToast: number | null = null;
 
   protected readonly filters = signal<PostListFilters>(
     readPostFilters(this.route.snapshot.queryParamMap),
@@ -149,6 +164,26 @@ export class PostList {
     return asked === 'review' && !this.reviewer() ? 'all' : asked;
   });
   protected readonly searching = computed(() => this.filters().search.trim() !== '');
+
+  /** What the page says it is holding, which is not the same thing on every tab. */
+  protected readonly described = computed(() => {
+    switch (this.tab()) {
+      case 'review':
+        return 'Posts your writers have submitted, most recently edited first.';
+      case 'trash':
+        return 'Posts you have deleted. Every word is kept, and you can put them back.';
+      default:
+        return 'Your posts, most recently edited first.';
+    }
+  });
+
+  /**
+   * What clearing a refused or fruitless search is called: named after what it does, so it is never the search field's
+   * own "Clear search" under another name, and it says which list is coming back.
+   */
+  protected readonly showAllWords = computed(() =>
+    this.tab() === 'trash' ? 'Show everything in the trash' : 'Show all posts',
+  );
 
   /**
    * A reload after deleting or putting back says nothing of its own: the toast says what happened, and the one announcer
@@ -287,10 +322,12 @@ export class PostList {
           'the trash. Readers see nothing of it while it is in there.'
         );
       case 'take-down':
-        return TAKE_DOWN[question.post.status] ?? TAKE_DOWN['published'];
+        return isMissed(question.post, this.readAt())
+          ? 'Its time has passed and nothing was published. Cancel its time in the post, then delete it.'
+          : (TAKE_DOWN[question.post.status] ?? TAKE_DOWN['published']);
       case 'taken':
         return (
-          'Another post is at its web address now. This post can go back at a nearby address instead, and you can ' +
+          "This post's web address isn't free any more. It can go back at a nearby address instead, and you can " +
           'change that in the post afterwards.'
         );
       default:
@@ -312,57 +349,98 @@ export class PostList {
       return;
     }
     this.answering.set(true);
+    let settled: Settled = null;
     try {
-      if (question.kind === 'delete') {
-        await this.remove(slug, question.post);
-      } else if (question.kind === 'taken') {
-        await this.putBack(slug, question.post, { derive: true });
-      }
+      settled =
+        question.kind === 'delete'
+          ? await this.remove(slug, question.post)
+          : await this.putBack(slug, question.post, { derive: true });
     } finally {
       this.answering.set(false);
     }
     this.asking.set(null);
+    // The question closes first, and what it did is said after that close has run: while a modal is open the page
+    // behind it is inert, so neither the toast's own words nor a move of focus would land.
+    setTimeout(() => this.finish(settled));
   }
 
-  /** Put back, asking for nothing: its own address, which it keeps unless another post took it (PP5.21). */
+  /**
+   * Put back, asking for nothing: its own address, which it keeps unless it has gone since (PP5.21). No question was
+   * open, so what it did is said at once - unless it is the question about another address, which takes it from here.
+   */
   protected async askToPutBack(post: PostSummary): Promise<void> {
     const slug = this.site()?.slug ?? null;
     if (slug === null || this.working() !== null) {
       return;
     }
-    await this.putBack(slug, post);
+    this.finish(await this.putBack(slug, post));
   }
 
-  private async remove(slug: string, post: PostSummary): Promise<void> {
+  private async remove(slug: string, post: PostSummary): Promise<Settled> {
     if (this.working() !== null) {
-      return;
+      return null;
     }
+    this.dismissUndo();
     this.working.set(post.id);
     const result = await this.posts.delete(slug, post.id, this.key('delete'));
     this.working.set(null);
     if (!result.ok) {
-      if (!(await this.signedOut(result.problem))) {
-        // A post published or scheduled in another tab since this list was read says what to do, in the API's words.
-        this.toaster.show({ message: result.problem.title, tone: 'danger' });
-        await this.load(this.cursors(), true);
+      if (await this.signedOut(result.problem)) {
+        return null;
       }
-      return;
+      // A post published or scheduled in another tab since this list was read says what to do, in the API's words.
+      await this.load(this.cursors(), true);
+      return { toast: { message: result.problem.title, tone: 'danger' }, left: false };
     }
-    this.toaster.show({
-      message: `“${post.title}” is in the trash.`,
-      tone: 'success',
-      action: { label: 'Undo', run: () => void this.undo(slug, post) },
-    });
-    // The row has gone from this list; focus waits on the list, never on a button that is no longer there.
-    this.focusList();
     await this.load(this.cursors(), true);
+    return {
+      toast: {
+        message: `“${post.title}” is in the trash.`,
+        tone: 'success',
+        action: { label: 'Undo', run: () => void this.undo(slug, post) },
+      },
+      // The row has gone from this list; focus waits on the list, never on a button that is no longer there.
+      left: true,
+    };
   }
 
+  /** The Undo of a delete: the same put-back the Trash tab makes, said once it has answered. */
+  private async undo(slug: string, post: PostSummary): Promise<void> {
+    this.finish(await this.putBack(slug, post));
+  }
+
+  /** Says what a delete or a put-back did, once any question it was answered from has closed. */
+  private finish(settled: Settled): void {
+    if (settled === null) {
+      return;
+    }
+    const id = this.toaster.show(settled.toast);
+    if (settled.toast.action !== undefined) {
+      this.undoToast = id;
+    }
+    if (settled.left) {
+      this.focusList();
+    }
+  }
+
+  /** An Undo that has been overtaken says nothing: the toast goes before the next delete or put-back is asked for. */
+  private dismissUndo(): void {
+    if (this.undoToast !== null) {
+      this.toaster.dismiss(this.undoToast);
+      this.undoToast = null;
+    }
+  }
+
+  /**
+   * Puts the post back, asking for the address `address` says and reading every answer the one way: the Undo of a delete
+   * is the same request as the Trash tab's own, so one refusal gets one answer wherever it was pressed.
+   */
   private async putBack(
     slug: string,
     post: PostSummary,
     address?: { readonly derive: true },
-  ): Promise<void> {
+  ): Promise<Settled> {
+    this.dismissUndo();
     this.working.set(post.id);
     const result = await this.posts.restore(
       slug,
@@ -373,39 +451,34 @@ export class PostList {
     this.working.set(null);
     if (!result.ok) {
       if (await this.signedOut(result.problem)) {
-        return;
+        return null;
       }
       if (result.problem.code === POST_SLUG_TAKEN_CODE) {
-        // Nothing in the trash is edited, so the way on is another address, which the person is asked about (PP5.21).
+        // Its address has gone since. Nothing in the trash is edited, so the way on is another address, which the
+        // person is asked about (PP5.21) - from the Trash tab and from a delete's Undo alike.
         this.asking.set({ kind: 'taken', post });
-        return;
+        return null;
       }
-      this.toaster.show({ message: result.problem.title, tone: 'danger' });
+      // A put-back we asked the server to settle refuses at `slug`, not with a code: every address along the post's own
+      // is taken too, and the sentence that says so is the field's (PP5.21). Its title says nothing on its own.
       await this.load(this.cursors(), true);
-      return;
+      return {
+        toast: { message: fieldMessages(result.problem) ?? result.problem.title, tone: 'danger' },
+        left: false,
+      };
     }
     // A put-back that settled another address says where the post is now, because its address changed.
     const moved = address !== undefined && result.value.slug !== post.slug;
-    this.toaster.show({
-      message: moved
-        ? `“${post.title}” is back, at /${result.value.slug}/.`
-        : `“${post.title}” is back in your posts.`,
-      tone: 'success',
-    });
-    this.focusList();
     await this.load(this.cursors(), true);
-  }
-
-  private async undo(slug: string, post: PostSummary): Promise<void> {
-    const result = await this.posts.restore(slug, post.id, this.key('restore'));
-    if (!result.ok) {
-      if (!(await this.signedOut(result.problem))) {
-        this.toaster.show({ message: result.problem.title, tone: 'danger' });
-      }
-      return;
-    }
-    this.toaster.show({ message: `“${post.title}” is back in your posts.`, tone: 'success' });
-    await this.load(this.cursors(), true);
+    return {
+      toast: {
+        message: moved
+          ? `“${post.title}” is back, at /${result.value.slug}/.`
+          : `“${post.title}” is back in your posts.`,
+        tone: 'success',
+      },
+      left: true,
+    };
   }
 
   /** One key per press: a retry of this press sends it again, and a new press is a new key (PP1.9). */

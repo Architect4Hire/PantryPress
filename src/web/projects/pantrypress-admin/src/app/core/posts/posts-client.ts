@@ -220,8 +220,6 @@ export const POST_CHANGED_CODE = 'post-changed';
 export const POST_DELETED_CODE = 'post-deleted';
 /** Another post of the blog is at that address (409). */
 export const POST_SLUG_TAKEN_CODE = 'post-slug-taken';
-/** Readers see the post, or soon will, so it is taken down or unscheduled before it is deleted (409). */
-export const POST_NOT_DRAFT_CODE = 'post-not-draft';
 /** That post has no version with that id - unknown, or another post's (404). */
 export const POST_REVISION_NOT_FOUND_CODE = 'post-revision-not-found';
 

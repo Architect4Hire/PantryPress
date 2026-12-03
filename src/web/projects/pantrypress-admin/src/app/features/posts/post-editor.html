@@ -76,25 +76,35 @@
         }
         @case ('deleted') {
           <pp-notice tone="info" heading="This post is in the trash" announce>
-            <p class="text">Put it back to make changes. Its words are all kept.</p>
-            <div class="buttons">
-              @if (addressTaken()) {
-                <!-- Its own address went to another post while it was in here, so a nearby one is the way back (PP5.21). -->
-                <button
-                  pp-button
-                  size="sm"
-                  variant="primary"
-                  [busy]="restoring()"
-                  (click)="restore({ derive: true })"
-                >
-                  Put it back at a new address
-                </button>
-              } @else {
-                <button pp-button size="sm" [busy]="restoring()" (click)="restore()">
-                  Put it back
-                </button>
-              }
-            </div>
+            @if (addressTaken()) {
+              <!-- One notice says why its own address is no longer the way back, and offers the one that is (PP5.21). -->
+              <p class="text">
+                This post's web address isn't free any more, so putting it back means taking a
+                nearby one. You can change that here afterwards. Its words are all kept.
+              </p>
+              <button
+                pp-button
+                size="sm"
+                variant="primary"
+                data-trash-back
+                [busy]="restoring()"
+                (click)="restore({ derive: true })"
+              >
+                Put it back at a new address
+              </button>
+            } @else {
+              <p class="text">Put it back to make changes. Its words are all kept.</p>
+              <button
+                pp-button
+                size="sm"
+                variant="primary"
+                data-trash-back
+                [busy]="restoring()"
+                (click)="restore()"
+              >
+                Put it back
+              </button>
+            }
           </pp-notice>
         }
         @case ('gone') {
@@ -110,9 +120,11 @@
         }
       }
       @if (refusal(); as refusal) {
-        <pp-notice tone="danger" announce>
-          <p class="text">{{ refusal }}</p>
-        </pp-notice>
+        @if (!addressTaken()) {
+          <pp-notice tone="danger" announce>
+            <p class="text">{{ refusal }}</p>
+          </pp-notice>
+        }
       }
       @if (errors().elsewhere.length > 0) {
         <pp-notice tone="danger" heading="Something else in this post needs fixing" announce>
@@ -505,7 +517,7 @@
   <div ppDialogActions class="buttons">
     @if (askingDelete() === 'take-down') {
       <button pp-button variant="primary" (click)="showWhatToDo()">See what to do</button>
-      <button pp-button ppInitialFocus (click)="closeDelete(false)">Close</button>
+      <button pp-button ppInitialFocus (click)="closeDelete(false)">Not now</button>
     } @else {
       <button pp-button variant="primary" [busy]="deleting()" (click)="deletePost()">
         Move to trash

@@ -58,9 +58,13 @@
   color: var(--muted);
   font-size: var(--text-1);
 }
-/* Who the post is by, after the date it was edited (PP5.22): one line, so a narrow row wraps rather than squeezes. */
-.by::before {
-  content: ' · ';
+/*
+ * Who the post is by, after the date it was edited (PP5.22). The dot is a character of its own, hidden from what is read
+ * out, and the gap around it is this margin: generated content would be read out by some screen readers, and would take
+ * the gap with it wherever it is suppressed.
+ */
+.sep {
+  margin-inline: 0.4ch;
 }
 .pills {
   display: flex;
@@ -70,6 +74,7 @@
 /* The row's one action sits above the title link's stretched box, so pressing it is never opening the post. */
 .act {
   position: relative;
+  z-index: 1;
   margin-inline-start: auto;
 }
 .buttons {

@@ -42,8 +42,8 @@ export const KEPT_HERE = 'Your changes are kept on this device.';
 export const FIX_MARKED = "Fix what's marked below.";
 export const NEEDS_TITLE = 'Give the post a title.';
 export const RESTORE_TAKEN =
-  "Another post now uses this post's web address. Put this one back at a nearby address instead, or change that post's " +
-  'address and try again.';
+  "This post's web address isn't free any more. Put it back at a nearby address instead, or free that address up and " +
+  'try again.';
 export const STALE_SAVE =
   "We couldn't confirm your last save. If this post is already in your list, open it there instead.";
 

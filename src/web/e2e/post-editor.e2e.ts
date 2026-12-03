@@ -203,7 +203,7 @@ test('writes a new post with a tip box, a recipe card, and a video, saving every
   const api = await standIn(page);
   await page.goto('/dashboard/sites/apple-pie/posts');
   await expect(page.getByRole('heading', { level: 1, name: 'Posts' })).toBeVisible();
-  await expect(page.getByText('No posts yet')).toBeVisible();
+  await expect(page.getByText('Nothing here yet')).toBeVisible();
   await page.getByRole('link', { name: 'New post' }).first().click();
 
   await expect(page.getByRole('heading', { level: 1, name: 'New post' })).toBeVisible();
