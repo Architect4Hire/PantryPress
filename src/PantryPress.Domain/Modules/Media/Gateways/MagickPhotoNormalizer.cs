@@ -9,8 +9,10 @@ namespace PantryPress.Domain.Modules.Media.Gateways;
 
 /// <summary>
 /// Reads photos with ImageMagick, through Magick.NET (PP6.4; Apache-2.0, its native libraries bundled): the one library that
-/// decodes HEIC on Linux as well as JPEG, PNG, and WebP, and can write the AVIF and WebP PP6.5 needs, once that prompt allows
-/// them. Only this class names it, and none of its types leave (external.md).
+/// decodes HEIC on Linux as well as JPEG, PNG, and WebP, and writes the AVIF and WebP readers are sent (PP6.5). Only this
+/// class names it, and none of its types leave (external.md). It reads an original into its normalized copy
+/// (<see cref="IPhotoNormalizer"/>, PP6.4) and makes every file readers are sent from that copy
+/// (<see cref="IPhotoDerivatives"/>, PP6.5), behind one gate, so one photo's pixels are held at a time whichever work asks.
 /// <para>
 /// ImageMagick reads far more than photos, and has a history of flaws in the readers a photo library never needs, so the
 /// process is locked down before anything else touches it (<see cref="EnsureConfigured"/>): a security policy that refuses
@@ -24,12 +26,20 @@ namespace PantryPress.Domain.Modules.Media.Gateways;
 /// is never turned twice; a JPEG, PNG, or WebP's is in its EXIF, which <c>AutoOrient</c> applies.
 /// </para>
 /// </summary>
-internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
+internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IPhotoDerivatives
 {
     /// <summary>
-    /// The readers and writers ImageMagick may use, and nothing else: the four photo types an upload may be (PP6.2) and the two
-    /// a normalized copy is written as. No program it could start, no file path an image names (<c>@file</c>), and no other
-    /// reader or writer - SVG, MVG, PostScript, text, and the rest - is allowed. PP6.5 adds the writers it needs.
+    /// The readers and writers ImageMagick may use, and nothing else: the four photo types an upload may be (PP6.2), the two
+    /// a normalized copy is written as (PP6.4), and the three readers are sent (PP6.5). No program it could start, no file
+    /// path an image names (<c>@file</c>), and no other reader or writer - SVG, MVG, PostScript, text, GIF, and the rest - is
+    /// allowed.
+    /// <para>
+    /// WebP and AVIF gained <c>write</c> for PP6.5, on purpose: what readers are sent is made here, and nothing else is
+    /// written anywhere. AVIF gained <c>read</c> with it, which costs nothing - HEIC already brings the same decoder in, and
+    /// what an upload may be is settled by <see cref="Business.MediaSniffer"/>, never by this policy. HEIC keeps
+    /// <c>read</c> alone: this build has no encoder for it, and nothing would ask. Resizing needs no <c>filter</c> rights -
+    /// that domain governs ImageMagick's process modules, not a resize filter - so the refusal of every one of them stands.
+    /// </para>
     /// </summary>
     internal const string SecurityPolicy = """
         <policymap>
@@ -38,8 +48,8 @@ internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
           <policy domain="path" rights="none" pattern="@*" />
           <policy domain="resource" name="map" value="0" />
           <policy domain="coder" rights="none" pattern="*" />
-          <policy domain="coder" rights="read | write" pattern="{JPEG,PNG}" />
-          <policy domain="coder" rights="read" pattern="{WEBP,HEIC}" />
+          <policy domain="coder" rights="read | write" pattern="{JPEG,PNG,WEBP,AVIF}" />
+          <policy domain="coder" rights="read" pattern="{HEIC}" />
         </policymap>
         """;
 
@@ -61,9 +71,29 @@ internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
     /// </summary>
     internal const ulong PixelDiskBytes = 1024UL * 1024 * 1024;
 
+    /// <summary>
+    /// One pixel, as a PNG, written here byte by byte: what <see cref="Configure"/> writes out as each shape readers are
+    /// sent, to prove this process can. A PNG because the policy lets this class read one, and by hand because the policy
+    /// rightly refuses the blank canvases the library would otherwise make.
+    /// </summary>
+    private static ReadOnlySpan<byte> OnePixelPng =>
+    [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00,
+        0x0C, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0x10, 0x50, 0x30, 0x00,
+        0x00, 0x00, 0xA4, 0x00, 0x61, 0x0A, 0x9B, 0xAE, 0xDE, 0x00, 0x00, 0x00,
+        0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+
     private static readonly Lazy<bool> Configured = new(Configure, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+    /// <summary>
+    /// The gate that holds this process to one photo at a time. Static, because that is the promise: ImageMagick's resource
+    /// limits are the process's own statics, so two instances - a second container, a test building its own - would hold two
+    /// photos' pixels against one budget. Never disposed, for the same reason: it belongs to the process, not to an instance.
+    /// </summary>
+    private static readonly SemaphoreSlim OneAtATime = new(1, 1);
 
     public MagickPhotoNormalizer() => EnsureConfigured();
 
@@ -80,10 +110,10 @@ internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
         ArgumentNullException.ThrowIfNull(original);
 
         // Waited for before the original is read, so photos queued behind the one being read hold none of their bytes.
-        await _oneAtATime.WaitAsync(cancellationToken);
+        await OneAtATime.WaitAsync(cancellationToken);
         try
         {
-            if (await ReadAllAsync(original, cancellationToken) is not { } bytes)
+            if (await ReadAllAsync(original, MediaLimits.MaxUploadBytes, cancellationToken) is not { } bytes)
             {
                 // Larger than any upload may be: the scan kept nothing of the kind, so this is not the photo's original.
                 return PhotoNormalization.Unreadable;
@@ -93,11 +123,44 @@ internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
         }
         finally
         {
-            _oneAtATime.Release();
+            OneAtATime.Release();
         }
     }
 
-    public void Dispose() => _oneAtATime.Dispose();
+    public async Task<PhotoRendering> RenderAsync(
+        Stream copy,
+        PhotoSize expected,
+        IReadOnlyList<DerivativeVariant> wanted,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(copy);
+        ArgumentNullException.ThrowIfNull(wanted);
+        if (wanted.Count == 0)
+        {
+            return new PhotoRendering(PhotoRenderStep.Rendered, []);
+        }
+
+        // Waited for before the copy is read, as the copy itself was: photos queued behind the one being worked on hold
+        // none of their bytes, and only one is decoded in a process at a time.
+        await OneAtATime.WaitAsync(cancellationToken);
+        try
+        {
+            if (await ReadAllAsync(copy, MediaLimits.MaxNormalizedBytes, cancellationToken) is not { } bytes)
+            {
+                // More bytes than a copy may be read at - the one of its troubles an operator can act on.
+                return PhotoRendering.TooManyBytes;
+            }
+
+            // Read as the shape its own first bytes say, never one ImageMagick guessed.
+            return NormalizedHeader.FormatOf(bytes) is { } format
+                ? Render(bytes, format, expected, wanted)
+                : PhotoRendering.Unreadable;
+        }
+        finally
+        {
+            OneAtATime.Release();
+        }
+    }
 
     /// <summary>
     /// Reads one photo. What the photo itself is to blame for - it cannot be read, or it claims too many pixels - is an
@@ -236,6 +299,14 @@ internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
         return image.ToByteArray(MagickFormat.Png);
     }
 
+    private static MagickFormat WriterOf(DerivativeFormat format) => format switch
+    {
+        DerivativeFormat.Jpeg => MagickFormat.Jpeg,
+        DerivativeFormat.WebP => MagickFormat.WebP,
+        DerivativeFormat.Avif => MagickFormat.Avif,
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, "No derivative is kept as this."),
+    };
+
     private static MagickFormat FormatOf(MediaType type) => type switch
     {
         MediaType.Jpeg => MagickFormat.Jpeg,
@@ -245,23 +316,261 @@ internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "No photo is read as this type."),
     };
 
-    /// <summary>The whole of <paramref name="content"/>, or null once it is larger than any upload may be.</summary>
-    private static async Task<byte[]?> ReadAllAsync(Stream content, CancellationToken cancellationToken)
+    /// <summary>
+    /// The whole of <paramref name="content"/>, or null once it is larger than <paramref name="limit"/>. An original is read
+    /// under the upload limit, which is exactly what it may be; a normalized copy under its own, because a copy is not the
+    /// original and can be larger (<see cref="MediaLimits.MaxNormalizedBytes"/>).
+    /// </summary>
+    private static async Task<byte[]?> ReadAllAsync(Stream content, long limit, CancellationToken cancellationToken)
     {
-        using var copy = new MemoryStream();
-        var buffer = new byte[81920];
-        int read;
-        while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+        // One byte past the limit, so a file over it is found by the byte that is one too many rather than by reading all of
+        // it. Sized from what the store says the file is when it says anything, and grown in doublings from a modest start
+        // when it does not: a doubling that starts from nothing would, at the copy limit, hold the old array, the new one and
+        // then a third for the answer - three times the file on the large-object heap before a pixel is decoded - while
+        // sizing every read at the limit would charge a phone's photo the whole of it.
+        var ceiling = (int)Math.Min(limit, int.MaxValue - 1) + 1;
+        var kept = new byte[Math.Clamp(Length(content) + 1, 64 * 1024, ceiling)];
+        var filled = 0;
+        while (true)
         {
-            if (copy.Length + read > MediaLimits.MaxUploadBytes)
+            if (filled == kept.Length)
             {
-                return null;
+                if (kept.Length == ceiling)
+                {
+                    // The ceiling is one past the limit, so a file that fills it is over the limit.
+                    return null;
+                }
+
+                Array.Resize(ref kept, (int)Math.Min((long)kept.Length * 2, ceiling));
             }
 
-            copy.Write(buffer, 0, read);
+            var read = await content.ReadAsync(kept.AsMemory(filled), cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            filled += read;
         }
 
-        return copy.ToArray();
+        return filled == kept.Length ? kept : kept.AsSpan(0, filled).ToArray();
+    }
+
+    /// <summary>What <paramref name="content"/> says its length is, or nothing when it will not say.</summary>
+    private static int Length(Stream content)
+    {
+        try
+        {
+            return content.CanSeek ? (int)Math.Min(content.Length - content.Position, int.MaxValue - 1) : 0;
+        }
+        catch (NotSupportedException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Makes every wanted file from one decode of the normalized copy. The copy's own failures are answers, as they are when
+    /// it is read (<see cref="Normalize"/>); the host's throw <see cref="PhotoReaderUnavailableException"/> and are retried.
+    /// <para>
+    /// The pixels are met once, and the largest thing held at a time is bounded: the crops are taken from the photo at its
+    /// own size, then one copy at the widest width wanted is made and the full-size photo let go, and every narrower width
+    /// comes from that one copy rather than from the photo again. So a photo at the pixel cap costs about what reading it
+    /// cost (PP6.4), not that again per file.
+    /// </para>
+    /// </summary>
+    private static PhotoRendering Render(
+        byte[] bytes,
+        NormalizedFormat format,
+        PhotoSize expected,
+        IReadOnlyList<DerivativeVariant> wanted)
+    {
+        var settings = new MagickReadSettings
+        {
+            Format = format == NormalizedFormat.Png ? MagickFormat.Png : MagickFormat.Jpeg,
+            FrameIndex = 0,
+            FrameCount = 1,
+        };
+        settings.SetDefine(MagickFormat.Jpeg, "max-scan-number", "100");
+        var headerPassed = false;
+        try
+        {
+            using (var header = new MagickImage())
+            {
+                header.Ping(bytes, settings);
+                if (!PhotoNormalizing.Fits(header.Width, header.Height))
+                {
+                    return PhotoRendering.TooManyPixels;
+                }
+
+                // The plan was made from the size the photo is recorded at. If the copy is some other size - which only a
+                // copy that is not this photo's could be - nothing is made, rather than every file stretched to a shape the
+                // photo never had.
+                if (header.Width != (uint)expected.Width || header.Height != (uint)expected.Height)
+                {
+                    return PhotoRendering.NotTheSizeRecorded;
+                }
+            }
+
+            headerPassed = true;
+            var made = new Dictionary<string, byte[]>(wanted.Count, StringComparer.Ordinal);
+            var whole = wanted.Where(v => v.Crop is null).ToList();
+            MagickImage? photo = new(bytes, settings);
+            try
+            {
+                photo.Depth = 8;
+
+                // The crops first, from the photo at its own size, so nothing is cropped out of an already shrunken copy.
+                foreach (var variant in wanted)
+                {
+                    if (variant.Crop is { } box)
+                    {
+                        made[variant.Name] = Encode(photo, variant, box);
+                    }
+                }
+
+                MagickImage? widest = null;
+                try
+                {
+                    if (whole.Count > 0)
+                    {
+                        widest = (MagickImage)photo.Clone();
+                        var top = whole.MaxBy(v => v.Width)!;
+                        if (widest.Width != (uint)top.Width || widest.Height != (uint)top.Height)
+                        {
+                            Resize(widest, top.Width, top.Height);
+                        }
+                    }
+
+                    // The full-size pixels are let go before a single file is encoded from the copy.
+                    photo.Dispose();
+                    photo = null;
+                    foreach (var variant in whole)
+                    {
+                        made[variant.Name] = Encode(widest!, variant, box: null);
+                    }
+                }
+                finally
+                {
+                    widest?.Dispose();
+                }
+            }
+            finally
+            {
+                photo?.Dispose();
+            }
+
+            // In the order they were asked for, whatever order the work was done in, so what a delivery keeps first is what
+            // the plan put first (MediaDerivatives).
+            return new PhotoRendering(
+                PhotoRenderStep.Rendered,
+                [.. wanted.Select(variant => new RenderedDerivative(variant, made[variant.Name]))]);
+        }
+        catch (MagickPolicyErrorException failure)
+        {
+            // The policy refused a reader or a writer this class asked for itself: a mistake here, never the photo's.
+            throw new InvalidOperationException("ImageMagick's security policy refused a coder the photo reader asked for.", failure);
+        }
+        catch (MagickException failure) when (IsTheHosts(failure, headerPassed))
+        {
+            throw new PhotoReaderUnavailableException();
+        }
+        catch (MagickResourceLimitErrorException)
+        {
+            return PhotoRendering.TooManyPixels;
+        }
+        catch (MagickException)
+        {
+            return PhotoRendering.Unreadable;
+        }
+    }
+
+    /// <summary>
+    /// One file's bytes: the region <paramref name="box"/> of <paramref name="source"/> - or the whole of it - at the variant's size,
+    /// written as the variant says. <paramref name="source"/> is left exactly as it was, so every file is made from the same
+    /// pixels.
+    /// </summary>
+    private static byte[] Encode(MagickImage source, DerivativeVariant variant, CropBox? box)
+    {
+        // Only the region's own pixels for a crop, rather than a second copy of the whole photo cropped down.
+        using var image = box is { } crop
+            ? (MagickImage)source.CloneArea(crop.Left, crop.Top, (uint)crop.Width, (uint)crop.Height)
+            : (MagickImage)source.Clone();
+        if (box is not null)
+        {
+            // A crop leaves the region's place on the old photo behind, which a PNG would carry as its offset.
+            image.ResetPage();
+        }
+
+        if (image.Width != (uint)variant.Width || image.Height != (uint)variant.Height)
+        {
+            Resize(image, variant.Width, variant.Height);
+        }
+
+        // The copy carries none already; this is what keeps a writer from putting any of its own back.
+        image.Strip();
+        image.Orientation = Orientation.Undefined;
+        image.Depth = 8;
+
+        return variant.Format switch
+        {
+            DerivativeFormat.Jpeg => WriteDerivativeJpeg(image),
+            DerivativeFormat.WebP => WriteWebP(image),
+            DerivativeFormat.Avif => WriteAvif(image),
+            _ => throw new ArgumentOutOfRangeException(nameof(variant), variant.Format, "No derivative is kept as this."),
+        };
+    }
+
+    /// <summary>
+    /// Exactly the size asked for, with the same filter every time, so one photo always makes the same file. Lanczos is
+    /// ImageMagick's own choice for making a photo smaller; it is named here so an upgrade cannot change it.
+    /// </summary>
+    private static void Resize(MagickImage image, int width, int height)
+    {
+        image.FilterType = FilterType.Lanczos;
+        image.Resize(new MagickGeometry((uint)width, (uint)height) { IgnoreAspectRatio = true });
+    }
+
+    /// <summary>
+    /// The fallback, and the pin. A JPEG cannot be see-through, so a photo that is comes down onto white rather than onto
+    /// whatever black the encoder would leave; the two smaller formats keep the transparency. Chroma at 4:2:0, unlike the
+    /// normalized copy's 4:4:4: this is the file a reader looks at, not the one every other is made from.
+    /// </summary>
+    private static byte[] WriteDerivativeJpeg(MagickImage image)
+    {
+        if (image.HasAlpha)
+        {
+            // Onto the background rather than onto a canvas of white: making one would ask for the solid-colour pseudo-reader,
+            // which the security policy refuses - rightly, since it is a reader no photo needs.
+            image.BackgroundColor = MagickColors.White;
+            image.Alpha(AlphaAction.Remove);
+        }
+
+        image.Alpha(AlphaAction.Off);
+        image.ColorType = ColorType.TrueColor;
+        image.Settings.ColorType = image.ColorType;
+        image.Quality = (uint)MediaDerivatives.JpegQuality;
+        image.Settings.Interlace = Interlace.NoInterlace;
+
+        // As the normalized copy is written: in one pass, holding rows rather than the whole photo's coefficients.
+        image.Settings.SetDefines(new JpegWriteDefines { SamplingFactor = JpegSamplingFactor.Ratio420, OptimizeCoding = false });
+        return image.ToByteArray(MagickFormat.Jpeg);
+    }
+
+    private static byte[] WriteWebP(MagickImage image)
+    {
+        image.Quality = (uint)MediaDerivatives.WebPQuality;
+        return image.ToByteArray(MagickFormat.WebP);
+    }
+
+    private static byte[] WriteAvif(MagickImage image)
+    {
+        image.Quality = (uint)MediaDerivatives.AvifQuality;
+        image.Settings.SetDefine(
+            MagickFormat.Avif,
+            "speed",
+            MediaDerivatives.AvifSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return image.ToByteArray(MagickFormat.Avif);
     }
 
     private static bool Configure()
@@ -297,6 +606,36 @@ internal sealed class MagickPhotoNormalizer : IPhotoNormalizer, IDisposable
                 if (!readable.Contains(FormatOf(type)))
                 {
                     throw new InvalidOperationException($"This build of ImageMagick cannot read {type} photos.");
+                }
+            }
+
+            // ...and every shape readers are sent can actually be written here (PP6.5), proven by writing one rather than by
+            // asking what the build supports: AVIF needs an AV1 encoder built into the image library, which not every build
+            // of it has, and the policy's own write rights are enforced at the write, not in that list - so a slip in either
+            // would otherwise let the host start and then fail on every photo.
+            var writable = MagickNET.SupportedFormats.Where(f => f.SupportsWriting).Select(f => f.Format).ToHashSet();
+            foreach (var format in Enum.GetValues<DerivativeFormat>())
+            {
+                if (!writable.Contains(WriterOf(format)))
+                {
+                    throw new InvalidOperationException($"This build of ImageMagick cannot write {format} files.");
+                }
+            }
+
+            // A one-pixel PNG, which the policy lets this class read, written out as each of the three.
+            using var proof = new MagickImage(OnePixelPng, new MagickReadSettings { Format = MagickFormat.Png });
+            foreach (var format in Enum.GetValues<DerivativeFormat>())
+            {
+                try
+                {
+                    if (proof.ToByteArray(WriterOf(format)).Length == 0)
+                    {
+                        throw new InvalidOperationException($"ImageMagick wrote nothing for a {format} file.");
+                    }
+                }
+                catch (MagickException failure)
+                {
+                    throw new InvalidOperationException($"ImageMagick cannot write {format} files here.", failure);
                 }
             }
 

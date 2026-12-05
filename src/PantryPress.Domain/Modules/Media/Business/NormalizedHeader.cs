@@ -28,6 +28,17 @@ internal static class NormalizedHeader
         return size is { } s && PhotoNormalizing.Fits(s.Width, s.Height) ? s : null;
     }
 
+    /// <summary>
+    /// Which of the two shapes <paramref name="header"/> is, by its signature alone, or null when it is neither. What readers
+    /// are sent is made by reading the copy as this, never as a shape the image library guessed (PP6.5). It says nothing about
+    /// the size - a copy claiming more pixels than may be read is still a JPEG or a PNG, and is refused for that by the
+    /// header check where it is read, which tells that apart from a file that is no copy at all.
+    /// </summary>
+    public static NormalizedFormat? FormatOf(ReadOnlySpan<byte> header) =>
+        header.StartsWith(PngSignature) ? NormalizedFormat.Png
+            : header.Length >= 2 && header[0] == 0xFF && header[1] == 0xD8 ? NormalizedFormat.Jpeg
+            : null;
+
     // The signature, then the IHDR chunk: its length (13), its type, then the width and height.
     private static PhotoSize? Png(ReadOnlySpan<byte> header) =>
         header.Length >= 24 && header.Slice(12, 4).SequenceEqual("IHDR"u8)

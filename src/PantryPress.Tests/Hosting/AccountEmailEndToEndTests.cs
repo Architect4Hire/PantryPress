@@ -14,6 +14,7 @@ namespace PantryPress.Tests.Hosting;
 // with a confirmation link on the gateway's origin, the local apex (localhost; PP-D19). Since PP1.10b the Worker sends it, from the outbox.
 // PP1.12: and the phase checkpoint, end to end - a blogger registers, confirms the address from the email, signs in
 // through the BFF, comes back to the app, and signs out, without a token ever reaching the browser.
+[Collection(OneAppHostAtATime.Name)]
 public sealed partial class AccountEmailEndToEndTests
 {
     private const string Passphrase = "a long kitchen phrase";

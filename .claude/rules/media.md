@@ -53,8 +53,17 @@ Requirements MED-001 to MED-005, PSEC-006.
   (PP6.1a) answers which ids are the entered site's `Ready` photos, and takes no site and no account. It locks nothing, so a
   photo refused or deleted just after is caught where it is shown: only a `Ready` one is. A post's featured and pinnable
   images (PP6.1b) are asked about the same way, beside its body's photos. Focal points are whole thousandths.
-- Originals are private and immutable. Public derivatives (AVIF and WebP at responsive widths, JPEG fallback,
-  1000×1500 pinnable image) are generated on demand by the Worker from the normalized copy, so no metadata reaches them.
+- Originals are private and immutable. What readers are sent (PP6.5) is made from the normalized copy by the Worker, so no
+  metadata reaches it: AVIF, WebP and a JPEG fallback at every rung of `MediaDerivatives.Widths` below the photo's own width
+  plus its own width capped at `MaxWidth`, never stretched, and one 1000×1500 JPEG pin cropped to the largest 2:3 region
+  holding the focal point. Each file goes to `media-public/{siteId}/{folder}/{variant}`, written once: the folder is a digest
+  of the site, **the photo's own id**, the original's SHA-256 and `MediaDerivatives.SpecVersion`. The id is what makes the
+  folder one photo's and no other's, so one row's refusal never removes a second row's files where a site holds the same file
+  twice, and - being the one part no outsider holds - what keeps a public address from telling anyone who has the file that
+  the site holds it. A crop's name carries its focal point, because that moves within one row. A photo's reading stages `media.derivatives-due { assetId }` in the commit that makes it `Ready`;
+  delivering it again makes only what is missing, so anything that changes what a photo owes stages it again. The job writes
+  files and never a row: a copy gone or unreadable poisons the message with the photo left `Ready` for an operator, never
+  refused, because readers may already be seeing it. A refusal's `media.file-removal` takes the whole folder too.
 - Alt text, caption, credit, and focal point per image. Missing alt text is a readiness warning.
 - Usage tracking: deleting an in-use image is blocked; unused derivatives are cleaned up after a grace period.
 - Storage counts against the plan quota through the entitlements facade.

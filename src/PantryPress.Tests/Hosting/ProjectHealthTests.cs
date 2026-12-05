@@ -7,6 +7,7 @@ namespace PantryPress.Tests.Hosting;
 
 // PP0.5: every long-running project reports readiness on /health and liveness on /alive; the one-shot migration
 // service has no endpoints (aspire.md).
+[Collection(OneAppHostAtATime.Name)]
 public sealed class ProjectHealthTests
 {
     private static readonly string[] LongRunningProjects = ["apiservice", "site", "worker", "gateway"];

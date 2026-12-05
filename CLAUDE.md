@@ -122,6 +122,7 @@ preset.
 aspire run                                  # whole system: SQL, Redis, blob, APIs, worker, Angular apps
 dotnet build PantryPress.slnx
 dotnet test PantryPress.slnx                # unit, integration, two-site, golden files
+dotnet test PantryPress.slnx --filter "Category!=Integration"   # unit and golden only: no SQL, Redis, or blob container
 dotnet format PantryPress.slnx --verify-no-changes
 dotnet tool restore                         # pinned dotnet-ef
 dotnet ef migrations add <Name> --project src/PantryPress.MigrationService  # applied only by MigrationService

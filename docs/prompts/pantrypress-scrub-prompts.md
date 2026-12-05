@@ -8382,7 +8382,7 @@ BEHAVIOR: Verify the image library's current support, plan, wait for approval, i
   - The reader on the `aspnet:10.0` runtime image, in a 512 MiB container, as above.
   - `dotnet format --verify-no-changes` on the changed C# files: clean, but for the untouched comment block in `AppHost.cs` PP6.2 recorded.
 
-### PP6.5 Public derivative specification and generation
+### PP6.5 Public derivative specification and generation - done
 
 ```text
 SCOPE: Generate public derivatives (AVIF and WebP at responsive widths, JPEG fallback, 1000×1500 pinnable image
@@ -8401,6 +8401,130 @@ name. Decide whether publishing the original's own SHA-256 in an address is want
 generating or removing B's leaves A's alone.
 
 *Hand-off from PP6.4:* make every derivative from the normalized copy (`media-normalized/{siteId}/{assetId}`, `IMediaNormalized`), never the original: upright, sRGB, no metadata, a JPEG or - when the photo has transparency - a PNG; its first bytes say which (`NormalizedHeader`), and the row's `Width`/`Height` are its size. Only `MagickPhotoNormalizer` names ImageMagick, and its security policy writes JPEG and PNG alone: add `WEBP` and `AVIF` write rights there on purpose (and the `filter` domain if resizing needs it), with `MagickPhotoNormalizerTests`' refusals updated, never a second policy. Keep the memory lessons: pixels past 16 megapixels spill to a file (`ResourceLimits.Area`, memory maps refused), one image at a time per process, and no encoder setting that holds the whole photo (JPEG optimized coding or progressive scans); measure a 50-megapixel photo in a 512 MiB container on the runtime image, as PP6.4 did. A `Ready` photo already has its copy; one stuck `Accepted` (a poisoned reading) has none and gets no derivatives.
+
+
+*PP6.5 delivery note (2026-12-03):* the library's writing was verified first, by running it rather than from its notes.
+Magick.NET-Q8-AnyCPU 15.1.1 writes AVIF (valid `ftypavif`, RMSE 0.021 at quality 55 - past a JPEG at 80 for a quarter of the
+bytes) and WebP, keeps alpha in both, and does so on `aspnet:10.0` on **both** linux-arm64 and linux-amd64, with
+byte-identical output sizes across the two. `avif:speed` has to be set on purpose: 0 takes 40.7 s for one 1200x800 and no
+fewer bytes, 9 is a seventh larger, 6 is both the library's default today and the knee. Resizing needs no `filter` policy
+rights after all - that domain governs ImageMagick's process modules, not a resize filter - so one fewer loosening than the
+hand-off allowed for. The plan was approved with its eight decisions.
+
+- **Shipped.** No route, table, column, migration, or module edge.
+  - `MediaDerivatives` (Media's Business, pure) is the specification: the ladder 320, 640, 960, 1280, 1920 in AVIF (q55,
+    speed 6), WebP (q78) and JPEG (q80, 4:2:0, one pass), Lanczos, taking every rung below the photo's own width plus its own
+    width capped at `MaxWidth`, with a rung within a twentieth of that top left out - so nothing is stretched and no photo is
+    kept twice at all but the same size. Plus one pin, 1000x1500 JPEG alone, the largest 2:3 region holding the focal point in
+    whole-number arithmetic, clamped to the edges, shrunk when larger and left at its own size when smaller.
+  - A file's name is `media-public/{siteId}/{folder}/{variant}`, written once with its image type and
+    `Cache-Control: public, max-age=31536000, immutable`. The folder is 160 bits of
+    `SHA-256(siteId || assetId || contentHash || SpecVersion)` in lower-case base 32. `w960.avif` is a width; `pin-500-500.jpg`
+    is the pin, carrying the focal point because that moves within one row.
+  - `MakeReady`'s commit stages `media.derivatives-due { assetId }` (`SiteScope.Current`). The Worker's
+    `MediaDerivativesDueHandler` asks `MediaDerivativesFacade` on the delivery's site, which plans from the row's size, focal
+    point and hash, lists the folder once, and keeps only what is missing. It writes files and **never a row**, so it takes no
+    lock and uses no unit of work.
+  - `MagickPhotoNormalizer` now also answers `IPhotoDerivatives`, registered once as itself with both interfaces resolved from
+    it (`AddPhotoLibrary`), so one process holds one photo at a time across both jobs. The security policy gains `write` for
+    WEBP and AVIF and `read` for AVIF, on purpose; HEIC write stays unauthorized and unavailable, and SVG, MVG, Text, PS, GIF,
+    `@` paths, delegates and memory maps stay refused. `AddMediaDerivatives` (the Worker alone) proves the policy holds and
+    that this process can write all three shapes, or the Worker does not start.
+  - `WriteOnceBlobContainer` now takes a blob name and its headers and can list a prefix, so all four containers share one
+    implementation. A refusal's `media.file-removal` takes the photo's public folder too.
+  - The AppHost declares `media-public`; the container and the Worker's Contributor role were already in the Terraform (PP6.3),
+    whose comments are brought up to date.
+- **What differs from the plan and the hand-offs.**
+  - **The folder carries the photo's own id**, which the approved plan left out. Two reviewers found that from opposite ends.
+    `architecture-reviewer` found silent data loss: two rows of one site holding the same file shared a folder (which
+    `media.md` and PP6.2 allow, since nothing is deduplicated at upload), so refusing the second - for a reason that says
+    nothing about the bytes, such as Defender's monthly cap or a scan that never answered - deleted the first's whole set of
+    files while it stayed `Ready`, with nothing to rebuild them. `site-isolation-auditor` found the privacy claim was false:
+    with the id out, every digest input is available to an outsider (the site id leads every blob name, `SpecVersion` is the
+    constant 1, and the content hash is what anyone holding the file computes), so the address was exactly the oracle it
+    claimed not to be, over a private library including photos never published. The one change fixes both. Weighed against the
+    HMAC under a platform secret the auditor proposed: the id needs no Key Vault entry, no parameter, and nothing that can be
+    lost or rotated into orphaning every file. The price, recorded: a site uploading one file twice keeps two sets of files.
+    This answers PP6.1's hand-off differently from the way it expected - the folder is not shared - and more thoroughly.
+  - A ready photo whose copy is gone or will not read is **not** refused, as PP6.4 refuses one whose original is gone. It is an
+    `OutboxPermanentFailureException` with the photo left `Ready`, because readers may already be seeing it and a vanished copy
+    is an operator's anomaly, not the photo's fault. That is also what licenses the lock-free, unit-of-work-free facade.
+  - Reading the normalized copy needed a limit of its own, `MediaLimits.MaxNormalizedBytes` (64 MiB): the first version reused
+    the 20 MiB upload cap, but a copy is not the original and is often larger - a detailed 50-megapixel JPEG copy measures
+    43.5 MiB. A copy past the limit reports its size rather than being called unreadable.
+  - A post with no pinnable image gets no pin shown (POST-004 makes it deliberate, and a 2:3 crop of a landscape featured image
+    throws away two thirds of it). The file exists for every ready photo, so PP8 may decide otherwise without a change here.
+  - A transparent photo's JPEG comes down onto white, through `BackgroundColor` plus `Alpha(Remove)`: `ColorAlpha` asks for the
+    `XC` pseudo-reader, which the policy rightly refuses.
+  - Photos made ready before this deploy have no files until the making is staged for them again (PP6.4's own note, one prompt on).
+- **From review** (`architecture-reviewer`, `site-isolation-auditor`, `integration-reviewer`; no blocker, no isolation hole):
+  - The folder change above, which both the architecture and isolation reviews reached independently.
+  - `MaxNormalizedBytes` is read into one pre-sized buffer: a doubling `MemoryStream` held the old array, the new one and the
+    answer at the limit - three times the file on the large-object heap before a pixel was decoded. The fix helps PP6.4's path
+    identically.
+  - The one-photo-at-a-time gate is now `static`, which is what the gateway, `IPhotoDerivatives` and `media.md` all promise:
+    ImageMagick's resource limits are the process's own statics, and an instance field let a second instance hold two photos'
+    pixels against one budget. The gateway is therefore no longer `IDisposable` at all, which also removes the
+    three-registrations-dispose-it-three-times trap. Asserted structurally, because a timing test could only suggest it.
+  - The start-up proof now **writes** a one-pixel PNG (built here byte by byte, since the policy refuses blank canvases) as
+    each of the three shapes, rather than reading `SupportedFormats`: the policy's write rights are enforced at the write and
+    not in that list, so a slip in either would have let the Worker start and then fail on every photo.
+  - The top rung no longer resamples at 1:1, which every photo 1920 wide or narrower - most phone photos - was paying for in
+    softening; a crop takes `CloneArea` of its own region instead of cloning the whole photo.
+  - A copy whose size is not the one the photo is recorded at is refused rather than stretched to a plan that is not its own
+    (`RenderAsync` now takes the expected size).
+  - "Too many bytes" is told apart from "too many pixels" in the operator's log, because only the first is one an operator can
+    act on; `Made` counts what the delivery actually wrote rather than what it planned; `MediaFileRemovalHandler`'s comment
+    named only three files.
+  - Tests the reviews asked for and got: one site, two rows, the same file, each keeping its own files and a refusal taking
+    only its own; a copy of another size not stretched; the gate across both interfaces and two instances; the two-site
+    assertion that `media.derivatives-due` carries the site it was staged under; and a pin on `SpecVersion` with every constant,
+    the resize filter and the chroma that decide a file's bytes, so changing one has to move the version deliberately.
+- **Recorded, not changed.**
+  - A see-through photo past about **24 megapixels** of fine detail produces a lossless PNG copy over `MaxNormalizedBytes`
+    (20 MP measures 55.4 MiB, 27 MP measures 74.8 MiB), so it gets no files and waits for an operator. Raising the limit would
+    push the Worker's peak past what 512 MiB holds. The root cause is PP6.4's rule of writing a lossless PNG for any photo with
+    a single see-through pixel, which is PP6.4's to revisit.
+  - Who may build a public blob name is not pinned by a boundary test. `MediaDerivatives.Folder`, `Prefix` and `BlobName` take a
+    bare `SiteId`, as `MediaAsset.OriginalBlobName` and PP6.3's and PP6.4's gateways already do; every caller today reads
+    `siteContext.Required`. Pinning it would implicate those two prompts' gateways as well.
+  - A removal computes the folder at **today's** `SpecVersion`, so files a photo holds under a previous version survive a
+    refusal unreachable by name. No isolation consequence - they stay under their own site's prefix - and PP6.7's sweep is where
+    they go. A `SpecVersion` bump before PP6.7 exists is therefore a conscious decision.
+  - A photo refused between a delivery's render and its keeps can leave files with nothing to clean them, because that delivery
+    reports success. Nothing moves a photo from `Ready` to `Rejected` today; PP6.6's delete and PP7.11 make it reachable.
+  - `MagickPolicyErrorException` is kept as the `InnerException` of the `InvalidOperationException` a policy slip throws, as
+    PP6.4 does. It is a bug path, `external.md`'s rule is about provider DTOs, and `OutboxRules.Describe` stores only the type
+    name, so no provider text reaches a log or an operator row.
+  - The site's status is not re-checked before the facade (as PP6.3 and PP6.4): a suspended or deleted site's photo is still
+    sent. Derivatives are not counted against the quota (PP6.4 settled that for the normalized copy; PP6.8 settles it for these).
+- **Hand-offs** (to be written into each prompt): PP6.6 (re-stage the making when a focal point moves; a reason column that
+  covers a copy over the byte limit; order a delete's folder removal after the derivative message is settled), PP6.7 (sweep a
+  bumped `SpecVersion`'s old folders, and list `media-public/{siteId}/` beside the other containers), PP6.8 (whether these files
+  count against the quota), PP6.9 (a photo that is `Ready` but has no files), PP7/PP8 (the `srcset`, `sizes` and pin rendering,
+  and what a photo with no files shows), and O-04.
+- **Open item O-04 is now load-bearing.** These names identify the site by path, so serving them from the blob origin resolves no
+  host and runs no `SiteStatusFilter`: any host could hotlink another site's images, and a suspended, offline or deleted site's
+  images would keep serving for up to the year-long immutable TTL. The addresses are unguessable, which stops enumeration but not
+  a copied URL. O-04 must answer the address shape, host resolution and status before `media-public` is served.
+- **Verification.**
+  - `dotnet build PantryPress.slnx`: 0 warnings, 0 errors. `dotnet format --verify-no-changes`: clean.
+  - `dotnet test`: 6,586 of 6,588. The two failures are `MigrationWorkerTests`'
+    `Stopping_mid_run_exits_with_failure_and_logs_a_cancellation_not_an_error` and
+    `Transient_errors_are_retried_then_fail_when_retries_run_out`, both older than this prompt: confirmed by stashing every
+    change here and running them on a clean tree, where they fail identically. Nothing in this prompt touches the migration
+    service.
+  - `ModuleBoundaryTests` caught what all three reviewers passed: the facade named `Media.Gateways`, because the rendering's
+    answer types were put there. They moved to `Business/PhotoRendering.cs`, beside PP6.4's `PhotoNormalization`, which is the
+    shape the module already used.
+  - The library on `aspnet:10.0` in a 512 MiB container, on both architectures, as above.
+  - In a 512 MiB container, each the whole sixteen-file plan: a 50-megapixel opaque copy (43.5 MiB, the largest a JPEG copy
+    gets at the pixel cap) 7.9 s at 266 MiB on linux-arm64, and the same on linux-amd64 under emulation at 361 MiB; a
+    20-megapixel see-through copy (55.4 MiB, the PNG path) 8.6 s at 369 MiB, the tightest at 72% of the container; a copy over
+    the byte limit refused in 0.02 s at 194 MiB. All are well inside the outbox's five-minute lease. PP6.4's note about sizing
+    the dev Worker above 512 MiB before this prompt added encoding stands, and 369 MiB is the number for it.
+  - O-10 is closed: MED-002 and `media.md` now say "on upload, asynchronously, by the Worker", and nothing is generated at
+    request time.
 
 ### PP6.6 Media endpoints
 
@@ -8428,6 +8552,17 @@ change (SITE-010); see PP6.2. A delete stages the file's removal with the same s
 
 *Hand-off from PP6.4:* a photo has a third file now, its normalized copy (`media-normalized/{siteId}/{assetId}`), which `media.file-removal` removes with the others, still only while the row is `Rejected`; a delete removes it too. A refusal at reading (`MediaNormalizeRefusal`: unreadable, too large - over `MediaLimits.MaxPhotoPixels` or `MaxPhotoSide` - or the original gone) is not on the row either: decide it with the scan's reasons. `Width` and `Height` are the photo as seen, upright, and exist only once `Ready`.
 
+*Hand-off from PP6.5:* a photo has a fourth set of files now, what readers are sent, in
+`media-public/{siteId}/{folder}/{variant}` where the folder is `MediaDerivatives.Folder(site, assetId, contentHash)` - the
+photo's own, so no other row's delete reaches it. `media.file-removal` takes the whole folder while the row is `Rejected`, so
+a delete owes the same (and the same widening this prompt decides for the other three). Two more things are this prompt's:
+**a focal point that moves changes the pin's name**, so a metadata save that moves one must stage `media.derivatives-due`
+again - the handler makes only what is missing, so that is the whole mechanism, and the old pin is left for PP6.7's sweep;
+and **a reason column** should cover a copy over `MediaLimits.MaxNormalizedBytes` beside the scan's and the reading's
+reasons, because such a photo is `Ready` with no files at all and today the only trace is a poisoned outbox row. Order a
+delete's folder removal after any derivative message is settled, or stage a removal again: a delivery that renders and then
+keeps can otherwise leave files behind that nothing cleans.
+
 ### PP6.7 Usage tracking and cleanup
 
 ```text
@@ -8452,6 +8587,14 @@ site holding the same file counts. List blobs by `{siteId}/`, slash included.
 
 *Hand-off from PP6.4:* the normalized copies in `media-normalized` are files of the site's too: "unused" cleanup and erasure list that container's `{siteId}/` folder beside the originals'. A copy is made once per photo, never per use.
 
+*Hand-off from PP6.5:* what readers are sent lives in `media-public/{siteId}/{folder}/`, so "unused" cleanup and erasure
+list that container's `{siteId}/` folder beside the other three. A folder belongs to one photo, so it is unused when that
+photo is gone or no published revision names it - never decided from a hash, and never shared with another row holding the
+same file. Two sweeps are owed that nothing else does: a **bumped `MediaDerivatives.SpecVersion`** leaves every photo's
+previous folder unreachable by name, since a removal computes today's; and a **moved focal point** leaves the old
+`pin-{focalX}-{focalY}.jpg` beside the new one. Both are files of a photo that is otherwise in use, so the grace period is
+theirs too. A file is written once and served `immutable` for a year, so nothing is ever replaced - only added and swept.
+
 ### PP6.8 Storage quota
 
 ```text
@@ -8468,6 +8611,12 @@ the quota whether a global cap on uploads streaming at once is owed, sized to Ap
 the quota before a byte of it is written: the facade already checks the name and the type first, so the quota check goes beside them, with the declared length when there is one and the bytes actually read (`MeteredUpload.BytesRead`) when there is not. Two uploads at once can each fit alone and not together; decide whether that is checked again when the row is saved.
 
 *Hand-off from PP6.4:* the normalized copy is not counted (owner-approved): it is PantryPress's working file, a fraction of the original's size, made once per photo. `SizeBytes` stays the original's.
+
+*Hand-off from PP6.5:* decide whether what readers are sent counts against the quota. It is not the blogger's file but it is
+made from it, it is roughly a twentieth of a worst-case original (2.9 MiB of files from a 43.5 MiB fifty-megapixel copy, far
+less for a real photo), and a site uploading one file twice now keeps two sets, because a folder belongs to one photo. The
+plans document's own costing assumed "originals plus about 50% more for derivatives", so counting only the original already
+prices them in.
 
 ### PP6.9 Media library UI and picker
 
@@ -8488,6 +8637,12 @@ cleared.
 *Hand-off from PP6.3:* a photo whose scan is poisoned (the store never answered, or a Worker died on its last attempt) stays `Staged` for ever, never accepted. Show it as still being checked for a while, then as not checked, with upload again as the one way on; a refused photo's words are the same whatever refused it, until PP6.6 decides a reason. Malware is never named to the blogger beyond "this file isn't safe to use".
 
 *Hand-off from PP6.4:* a photo is usable only once `Ready`, a second or two after it is accepted. One whose reading is poisoned (the store or the reader never recovered) stays `Accepted` for ever, like a poisoned scan's `Staged`: show it as still being prepared for a while, then upload again as the way on. Photos accepted before PP6.4 was deployed have no reading and stay `Accepted` the same way. A refusal at reading reads to the blogger as one that will not open ("we couldn't open this photo"), never as unsafe. A photo larger than 50 megapixels or 20,000 pixels a side is refused for good: say so before upload if the browser can tell.
+
+*Hand-off from PP6.5:* a photo is `Ready` a second or two before the files readers are sent exist, and a few photos never
+get them: one whose normalized copy is over `MediaLimits.MaxNormalizedBytes` - a very large see-through photo, from about 24
+megapixels of fine detail - and one made ready before PP6.5 shipped. Each is `Ready`, nameable in a post, and has nothing to
+show, with only a poisoned outbox row to say so. Until PP6.6 gives it a reason, show such a photo as still being prepared and
+then offer upload again, as a poisoned reading's is shown; never say anything about bytes or limits.
 
 ### PP6.10 Media audit
 

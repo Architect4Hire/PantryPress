@@ -7,6 +7,7 @@ namespace PantryPress.Tests.Hosting;
 
 // PP0.7: the admin SPA's dev server runs under Aspire in local Development, and browsers are meant to reach it through
 // the gateway's YARP route (PP-D08, gateway.md). Publishing never produces an admin resource.
+[Collection(OneAppHostAtATime.Name)]
 public sealed class AdminAppTests
 {
     [Fact]

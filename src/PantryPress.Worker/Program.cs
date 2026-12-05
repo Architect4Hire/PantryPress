@@ -95,6 +95,10 @@ builder.Services.AddMediaScanning(useDevelopmentScanner: builder.Environment.IsD
 // security policy at once and proves it holds, so a Worker where it would not hold stops here.
 builder.Services.AddMediaNormalizing();
 
+// ...and each ready photo's copy becomes what readers are sent: every width and format, and its pin (PP6.5). Registering it
+// also proves this build can write all three, so a Worker that could make no file stops here rather than later.
+builder.Services.AddMediaDerivatives();
+
 // The outbox dispatcher and the sweep that also purges expired idempotency keys and sign-outs (PP1.10, PP1.12).
 builder.Services.AddIdempotency(builder.Configuration.GetSection("Idempotency"));
 builder.Services.AddOutboxDispatcher(builder.Configuration.GetSection("Outbox"));

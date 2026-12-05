@@ -17,6 +17,7 @@ public sealed partial class MediaStorageWiringTests
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaStaging.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaOriginals.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaNormalized.cs"),
+        Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "AzureBlobMediaPublic.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "WriteOnceBlobContainer.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "DefenderMediaScanVerdicts.cs"),
         Path.Combine("PantryPress.Domain", "Modules", "Media", "Gateways", "DevelopmentMediaScanVerdicts.cs"),
@@ -86,13 +87,14 @@ public sealed partial class MediaStorageWiringTests
         Assert.Equal(storage, StorageCode().IsMatch(code));
 
     [Fact]
-    public void The_apphost_declares_both_containers_and_hands_the_store_to_the_api_and_the_worker()
+    public void The_apphost_declares_every_container_and_hands_the_store_to_the_api_and_the_worker()
     {
         var appHost = File.ReadAllText(Path.Combine(Source, "PantryPress.AppHost", "AppHost.cs"));
 
         Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.StagingContainer}\")", appHost, StringComparison.Ordinal);
         Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.OriginalsContainer}\")", appHost, StringComparison.Ordinal);
         Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.NormalizedContainer}\")", appHost, StringComparison.Ordinal);
+        Assert.Contains($"storage.AddBlobContainer(\"{MediaStorage.PublicContainer}\")", appHost, StringComparison.Ordinal);
 
         // ApiService (uploads) and the Worker (the scan) hold the reference and wait for it: the public site and the gateway
         // never reach the store.
@@ -130,6 +132,18 @@ public sealed partial class MediaStorageWiringTests
         foreach (var host in new[] { "PantryPress.ApiService", "PantryPress.Site", "PantryPress.Gateway", "PantryPress.MigrationService" })
         {
             Assert.DoesNotContain("AddMediaNormalizing", File.ReadAllText(Path.Combine(Source, host, "Program.cs")), StringComparison.Ordinal);
+        }
+    }
+
+    // PP6.5: the Worker alone makes what readers are sent, so it alone registers that work, and no other host does.
+    [Fact]
+    public void The_worker_alone_sends_photos_to_readers()
+    {
+        var program = File.ReadAllText(Path.Combine(Source, "PantryPress.Worker", "Program.cs"));
+        Assert.Single(Regex.Matches(program, @"\bAddMediaDerivatives\(\)"));
+        foreach (var host in new[] { "PantryPress.ApiService", "PantryPress.Site", "PantryPress.Gateway", "PantryPress.MigrationService" })
+        {
+            Assert.DoesNotContain("AddMediaDerivatives", File.ReadAllText(Path.Combine(Source, host, "Program.cs")), StringComparison.Ordinal);
         }
     }
 
@@ -222,6 +236,7 @@ public sealed partial class MediaStorageWiringTests
         Assert.Contains($"\"{MediaStorage.StagingContainer}\"", containers.Value, StringComparison.Ordinal);
         Assert.Contains($"\"{MediaStorage.OriginalsContainer}\"", containers.Value, StringComparison.Ordinal);
         Assert.Contains($"\"{MediaStorage.NormalizedContainer}\"", containers.Value, StringComparison.Ordinal);
+        Assert.Contains($"\"{MediaStorage.PublicContainer}\"", containers.Value, StringComparison.Ordinal);
         Assert.Contains("for_each = toset(local.blob_containers)", storage, StringComparison.Ordinal);
         Assert.Contains("container_access_type = \"private\"", storage, StringComparison.Ordinal);
 
@@ -237,7 +252,13 @@ public sealed partial class MediaStorageWiringTests
             $"{{ app = \"apiservice\", container = \"{MediaStorage.StagingContainer}\", role = \"Storage Blob Data Contributor\" }}",
             access.Value,
             StringComparison.Ordinal);
-        foreach (var container in new[] { MediaStorage.StagingContainer, MediaStorage.OriginalsContainer, MediaStorage.NormalizedContainer })
+        foreach (var container in new[]
+        {
+            MediaStorage.StagingContainer,
+            MediaStorage.OriginalsContainer,
+            MediaStorage.NormalizedContainer,
+            MediaStorage.PublicContainer,
+        })
         {
             Assert.Contains(
                 $"{{ app = \"worker\", container = \"{container}\", role = \"Storage Blob Data Contributor\" }}",

@@ -113,17 +113,17 @@ internal sealed class MediaScanFacade(MediaScanDataLayer data, IOutbox outbox, I
     }
 
     /// <summary>
-    /// Removes a refused photo's files (PP6.3, PP6.4), from the message its refusal staged: only while it is still refused, which
+    /// Removes a refused photo's files (PP6.3, PP6.4, PP6.5), from the message its refusal staged: only while it is still refused, which
     /// is for good, so a photo of another site or none at all has nothing removed. False when there was nothing to do.
     /// </summary>
     public async Task<bool> RemoveRefusedFilesAsync(MediaAssetId asset, CancellationToken cancellationToken)
     {
-        if (await data.FindAsync(asset, cancellationToken) is not { Status: MediaStatus.Rejected })
+        if (await data.FindAsync(asset, cancellationToken) is not { Status: MediaStatus.Rejected } row)
         {
             return false;
         }
 
-        await data.RemoveFilesAsync(asset, cancellationToken);
+        await data.RemoveFilesAsync(row, cancellationToken);
         return true;
     }
 

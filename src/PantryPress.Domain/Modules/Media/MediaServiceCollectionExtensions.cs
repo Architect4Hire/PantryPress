@@ -51,7 +51,8 @@ public static class MediaServiceCollectionExtensions
     /// The malware scanning gate (MED-001, PSEC-006; PP6.3), for the Worker alone: an uploaded photo's scan is looked for from
     /// the outbox, and a refused photo's files are removed from it. The staged file, the originals, and the scan's result all
     /// go through the host's blob client, which the host registers from its <c>blobs</c> reference. An acceptance stages its
-    /// photo's reading (<see cref="AddMediaNormalizing"/>; PP6.4), and a refusal's removal takes any normalized copy too.
+    /// photo's reading (<see cref="AddMediaNormalizing"/>; PP6.4), and a refusal's removal takes any normalized copy and
+    /// anything kept for readers (PP6.5) too.
     /// </summary>
     /// <param name="useDevelopmentScanner">
     /// True on a developer's machine alone, where no Defender scans Azurite: <see cref="DevelopmentMediaScanVerdicts"/> stands
@@ -66,6 +67,7 @@ public static class MediaServiceCollectionExtensions
         services.TryAddScoped<IMediaStaging, AzureBlobMediaStaging>();
         services.TryAddScoped<IMediaOriginals, AzureBlobMediaOriginals>();
         services.TryAddScoped<IMediaNormalized, AzureBlobMediaNormalized>();
+        services.TryAddScoped<IMediaPublic, AzureBlobMediaPublic>();
         if (useDevelopmentScanner)
         {
             services.TryAddScoped<IMediaScanVerdicts, DevelopmentMediaScanVerdicts>();
@@ -94,18 +96,54 @@ public static class MediaServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddMediaNormalizing(this IServiceCollection services)
     {
-        MagickPhotoNormalizer.EnsureConfigured();
         services.AddMediaReferences();
         services.AddOutbox();
         services.TryAddScoped<IMediaOriginals, AzureBlobMediaOriginals>();
         services.TryAddScoped<IMediaNormalized, AzureBlobMediaNormalized>();
-
-        // One for the process: it reads one photo at a time, whichever delivery asks.
-        services.TryAddSingleton<IPhotoNormalizer, MagickPhotoNormalizer>();
+        services.AddPhotoLibrary();
         services.TryAddScoped<MediaUnitOfWork>();
         services.TryAddScoped<MediaNormalizeDataLayer>();
         services.TryAddScoped<MediaNormalizeFacade>();
         services.AddOutboxHandler<MediaNormalizeDueMessage, MediaNormalizeDueHandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// Making the files readers are sent of a ready photo (MED-002, RND-006; PP6.5), for the Worker alone, from the outbox
+    /// message that photo's reading staged. The normalized copy and the files go through the host's blob client.
+    /// <para>
+    /// Registering it loads the image library's security policy there and then, as reading does
+    /// (<see cref="AddMediaNormalizing"/>), and proves that every shape readers are sent can be written by this build - so a
+    /// host that could make no files refuses to start rather than poison a message for every photo.
+    /// </para>
+    /// </summary>
+    public static IServiceCollection AddMediaDerivatives(this IServiceCollection services)
+    {
+        services.AddMediaReferences();
+        services.AddOutbox();
+        services.TryAddScoped<IMediaNormalized, AzureBlobMediaNormalized>();
+        services.TryAddScoped<IMediaPublic, AzureBlobMediaPublic>();
+        services.AddPhotoLibrary();
+        services.TryAddScoped<MediaDerivativesDataLayer>();
+        services.TryAddScoped<MediaDerivativesFacade>();
+        services.AddOutboxHandler<MediaDerivativesDueMessage, MediaDerivativesDueHandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// The one image library in a process, behind both the interfaces it answers - reading an original into its normalized
+    /// copy (PP6.4) and making what readers are sent (PP6.5). One instance, registered as itself and reached through each
+    /// interface, because the gate that holds it to one photo at a time is the instance's own: two would hold two photos'
+    /// pixels. Its security policy is loaded as the host is composed, because the library ignores one loaded after anything
+    /// else has touched it, and a host where it would not hold refuses to start
+    /// (<see cref="MagickPhotoNormalizer.EnsureConfigured"/>).
+    /// </summary>
+    private static IServiceCollection AddPhotoLibrary(this IServiceCollection services)
+    {
+        MagickPhotoNormalizer.EnsureConfigured();
+        services.TryAddSingleton<MagickPhotoNormalizer>();
+        services.TryAddSingleton<IPhotoNormalizer>(provider => provider.GetRequiredService<MagickPhotoNormalizer>());
+        services.TryAddSingleton<IPhotoDerivatives>(provider => provider.GetRequiredService<MagickPhotoNormalizer>());
         return services;
     }
 }

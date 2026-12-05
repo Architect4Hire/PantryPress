@@ -6,6 +6,8 @@ namespace PantryPress.Tests.Hosting;
 
 // The AppHost for integration tests with the data containers made ephemeral: never attach to the developer's
 // persistent containers or volumes, and leave nothing behind. The caller owns the builder, which must outlive the app.
+// Its SQL Server is held to a modest buffer pool, and the classes that start one of these are serialized against each other
+// (OneAppHostAtATime), because several at once is more memory than Docker is given.
 internal static class EphemeralAppHost
 {
     public static readonly string[] DataContainers = ["sql", "redis", "storage"];
@@ -16,6 +18,17 @@ internal static class EphemeralAppHost
 
     /// <summary>The development seed's password as the migration job reads it (PP3.9a).</summary>
     public const string DevelopmentSeedVariable = "DevSeed__Password";
+
+    /// <summary>
+    /// How much memory the test SQL Server may give its buffer pool, in mebibytes. SQL Server on Linux otherwise sizes itself
+    /// from the machine it finds and settles at about a gibibyte for a database holding a few thousand test rows. Several test
+    /// AppHosts can be up at once (<see cref="OneAppHostAtATime"/> keeps it to a few rather than one per class), and Docker's
+    /// whole budget is a handful of gibibytes with the developer's own <c>aspire run</c> stack already in it - so a test's
+    /// database is held to what a test's database needs.
+    /// </summary>
+    public const string SqlMemoryLimitMegabytes = "512";
+
+    private const string SqlMemoryLimitVariable = "MSSQL_MEMORY_LIMIT_MB";
 
     /// <param name="runWorker">
     /// False for a fixture whose tests move a fake clock over the shared database. The Worker sweeps expired rows on the
@@ -48,6 +61,11 @@ internal static class EphemeralAppHost
         {
             appHost.Resources.Remove(appHost.Resources.Single(r => r.Name == "worker"));
         }
+
+        // Held to what a test's database needs, rather than what the machine would let it take.
+        appHost.Resources.Single(r => r.Name == "sql").Annotations.Add(
+            new EnvironmentCallbackAnnotation(context =>
+                context.EnvironmentVariables[SqlMemoryLimitVariable] = SqlMemoryLimitMegabytes));
 
         foreach (var resource in appHost.Resources.Where(r => DataContainers.Contains(r.Name)))
         {

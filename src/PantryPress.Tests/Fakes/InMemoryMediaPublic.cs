@@ -1,0 +1,99 @@
+using System.Collections.Concurrent;
+using PantryPress.Domain.Managers.Tenancy;
+using PantryPress.Domain.Modules.Media.Business;
+using PantryPress.Domain.Modules.Media.Gateways;
+
+namespace PantryPress.Tests.Fakes;
+
+// What readers are sent, in memory (external.md; PP6.5): kept under the name the real store would, never replaced (the
+// second write is AlreadyThere), and listed by the folder's prefix. Azurite stands in for the real store in
+// MediaDerivativesWorkerTests' one real-store test.
+internal sealed class InMemoryMediaPublic : IMediaPublic
+{
+    private readonly ConcurrentDictionary<string, Kept> _files = new(StringComparer.Ordinal);
+    private int _lists;
+    private int _keeps;
+    private int _removals;
+
+    public IReadOnlyDictionary<string, Kept> Files => _files;
+
+    public int Lists => _lists;
+
+    public int Keeps => _keeps;
+
+    public int Removals => _removals;
+
+    /// <summary>How many keeps from now on fail as the store's own failure does, keeping nothing.</summary>
+    public int FailKeeps { get; set; }
+
+    /// <summary>How many listings from now on fail as the store's own failure does.</summary>
+    public int FailLists { get; set; }
+
+    /// <summary>Runs before each keep, for a test to make something happen in between.</summary>
+    public Func<CancellationToken, Task>? BeforeKeep { get; set; }
+
+    /// <summary>Puts a file where one would be kept, as an earlier delivery that went no further would have.</summary>
+    public void Put(SiteId site, string folder, string variant, byte[] content) =>
+        _files[MediaDerivatives.BlobName(site, folder, variant)] = new Kept(content, "put");
+
+    /// <summary>The names kept for one site's photo, as a listing would give them.</summary>
+    public IReadOnlyList<string> NamesIn(SiteId site, string folder)
+    {
+        var prefix = MediaDerivatives.Prefix(site, folder);
+        return [.. _files.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).Select(k => k[prefix.Length..]).Order(StringComparer.Ordinal)];
+    }
+
+    public Task<IReadOnlyCollection<string>> ListAsync(SiteId site, string folder, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _lists);
+        if (FailLists > 0)
+        {
+            FailLists--;
+            throw new MediaStorageUnavailableException();
+        }
+
+        return Task.FromResult<IReadOnlyCollection<string>>([.. NamesIn(site, folder)]);
+    }
+
+    public async Task<FileWrite> KeepAsync(
+        SiteId site,
+        string folder,
+        DerivativeVariant variant,
+        byte[] content,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(variant);
+        if (BeforeKeep is { } before)
+        {
+            await before(cancellationToken);
+        }
+
+        Interlocked.Increment(ref _keeps);
+        if (FailKeeps > 0)
+        {
+            FailKeeps--;
+            throw new MediaStorageUnavailableException();
+        }
+
+        return _files.TryAdd(
+            MediaDerivatives.BlobName(site, folder, variant.Name),
+            new Kept(content, MediaDerivatives.ContentType(variant.Format)))
+            ? FileWrite.Written
+            : FileWrite.AlreadyThere;
+    }
+
+    public Task RemoveAllAsync(SiteId site, string folder, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _removals);
+        var prefix = MediaDerivatives.Prefix(site, folder);
+        foreach (var name in _files.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            _files.TryRemove(name, out _);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>A file kept, with what the store would serve it as.</summary>
+    internal sealed record Kept(byte[] Content, string ContentType);
+}

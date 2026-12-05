@@ -23,6 +23,16 @@ public static class MediaLimits
     public const long MaxPhotoPixels = 50_000_000;
 
     /// <summary>
+    /// How large a normalized copy may be for what readers are sent to be made from it (PP6.5): sixty-four mebibytes, which
+    /// is its own limit and not <see cref="MaxUploadBytes"/> - a copy is not the original and can be larger than it. Every
+    /// JPEG copy fits well inside it, even a fifty-megapixel one at the quality copies are kept at; a PNG copy, which is
+    /// lossless and is written when any pixel is see-through, can pass it for a very large transparent photo, and such a
+    /// photo gets no files until an operator sees to it. Measured: the whole set of files from a fifty-megapixel copy peaks
+    /// at 122 MiB in a 512 MiB container, so a copy at this limit leaves the Worker a wide margin.
+    /// </summary>
+    public const long MaxNormalizedBytes = 64 * 1024 * 1024;
+
+    /// <summary>
     /// How long either side of a photo may be, in pixels (PP6.4): twenty thousand, past a phone's panorama. A strip of fewer
     /// pixels than <see cref="MaxPhotoPixels"/> may still be too long to make anything readers are sent from it.
     /// </summary>

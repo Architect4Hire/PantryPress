@@ -5,6 +5,7 @@ using Aspire.Hosting.Testing;
 namespace PantryPress.Tests.Hosting;
 
 // PP0.4: PantryPress's own SQL, Redis, and blob storage (PP-D16, aspire.md).
+[Collection(OneAppHostAtATime.Name)]
 public sealed class DataResourceTests
 {
     private static readonly string[] HealthyResources = ["sql", "pantrypress", "redis", "storage", "blobs"];

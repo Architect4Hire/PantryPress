@@ -10,8 +10,9 @@
   no readiness check for it: each host carries on without the cache. ApiService and the Worker reference `blobs` and wait
   for it, and nothing else does: ApiService stages photo uploads in `media-staging` (PP6.2), and the Worker runs the
   malware scan gate, reading staging and keeping originals in `media-originals` (PP6.3), then reads each original into its
-  normalized copy in `media-normalized` (PP6.4). The AppHost declares the three containers (`AddBlobContainer`) so the
-  emulator creates them, as the Terraform does in Azure. Neither blob client adds a
+  normalized copy in `media-normalized` (PP6.4), then makes from that copy what readers are sent in `media-public` (PP6.5).
+  The AppHost declares the four containers (`AddBlobContainer`) so the
+  emulator creates them, as the Terraform does in Azure; `media-public` stays private until the edge has a route to it (O-04). Neither blob client adds a
   readiness check - storage being away fails an upload or delays a scan, never every admin route or the Worker's other
   work - and each sets its own retries and timeout, because ServiceDefaults' HTTP resilience never reaches the Azure SDK's
   pipeline. Azurite has no lifecycle rules, so a local staging container is never emptied, and no Defender, so the Worker

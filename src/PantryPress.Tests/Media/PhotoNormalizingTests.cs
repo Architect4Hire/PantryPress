@@ -54,7 +54,7 @@ public sealed class PhotoNormalizingTests
     [InlineData(false)]
     public async Task A_kept_copys_size_is_read_from_its_header(bool transparent)
     {
-        using var reader = new Domain.Modules.Media.Gateways.MagickPhotoNormalizer();
+        var reader = new Domain.Modules.Media.Gateways.MagickPhotoNormalizer();
         var read = await reader.NormalizeAsync(
             new MemoryStream(TestPhotos.Png(37, 23, transparentBottom: transparent)),
             MediaType.Png,

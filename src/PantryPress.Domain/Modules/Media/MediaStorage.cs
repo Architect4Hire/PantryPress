@@ -26,6 +26,15 @@ internal static class MediaStorage
     public const string NormalizedContainer = "media-normalized";
 
     /// <summary>
+    /// What readers are sent (PP6.5): every width and format a photo is offered at, plus its pin, under
+    /// <see cref="Business.MediaDerivatives.BlobName"/> - the site's id, a folder its own bytes settled, and the file's name
+    /// - written once and never replaced. Made from the normalized copies, never the originals, so no original's metadata
+    /// can reach a reader. Private until the edge has a route to it (open item O-04), and kept with the type and the long
+    /// lifetime it will be served with.
+    /// </summary>
+    public const string PublicContainer = "media-public";
+
+    /// <summary>
     /// How long a file may wait in staging before the store removes it by its own rule (Terraform's lifecycle policy): a week,
     /// far longer than any scan takes. A photo whose file is gone by the time it is scanned is refused (PP6.3).
     /// </summary>

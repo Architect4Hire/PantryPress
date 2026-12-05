@@ -513,8 +513,8 @@ erDiagram
 | Azure SQL (own logical server) | All transactional data, outbox, audit, idempotency records | One `PantryPressDbContext`; migrations only via MigrationService; PITR 35 days; RPO 15 min, RTO 4 h |
 | Azure Managed Redis (own) | Warm page data, `SiteHost` map, rate-limit counters | Always keyed with site ID; not the source of truth |
 | Blob `pagedata` (private) | Versioned page data `pp-pagedata/{siteId}/{version}/` | Reproducible from published revisions |
-| Blob `media-originals` (private) | Immutable uploads after scanning | EXIF location stripped from derivatives |
-| Blob `media-public` | Derivatives `media-public/{siteId}/{assetHash}/{variant}` | Served only through Front Door |
+| Blob `media-originals` (private) | Immutable uploads after scanning | Never served; every derivative is made from the normalized copy, which carries no metadata at all |
+| Blob `media-public` | Derivatives `media-public/{siteId}/{folder}/{variant}`, the folder a digest of the site, the photo's id, the original's SHA-256 and the derivative spec version (PP6.5) | Served only through Front Door (O-04); private until then |
 | Key Vault (own) | Secrets, certificates | Managed identities only |
 
 Reader personal data is encrypted at rest and minimized. Analytics raw events are discarded within 48 hours.
@@ -742,7 +742,7 @@ wording drift.
 | O-07 | Low | **Referenced skills are missing.** Prompts used `aspire-deployment` (5 times) and use `aspire-monitoring` (twice); neither is in `.claude/skills/`. **Partly resolved 2026-10-24:** the `aspire-deployment` references now point at the `docs/infrastructure` plan and runbook. | SCRUB vs .claude/skills | Add `aspire-monitoring`, or name the plugin that provides it |
 | O-08 | Low | **Requirements section 6 is stale.** The repo copy still says "PP0 creates the toolkit". The project-files copy, the toolkit and PP0.2 say the toolkit ships with the repo starter. | requirements section 6 | Take the project-files wording |
 | O-09 | Low | **Editor role and design.** SITE-010 gives Editors "all content and moderation"; `auth.md` adds "design". Applying a theme purges the whole site. | requirements vs auth.md | Decide whether Editors can apply Studio changes |
-| O-10 | Low | **Derivative timing.** MED-002 and `media.md` say "generated on demand by the Worker"; PP6.5 pre-generates them into `media-public`. "On demand" could be read as request-time generation, which would need its own origin. | MED-002 vs PP6.5 | Reword as "on upload, asynchronously, by the Worker" |
+| O-10 | Low | ~~**Derivative timing.** MED-002 and `media.md` say "generated on demand by the Worker"; PP6.5 pre-generates them into `media-public`.~~ **Closed 2026-12-03 by PP6.5:** MED-002 and `media.md` now say "on upload, asynchronously, by the Worker". A photo's reading stages `media.derivatives-due` in the commit that makes it `Ready`; nothing is generated at request time, so no request-time origin is needed. | MED-002 vs PP6.5 | Done |
 | O-11 | Low | **Starter versus trial.** ADR 0010 proposes a trial with paid-plan features and no free tier, but requirements 2.3 still lists Starter as a tier without saying it is paid. | requirements 2.3 vs ADR 0010 | State that Starter is the lowest paid tier, or rename it |
 | O-12 | Low | **One workspace leftover.** `frontend.md` still opens with "Workspace `web/`". | frontend.md | Change it to `src/web/` |
 | O-13 | Low | **Design document missing.** `docs/architecture/README.md` links `pantrypress-design.md`, which does not exist. | docs/architecture | Commit this document there once reviewed |

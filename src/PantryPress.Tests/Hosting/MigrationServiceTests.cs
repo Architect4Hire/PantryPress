@@ -16,6 +16,7 @@ using PantryPress.Domain.Modules.Sites;
 
 // PP0.6: the migration service runs once against the pantrypress database and everything else waits for it to
 // finish cleanly (aspire.md, OPS-003).
+[Collection(OneAppHostAtATime.Name)]
 public sealed class MigrationServiceTests
 {
     private static readonly string[] Dependents = ["apiservice", "site", "worker", "gateway", "admin"];

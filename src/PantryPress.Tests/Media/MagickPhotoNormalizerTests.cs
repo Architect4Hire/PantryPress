@@ -10,11 +10,9 @@ namespace PantryPress.Tests.Media;
 // turned upright once, brought into sRGB, and stripped of every piece of metadata - its location above all - and kept as a
 // JPEG, or a PNG when some of it is see-through; anything that is not a readable photo of its type, or claims more pixels than
 // may be read, says so rather than throwing; and ImageMagick's other readers are locked away for the whole process.
-public sealed class MagickPhotoNormalizerTests : IDisposable
+public sealed class MagickPhotoNormalizerTests
 {
     private readonly MagickPhotoNormalizer _reader = new();
-
-    public void Dispose() => _reader.Dispose();
 
     // EXIF orientation 6 is "turn a quarter clockwise to see it": the stored 64 x 48 is seen 48 x 64, and the blue block stored
     // top-left is seen top-right. 3 is a half turn (bottom-right), 8 a quarter anticlockwise (bottom-left), 1 as it is.
@@ -277,10 +275,16 @@ public sealed class MagickPhotoNormalizerTests : IDisposable
         Assert.ThrowsAny<MagickException>(() => new MagickImage(Encoding.ASCII.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>")));
         Assert.Throws<MagickPolicyErrorException>(() => new MagickImage("@" + Path.Combine(Path.GetTempPath(), "pantrypress-no-such-list.txt")));
 
-        // Nor does anything write but JPEG and PNG: WebP and AVIF are PP6.5's to allow.
+        // PP6.5 widened the writers to the three readers are sent, on purpose, and no further: a HEIC is still never written
+        // (this build has no encoder for it either), and nor is anything else.
         using var photo = new MagickImage(TestPhotos.Png(8, 8), new MagickReadSettings { Format = MagickFormat.Png });
-        Assert.Throws<MagickPolicyErrorException>(() => photo.ToByteArray(MagickFormat.WebP));
-        Assert.Throws<MagickPolicyErrorException>(() => photo.ToByteArray(MagickFormat.Avif));
+        Assert.Throws<MagickPolicyErrorException>(() => photo.ToByteArray(MagickFormat.Gif));
+        Assert.Throws<MagickPolicyErrorException>(() => photo.ToByteArray(MagickFormat.Tiff));
+        Assert.ThrowsAny<MagickException>(() => photo.ToByteArray(MagickFormat.Heic));
+        foreach (var allowed in new[] { MagickFormat.Jpeg, MagickFormat.Png, MagickFormat.WebP, MagickFormat.Avif })
+        {
+            Assert.NotEmpty(photo.ToByteArray(allowed));
+        }
     }
 
     // Reading photos, many at once, one at a time underneath: each comes out its own.

@@ -10,6 +10,7 @@ using PantryPress.Domain.Managers.Email;
 namespace PantryPress.Tests.Hosting;
 
 // PP1.2a: the development email sink's mail catcher runs only in local Development (external.md, aspire.md).
+[Collection(OneAppHostAtATime.Name)]
 public sealed class MailSinkTests
 {
     [Fact]

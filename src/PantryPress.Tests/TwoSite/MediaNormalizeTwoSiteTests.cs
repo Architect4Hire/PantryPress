@@ -36,6 +36,7 @@ public sealed class MediaNormalizeTwoSiteTests : IAsyncLifetime
     private readonly InMemoryMediaStaging _staging = new();
     private readonly InMemoryMediaOriginals _originals = new();
     private readonly InMemoryMediaNormalized _normalized = new();
+    private readonly InMemoryMediaPublic _public = new();
     private TwoSiteHarness _harness = null!;
     private ServiceProvider _worker = null!;
 
@@ -61,6 +62,7 @@ public sealed class MediaNormalizeTwoSiteTests : IAsyncLifetime
         services.Replace(ServiceDescriptor.Singleton<IMediaStaging>(_staging));
         services.Replace(ServiceDescriptor.Singleton<IMediaOriginals>(_originals));
         services.Replace(ServiceDescriptor.Singleton<IMediaNormalized>(_normalized));
+        services.Replace(ServiceDescriptor.Singleton<IMediaPublic>(_public));
         services.Replace(ServiceDescriptor.Singleton<IMediaScanVerdicts>(new ScriptedScanVerdicts(_staging)));
         services.AddOutboxDispatcher(new ConfigurationBuilder().Build());
         _worker = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
@@ -137,6 +139,11 @@ public sealed class MediaNormalizeTwoSiteTests : IAsyncLifetime
         Assert.Equal([MediaAsset.OriginalBlobName(world.A.Id, id)], _normalized.Files.Keys);
         Assert.Single(await RemovalMessagesAsync(world.B.Id));
         Assert.Empty(await RemovalMessagesAsync(world.A.Id));
+
+        // ...and A's reading staged the making of what readers are sent (PP6.5) under A's site alone, never B's, which was
+        // refused and owes none (tenancy.md rule 10: an outbox message carries SiteScope.Current).
+        Assert.Single(await MessagesAsync(world.A.Id, MediaDerivativesDueMessage.OutboxType));
+        Assert.Empty(await MessagesAsync(world.B.Id, MediaDerivativesDueMessage.OutboxType));
     }
 
     // A copy found under B's folder is B's own, never A's: B's reading measures what is under B's name and A's copy - kept, of
@@ -201,12 +208,15 @@ public sealed class MediaNormalizeTwoSiteTests : IAsyncLifetime
         return await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<MediaAsset>().AsNoTracking().ToListAsync();
     }
 
-    private async Task<List<OutboxMessage>> RemovalMessagesAsync(SiteId site)
+    private Task<List<OutboxMessage>> RemovalMessagesAsync(SiteId site) =>
+        MessagesAsync(site, MediaFileRemovalMessage.OutboxType);
+
+    private async Task<List<OutboxMessage>> MessagesAsync(SiteId site, string type)
     {
         await using var scope = _harness.Scope();
         return await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<OutboxMessage>()
             .AsNoTracking()
-            .Where(m => m.Type == MediaFileRemovalMessage.OutboxType && m.SiteId == site.Value)
+            .Where(m => m.Type == type && m.SiteId == site.Value)
             .ToListAsync();
     }
 }

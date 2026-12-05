@@ -15,11 +15,11 @@ internal sealed class AzureBlobMediaOriginals(BlobServiceClient service) : IMedi
     private readonly WriteOnceBlobContainer _files = new(service, MediaStorage.OriginalsContainer);
 
     public Task<FileWrite> KeepAsync(SiteId site, MediaAssetId asset, Stream content, CancellationToken cancellationToken) =>
-        _files.KeepAsync(site, asset, content, cancellationToken);
+        _files.KeepAsync(MediaAsset.OriginalBlobName(site, asset), content, WriteOnceBlobContainer.Private, cancellationToken);
 
     public Task<Stream?> OpenAsync(SiteId site, MediaAssetId asset, CancellationToken cancellationToken) =>
-        _files.OpenAsync(site, asset, cancellationToken);
+        _files.OpenAsync(MediaAsset.OriginalBlobName(site, asset), cancellationToken);
 
     public Task RemoveAsync(SiteId site, MediaAssetId asset, CancellationToken cancellationToken) =>
-        _files.RemoveAsync(site, asset, cancellationToken);
+        _files.RemoveAsync(MediaAsset.OriginalBlobName(site, asset), cancellationToken);
 }

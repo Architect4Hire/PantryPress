@@ -47,6 +47,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
     private readonly InMemoryMediaStaging _staging = new();
     private readonly InMemoryMediaOriginals _originals = new();
     private readonly InMemoryMediaNormalized _normalized = new();
+    private readonly InMemoryMediaPublic _public = new();
     private readonly List<ServiceProvider> _workers = [];
     private readonly ScriptedScanVerdicts _verdicts;
     private TwoSiteHarness _harness = null!;
@@ -73,7 +74,8 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         // Tests in this collection run one at a time; scans other tests left pending are not this class's to deliver.
         await using var scope = _harness.Scope();
         await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<OutboxMessage>()
-            .Where(m => (m.Type == MediaScanDueMessage.OutboxType || m.Type == MediaFileRemovalMessage.OutboxType)
+            .Where(m => (m.Type == MediaScanDueMessage.OutboxType || m.Type == MediaFileRemovalMessage.OutboxType
+                    || m.Type == MediaNormalizeDueMessage.OutboxType || m.Type == MediaDerivativesDueMessage.OutboxType)
                 && m.State == OutboxState.Pending)
             .ExecuteDeleteAsync();
     }
@@ -912,6 +914,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
             services.Replace(ServiceDescriptor.Singleton<IMediaStaging>(_staging));
             services.Replace(ServiceDescriptor.Singleton<IMediaOriginals>(_originals));
             services.Replace(ServiceDescriptor.Singleton<IMediaNormalized>(_normalized));
+            services.Replace(ServiceDescriptor.Singleton<IMediaPublic>(_public));
             if (!developmentScanner)
             {
                 services.Replace(ServiceDescriptor.Singleton<IMediaScanVerdicts>(_verdicts));

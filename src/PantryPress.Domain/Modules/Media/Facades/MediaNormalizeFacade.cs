@@ -12,7 +12,8 @@ namespace PantryPress.Domain.Modules.Media.Facades;
 /// the Worker from the outbox on the site its acceptance was saved under. It fails closed: a photo moves from
 /// <see cref="MediaStatus.Accepted"/> to <see cref="MediaStatus.Ready"/> only once its normalized copy is kept, with the size
 /// it is seen at; a photo that cannot be read, is larger than may be read, or has lost its original is refused for good, with
-/// its files' removal staged in the same commit.
+/// its files' removal staged in the same commit. A photo made ready stages the making of what readers are sent (PP6.5) in
+/// that same commit.
 /// <para>
 /// No call to the store or the photo reader is made inside a database transaction (Template G): the copy is made and kept
 /// first, and only then is the decision saved, under the row's lock. Every step is safe to repeat - a second delivery finds the
@@ -79,6 +80,9 @@ internal sealed class MediaNormalizeFacade(MediaNormalizeDataLayer data, IOutbox
 
                 current.MakeReady(ready.Width, ready.Height);
                 current.UpdatedAt = clock.UtcNow;
+
+                // Make what readers are sent next (PP6.5), if and only if this photo became usable.
+                outbox.Enqueue(new MediaDerivativesDueMessage(asset.Value), SiteScope.Current);
                 return (true, current.Status);
             },
             cancellationToken);

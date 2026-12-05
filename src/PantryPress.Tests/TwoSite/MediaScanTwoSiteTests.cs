@@ -37,6 +37,7 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
     private readonly InMemoryMediaStaging _staging = new();
     private readonly InMemoryMediaOriginals _originals = new();
     private readonly InMemoryMediaNormalized _normalized = new();
+    private readonly InMemoryMediaPublic _public = new();
     private readonly ScriptedScanVerdicts _verdicts;
     private TwoSiteHarness _harness = null!;
     private ServiceProvider _worker = null!;
@@ -65,6 +66,7 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
         services.Replace(ServiceDescriptor.Singleton<IMediaStaging>(_staging));
         services.Replace(ServiceDescriptor.Singleton<IMediaOriginals>(_originals));
         services.Replace(ServiceDescriptor.Singleton<IMediaNormalized>(_normalized));
+        services.Replace(ServiceDescriptor.Singleton<IMediaPublic>(_public));
         services.Replace(ServiceDescriptor.Singleton<IMediaScanVerdicts>(_verdicts));
         services.AddOutboxDispatcher(new ConfigurationBuilder().Build());
         _worker = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });

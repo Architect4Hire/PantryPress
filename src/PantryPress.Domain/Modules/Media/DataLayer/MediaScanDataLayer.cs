@@ -9,7 +9,7 @@ namespace PantryPress.Domain.Modules.Media.DataLayer;
 /// <summary>
 /// Composes what the malware scan gate reads and writes (ARCH-002; MED-001, PSEC-006; PP6.3): the photo's row, through its
 /// repository and the module's unit of work; the scan's result; the staged file; the original; and, for a refusal's removal,
-/// the normalized copy (PP6.4).
+/// the normalized copy (PP6.4) and anything kept for readers (PP6.5).
 /// <para>
 /// Every file's site is the entered one, read here and never taken from a caller or a scan result (tenancy.md rule 8): the
 /// Worker's delivery entered the site its message was staged under, so a result is only ever read, and a file only ever
@@ -23,6 +23,7 @@ internal sealed class MediaScanDataLayer(
     IMediaStaging staging,
     IMediaOriginals originals,
     IMediaNormalized normalized,
+    IMediaPublic files,
     IMediaScanVerdicts verdicts,
     ISiteContext siteContext)
 {
@@ -90,15 +91,22 @@ internal sealed class MediaScanDataLayer(
     }
 
     /// <summary>
-    /// Removes every file of <paramref name="asset"/>'s on the entered site - the staged upload, any original, and any
-    /// normalized copy (PP6.4) - if they are there. Safe to repeat; the store's own failure leaves as
+    /// Removes every file of <paramref name="row"/>'s on the entered site - the staged upload, any original, any normalized
+    /// copy (PP6.4), and anything kept for readers (PP6.5) - if they are there. The last of those is found from the row's own
+    /// id and bytes, which a refusal leaves on it, and belongs to that one photo: another row of the site holding the same
+    /// file has a folder of its own, and keeps it. Safe to repeat; the store's own failure leaves as
     /// <see cref="MediaStorageUnavailableException"/>.
     /// </summary>
-    public async Task RemoveFilesAsync(MediaAssetId asset, CancellationToken cancellationToken)
+    public async Task RemoveFilesAsync(MediaAsset row, CancellationToken cancellationToken)
     {
-        await staging.RemoveAsync(siteContext.Required, asset, cancellationToken);
-        await originals.RemoveAsync(siteContext.Required, asset, cancellationToken);
-        await normalized.RemoveAsync(siteContext.Required, asset, cancellationToken);
+        ArgumentNullException.ThrowIfNull(row);
+        await staging.RemoveAsync(siteContext.Required, row.Id, cancellationToken);
+        await originals.RemoveAsync(siteContext.Required, row.Id, cancellationToken);
+        await normalized.RemoveAsync(siteContext.Required, row.Id, cancellationToken);
+        await files.RemoveAllAsync(
+            siteContext.Required,
+            MediaDerivatives.Folder(siteContext.Required, row.Id, row.ContentHash),
+            cancellationToken);
     }
 }
 

@@ -1,39 +1,45 @@
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using PantryPress.Domain.Managers.Tenancy;
-using PantryPress.Domain.Modules.Media.Contracts;
 
 namespace PantryPress.Domain.Modules.Media.Gateways;
 
 /// <summary>
-/// A private container whose files are written once and never replaced, each named from its site and its photo alone
-/// (<see cref="MediaAsset.OriginalBlobName"/>): the originals (PP6.3) and their normalized copies (PP6.4). Written as staging
-/// writes - only where nothing is, and never as anything a browser would show. The store's own failure, after the SDK's
-/// retries, leaves as <see cref="MediaStorageUnavailableException"/>; no Azure type leaves this class (external.md).
+/// A container whose files are written once and never replaced, each under a name its caller settles from the site and what
+/// the file is of (<see cref="MediaAsset.OriginalBlobName"/>, <see cref="Business.MediaDerivatives.BlobName"/>): the originals
+/// (PP6.3), their normalized copies (PP6.4), and what readers are sent (PP6.5). Written as staging writes - only where nothing
+/// is - with the headers its caller gives, which for the private containers is never anything a browser would show. The
+/// store's own failure, after the SDK's retries, leaves as <see cref="MediaStorageUnavailableException"/>; no Azure type
+/// leaves this class (external.md).
 /// </summary>
 internal sealed class WriteOnceBlobContainer(BlobServiceClient service, string container)
 {
     /// <summary>
-    /// Writes <paramref name="content"/>, read once to its end, as <paramref name="asset"/>'s file on <paramref name="site"/>,
-    /// only where nothing is. Nothing is kept when reading <paramref name="content"/> throws, and that exception leaves as it was.
+    /// How a file nobody may ever be sent is kept: of no type a browser acts on, and as a download if anything ever did serve
+    /// it. The originals and their normalized copies are kept this way.
     /// </summary>
-    public async Task<FileWrite> KeepAsync(SiteId site, MediaAssetId asset, Stream content, CancellationToken cancellationToken)
+    internal static BlobHttpHeaders Private { get; } = new()
+    {
+        ContentType = "application/octet-stream",
+        ContentDisposition = "attachment",
+    };
+
+    /// <summary>
+    /// Writes <paramref name="content"/>, read once to its end, as <paramref name="name"/>, only where nothing is. Nothing is
+    /// kept when reading <paramref name="content"/> throws, and that exception leaves as it was.
+    /// </summary>
+    public async Task<FileWrite> KeepAsync(string name, Stream content, BlobHttpHeaders headers, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(content);
         try
         {
-            await Blob(site, asset).UploadAsync(
+            await Blob(name).UploadAsync(
                 content,
                 new BlobUploadOptions
                 {
                     // Only where nothing is: a file here is written once and never replaced (PP6.1).
                     Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
-                    HttpHeaders = new BlobHttpHeaders
-                    {
-                        ContentType = "application/octet-stream",
-                        ContentDisposition = "attachment",
-                    },
+                    HttpHeaders = headers,
                     TransferOptions = AzureBlobMediaStaging.Transfer,
                 },
                 cancellationToken);
@@ -58,12 +64,12 @@ internal sealed class WriteOnceBlobContainer(BlobServiceClient service, string c
         }
     }
 
-    /// <summary>Opens <paramref name="asset"/>'s file on <paramref name="site"/> from its start, or null when there is none.</summary>
-    public async Task<Stream?> OpenAsync(SiteId site, MediaAssetId asset, CancellationToken cancellationToken)
+    /// <summary>Opens <paramref name="name"/> from its start, or null when there is none.</summary>
+    public async Task<Stream?> OpenAsync(string name, CancellationToken cancellationToken)
     {
         try
         {
-            return new BlobReadStream((await Blob(site, asset).DownloadStreamingAsync(cancellationToken: cancellationToken)).Value.Content);
+            return new BlobReadStream((await Blob(name).DownloadStreamingAsync(cancellationToken: cancellationToken)).Value.Content);
         }
         catch (RequestFailedException failure) when (failure.ErrorCode == BlobErrorCode.BlobNotFound)
         {
@@ -83,12 +89,12 @@ internal sealed class WriteOnceBlobContainer(BlobServiceClient service, string c
         }
     }
 
-    /// <summary>Removes <paramref name="asset"/>'s file on <paramref name="site"/>, if there is one.</summary>
-    public async Task RemoveAsync(SiteId site, MediaAssetId asset, CancellationToken cancellationToken)
+    /// <summary>Removes <paramref name="name"/>, if there is one.</summary>
+    public async Task RemoveAsync(string name, CancellationToken cancellationToken)
     {
         try
         {
-            await Blob(site, asset).DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: cancellationToken);
+            await Blob(name).DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: cancellationToken);
         }
         catch (RequestFailedException)
         {
@@ -104,6 +110,37 @@ internal sealed class WriteOnceBlobContainer(BlobServiceClient service, string c
         }
     }
 
-    private BlobClient Blob(SiteId site, MediaAssetId asset) =>
-        service.GetBlobContainerClient(container).GetBlobClient(MediaAsset.OriginalBlobName(site, asset));
+    /// <summary>
+    /// The names kept under <paramref name="prefix"/>, each with that prefix taken off, in one listing rather than a question
+    /// per name. An empty answer is a folder with nothing in it, which is no failure.
+    /// </summary>
+    public async Task<IReadOnlyCollection<string>> ListAsync(string prefix, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(prefix);
+        var names = new List<string>();
+        try
+        {
+            await foreach (var blob in service.GetBlobContainerClient(container)
+                .GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, cancellationToken))
+            {
+                names.Add(blob.Name[prefix.Length..]);
+            }
+        }
+        catch (RequestFailedException)
+        {
+            throw new MediaStorageUnavailableException();
+        }
+        catch (AggregateException failure) when (BlobStoreFailures.AreAll(failure))
+        {
+            throw new MediaStorageUnavailableException();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new MediaStorageUnavailableException();
+        }
+
+        return names;
+    }
+
+    private BlobClient Blob(string name) => service.GetBlobContainerClient(container).GetBlobClient(name);
 }
