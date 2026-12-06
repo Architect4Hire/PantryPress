@@ -59,4 +59,10 @@ public static class MediaLimits
 
     /// <summary>Where the focal point is until the blogger moves it: the middle.</summary>
     public const short CenterFocal = FocalScale / 2;
+
+    /// <summary>How many photos a page of the library holds when the caller does not say (PP6.6).</summary>
+    public const int DefaultPhotoPageSize = 50;
+
+    /// <summary>How many photos a page of the library may hold at most (api-contract.md: <c>limit</c> up to 100).</summary>
+    public const int MaxPhotoPageSize = 100;
 }

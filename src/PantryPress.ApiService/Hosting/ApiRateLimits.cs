@@ -154,6 +154,27 @@ public sealed class ApiRateLimitOptions
     public int PhotoUploadsAtOncePerAccount { get; set; } = 2;
 
     /// <summary>
+    /// Reads of a site's photo library one signed-in account may make in a minute (PP6.6): a page of the list, or one photo.
+    /// The library and the editor's picker read a page at a time, and a photo's panel reads it once, so this leaves room for
+    /// a few tabs, as the post reads' does.
+    /// </summary>
+    public int PhotoReadsPerAccountPerMinute { get; set; } = 120;
+
+    /// <summary>
+    /// Changes to a site's photos one signed-in account may make in a minute (PP6.6): saving a photo's words or focal point,
+    /// which the library saves as it is typed, as an editor autosaves. Its own allowance, so reading never spends one; a
+    /// refused change still counts.
+    /// </summary>
+    public int PhotoChangesPerAccountPerMinute { get; set; } = 120;
+
+    /// <summary>
+    /// Photo deletes one signed-in account may make in a minute (PP6.6). Each asks where the photo is used, which until
+    /// PP6.7's index reads the text of the site's posts, so it has an allowance of its own, well below the words' autosave:
+    /// thirty a minute is a person clearing out a library by hand.
+    /// </summary>
+    public int PhotoDeletesPerAccountPerMinute { get; set; } = 30;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
@@ -167,9 +188,10 @@ public sealed class ApiRateLimitOptions
     /// (30) bring it to about 1,040, and PP5.14's publishes (30) to about 1,070, which it still clears. PP5.16's schedule
     /// and cancel spend the publishes' allowance, so the sum stays about 1,070, as do PP5.17's submit, approve, and return;
     /// its review policy spends the member changes'. PP5.19's list of people a post may be by spends the post reads'. PP6.2's
-    /// photo uploads (20) bring it to about 1,090, which it still clears.
+    /// photo uploads (20) bring it to about 1,090, which it still clears. PP6.6's library reads (120), changes (120), and
+    /// deletes (30) bring it to about 1,360, so it is raised to 1,500.
     /// </summary>
-    public int SiteLookupsPerAccountPerMinute { get; set; } = 1_100;
+    public int SiteLookupsPerAccountPerMinute { get; set; } = 1_500;
 
     /// <summary>
     /// Requests per minute across every caller for the internal sign-in routes. Deliberately still a global ceiling:
@@ -213,6 +235,9 @@ internal static class ApiRateLimits
     public const string PostReadiness = "posts-readiness";
     public const string PostPublish = "posts-publish";
     public const string PhotoUpload = "media-upload";
+    public const string PhotoRead = "media-read";
+    public const string PhotoChange = "media-change";
+    public const string PhotoDelete = "media-delete";
 
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
@@ -234,6 +259,8 @@ internal static class ApiRateLimits
                     && o.PostCreatesPerAccountPerMinute > 0 && o.PostComparesPerAccountPerMinute > 0
                     && o.PostReadinessChecksPerAccountPerMinute > 0 && o.PostPublishesPerAccountPerMinute > 0
                     && o.PhotoUploadsPerAccountPerMinute > 0 && o.PhotoUploadsAtOncePerAccount > 0
+                    && o.PhotoReadsPerAccountPerMinute > 0 && o.PhotoChangesPerAccountPerMinute > 0
+                    && o.PhotoDeletesPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -426,6 +453,26 @@ internal static class ApiRateLimits
                         PermitLimit = limits.PhotoUploadsAtOncePerAccount,
                         QueueLimit = 0,
                     })));
+            });
+
+            // A site's photo library (PP6.6), per account: reading, changing words and focal point, and deleting - which asks
+            // where a photo is used - each on an allowance of its own.
+            options.AddPolicy(PhotoRead, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PhotoReadsPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PhotoChange, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PhotoChangesPerAccountPerMinute));
+            });
+
+            options.AddPolicy(PhotoDelete, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PhotoDeletesPerAccountPerMinute));
             });
 
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);

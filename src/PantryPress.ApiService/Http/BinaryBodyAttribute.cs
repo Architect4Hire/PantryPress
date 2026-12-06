@@ -13,10 +13,3 @@ internal sealed class BinaryBodyAttribute(string description, params string[] re
 
     public IReadOnlyList<string> RequiredQuery { get; } = requiredQuery;
 }
-
-/// <summary>
-/// A 201 with no <c>Location</c>, because the created thing has no route to read it at yet (PP6.2: a photo's own read
-/// arrives with PP6.6, which removes this). The OpenAPI document leaves the header off this route's 201 alone.
-/// </summary>
-[AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
-internal sealed class CreatedWithoutLocationAttribute : Attribute;

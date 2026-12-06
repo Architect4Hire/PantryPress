@@ -26,9 +26,13 @@ internal sealed class MediaNormalizeFacade(MediaNormalizeDataLayer data, IOutbox
     /// <summary>Normalizes <paramref name="asset"/> on the entered site, if it is waiting to be.</summary>
     public async Task<MediaNormalizeOutcome> NormalizeAsync(MediaAssetId asset, CancellationToken cancellationToken)
     {
-        // Through the site filter: another site's id - or one never made - is no photo here, and nothing is read for it.
+        // Through the site filter: another site's id - or one never made - is no photo here, and nothing is read for it. A
+        // reading is staged by its photo's acceptance, so one found missing was deleted (PP6.6): a copy an earlier delivery
+        // kept just as it was deleted, and failed to take back out (below), is removed now, by a name that follows from the
+        // entered site and the id alone.
         if (await data.FindAsync(asset, cancellationToken) is not { } row)
         {
+            await data.RemoveNormalizedAsync(asset, cancellationToken);
             return MediaNormalizeOutcome.NotFound;
         }
 
@@ -94,8 +98,8 @@ internal sealed class MediaNormalizeFacade(MediaNormalizeDataLayer data, IOutbox
 
         if (standing != MediaStatus.Ready)
         {
-            // Refused meanwhile: the copy just kept is not to be kept either. A removal that fails here is retried, and the
-            // redelivery finds the photo refused and removes it then (above).
+            // Refused or deleted meanwhile: the copy just kept is not to be kept either. A removal that fails here is retried,
+            // and the redelivery finds the photo refused or gone and removes it then (above).
             await data.RemoveNormalizedAsync(asset, cancellationToken);
         }
 
@@ -139,7 +143,7 @@ internal sealed class MediaNormalizeFacade(MediaNormalizeDataLayer data, IOutbox
                     return false;
                 }
 
-                row.Reject();
+                row.Reject(MediaPhotoRules.ForReading(refusal));
                 row.UpdatedAt = clock.UtcNow;
                 outbox.Enqueue(new MediaFileRemovalMessage(asset.Value), SiteScope.Current);
                 return true;

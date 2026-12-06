@@ -42,7 +42,7 @@ public sealed class MediaReferencesTests(MigratedDatabase database) : IAsyncLife
         await _harness.ChangeAsync(world.A.Id, db => db.Add(photo));
         Assert.Equal([photo.Id], await FindAsync(world.A.Id, [photo.Id]));
 
-        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo.Id).Reject());
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo.Id).Reject(MediaProblem.Unreadable));
 
         Assert.Empty(await FindAsync(world.A.Id, [photo.Id]));
     }

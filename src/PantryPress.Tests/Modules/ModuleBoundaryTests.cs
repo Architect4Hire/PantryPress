@@ -81,8 +81,10 @@ public sealed class ModuleBoundaryTests
     /// a member of it, so an Author reaches only their own posts (SITE-010; PP5.6). Posts' readiness check asks Accounts
     /// whether the caller may publish (ACCT-001) and Recipes what its cards' recipes lack (RCP-008, POST-006; PP5.13), and
     /// Posts asks Media which of the photos a post names the site may use (MED-001; PP6.1a). Media names the account that
-    /// uploaded a photo by its <c>AccountId</c> (PP6.2), as Recipes does a recipe's maker. Nothing goes the other way, so the
-    /// graph stays acyclic. Add an edge here only with a reason.
+    /// uploaded a photo by its <c>AccountId</c> (PP6.2), as Recipes does a recipe's maker, and asks Sites the caller's role on
+    /// the request's site, so an Author changes and deletes only the photos they uploaded (SITE-010; PP6.6). Where a photo is
+    /// used is a contract Media declares and Posts answers (<c>IPhotoUses</c>), so Media still names no Posts type. Nothing
+    /// goes the other way, so the graph stays acyclic. Add an edge here only with a reason.
     /// </summary>
     private static readonly Dictionary<string, string[]> AllowedModuleEdges = new(StringComparer.Ordinal)
     {
@@ -90,7 +92,7 @@ public sealed class ModuleBoundaryTests
         ["Sites"] = ["Accounts"],
         ["Recipes"] = ["Accounts", "Sites"],
         ["Posts"] = ["Accounts", "Media", "Recipes", "Sites"],
-        ["Media"] = ["Accounts"],
+        ["Media"] = ["Accounts", "Sites"],
     };
 
     /// <summary>
@@ -290,6 +292,28 @@ public sealed class ModuleBoundaryTests
                     Regex.IsMatch(code, $@"\b{type}\b"),
                     $"{module}/{file.Name} ({layer}) names {owner}'s root type {type}.");
             }
+        }
+    }
+
+    // PP6.6: a photo is deleted only when no module says it uses it, and Media names none of them - so every module that can
+    // name a photo answers where it does (IPhotoUses), registered in its own composition, or a delete would decide by what
+    // a module forgot.
+    [Fact]
+    public void A_module_that_names_a_photo_answers_where_it_uses_one()
+    {
+        var naming = ModuleDirectories()
+            .Where(d => d.Name != "Media")
+            .Where(d => d.EnumerateFiles("*.cs", SearchOption.AllDirectories)
+                .Any(f => Regex.IsMatch(Code(File.ReadAllText(f.FullName)), @"\bMediaAssetId\b")))
+            .ToList();
+
+        Assert.Contains(naming, d => d.Name == "Posts");
+        foreach (var module in naming)
+        {
+            var composition = module.EnumerateFiles("*ServiceCollectionExtensions.cs", SearchOption.TopDirectoryOnly).Single();
+            Assert.True(
+                Regex.IsMatch(Code(File.ReadAllText(composition.FullName)), @"\bIPhotoUses\b"),
+                $"{module.Name} names a photo but does not register where it uses one (IPhotoUses).");
         }
     }
 

@@ -4,19 +4,20 @@ using PantryPress.Domain.Modules.Media.Contracts;
 namespace PantryPress.Tests.Api;
 
 // PP6.2: the upload route's contract (api-contract.md), with no database behind it: what the admin document declares - one
-// application/octet-stream body, whatever content type is sent, its own 400, 413, and 415, no Idempotency-Key, and no Location until the photo has a read
-// route (PP6.6) - and the wire names of what an upload answers, which became a contract when this prompt first returned them.
+// application/octet-stream body, whatever content type is sent, its own 400, 413, and 415, no Idempotency-Key, and a
+// Location since the photo has a read route (PP6.6) - and the wire names of what an upload answers, which became a contract
+// when this prompt first returned them. PP6.6: the library's routes - list, read, change, delete - and their names.
 public sealed class MediaApiContractTests
 {
     private const string Route = "/api/v1/sites/{siteSlug}/media";
+
+    private const string One = Route + "/{mediaId}";
 
     [Fact]
     public async Task The_admin_document_declares_every_answer_of_the_upload_route()
     {
         using var document = await AdminDocumentAsync();
-        var post = Assert.Single(document.RootElement.GetProperty("paths").GetProperty(Route).EnumerateObject());
-        Assert.Equal("post", post.Name);
-        var operation = post.Value;
+        var operation = Operation(document, Route, "post");
 
         // A write that is not [Idempotent]: the gateway's antiforgery and same-origin answers, and the Author policy's 404
         // with no 403, since every member is at least an Author. Its 415 is about the bytes, never about JSON.
@@ -50,7 +51,74 @@ public sealed class MediaApiContractTests
         Assert.True(fileName.GetProperty("required").GetBoolean());
         Assert.Contains("percent-encoded", body.GetProperty("description").GetString(), StringComparison.Ordinal);
 
-        Assert.False(Response(operation, "201").TryGetProperty("headers", out var headers) && headers.TryGetProperty("Location", out _));
+        Assert.True(Response(operation, "201").GetProperty("headers").TryGetProperty("Location", out _));
+    }
+
+    [Fact]
+    public async Task The_admin_document_declares_the_librarys_routes()
+    {
+        using var document = await AdminDocumentAsync();
+        Assert.Equal(["get", "post"], document.RootElement.GetProperty("paths").GetProperty(Route).EnumerateObject().Select(o => o.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["delete", "get", "put"], document.RootElement.GetProperty("paths").GetProperty(One).EnumerateObject().Select(o => o.Name).Order(StringComparer.Ordinal));
+
+        // Reads: every member, so the Author policy's 404 and no 403; the list's own 400 names every filter.
+        var list = Operation(document, Route, "get");
+        Assert.Equal(["200", "400", "401", "404", "413", "429", "500", "502", "504"], Statuses(list));
+        Assert.Equal(["cursor", "limit", "mine", "siteSlug", "status"], Parameters(list));
+        Assert.Contains("cursor is not one this list wrote", Description(list, "400"), StringComparison.Ordinal);
+        var read = Operation(document, One, "get");
+        Assert.Equal(["200", "401", "404", "413", "429", "500", "502", "504"], Statuses(read));
+        Assert.Contains(MediaErrors.PhotoNotFound.Code, Description(read, "404"), StringComparison.Ordinal);
+        Assert.Contains("site-not-found", Description(read, "404"), StringComparison.Ordinal);
+
+        // Writes: [Idempotent], with the author's own 403, the photo's 404, and the conflicts.
+        var update = Operation(document, One, "put");
+        Assert.Equal(["200", "400", "401", "403", "404", "409", "413", "415", "422", "429", "500", "502", "504"], Statuses(update));
+        Assert.Contains("Idempotency-Key", Parameters(update));
+        Assert.Contains(MediaErrors.PhotoNotYours.Code, Description(update, "403"), StringComparison.Ordinal);
+        Assert.Contains(MediaErrors.PhotoChanged.Code, Description(update, "409"), StringComparison.Ordinal);
+        Assert.Contains("focalX", Description(update, "400"), StringComparison.Ordinal);
+
+        // The limits are written out by hand, since an attribute cannot build them; this keeps them true.
+        Assert.Contains(
+            $"altText or caption is longer than {MediaLimits.MaxAltTextLength} characters, or credit longer than {MediaLimits.MaxCreditLength}",
+            Description(update, "400"),
+            StringComparison.Ordinal);
+        Assert.Equal(MediaLimits.MaxAltTextLength, MediaLimits.MaxCaptionLength);
+        Assert.Contains($"from 0 to {MediaLimits.FocalScale}", Description(update, "400"), StringComparison.Ordinal);
+        Assert.Contains("never a number or a list", Description(list, "400"), StringComparison.Ordinal);
+        var delete = Operation(document, One, "delete");
+        Assert.Equal(["204", "400", "401", "403", "404", "409", "413", "422", "429", "500", "502", "504"], Statuses(delete));
+        Assert.Contains("Idempotency-Key", Parameters(delete));
+        Assert.Contains(MediaErrors.PhotoInUseCode, Description(delete, "409"), StringComparison.Ordinal);
+
+        // A refused delete declares where the photo is used beside its code.
+        var inUse = Response(delete, "409").GetProperty("content").GetProperty("application/problem+json").GetProperty("schema");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var problem = schemas.GetProperty(inUse.GetProperty("$ref").GetString()!.Split('/')[^1]);
+        Assert.True(problem.GetProperty("properties").TryGetProperty(MediaErrors.UsesExtension, out _));
+    }
+
+    [Fact]
+    public async Task The_library_answers_with_these_names_and_values()
+    {
+        using var document = await AdminDocumentAsync();
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        // An upload's names, and the rest of what a blogger may know of a photo: never its hash, nor where a file is kept.
+        Assert.Equal(
+            [
+                "altText", "caption", "createdAt", "credit", "fileName", "focalX", "focalY", "height", "id", "problem",
+                "sizeBytes", "status", "type", "updatedAt", "uploaderId", "version", "width",
+            ],
+            Properties(schemas, nameof(MediaPhoto)));
+        Assert.Equal(["items", "nextCursor"], Properties(schemas, nameof(MediaPhotoPage)));
+        Assert.Equal(["altText", "caption", "credit", "focalX", "focalY", "version"], Properties(schemas, nameof(UpdateMediaPhotoRequest)));
+        // Nullable where it is used, so the generated enum carries null as one of its values.
+        Assert.Equal(["unsafe", "not-checked", "unreadable", "too-large", "not-prepared", null], EnumValues(schemas, nameof(MediaPhotoProblem)));
+        Assert.Equal(["id", "inTrash", "kind", "places", "title"], Properties(schemas, nameof(PhotoUse)));
+        Assert.Equal(["post"], EnumValues(schemas, nameof(PhotoUseKind)));
+        Assert.Equal(["featured-image", "pinnable-image", "body", "published"], EnumValues(schemas, nameof(PhotoUsePlace)));
     }
 
     [Fact]
@@ -65,6 +133,15 @@ public sealed class MediaApiContractTests
         Assert.Equal(["jpeg", "png", "webp", "heic"], EnumValues(schemas, nameof(MediaType)));
         Assert.Equal(["staged", "accepted", "ready", "rejected"], EnumValues(schemas, nameof(MediaStatus)));
     }
+
+    private static JsonElement Operation(JsonDocument document, string path, string method) =>
+        document.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method);
+
+    private static string[] Parameters(JsonElement operation) =>
+        [.. operation.GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()!).Order(StringComparer.Ordinal)];
+
+    private static string[] Properties(JsonElement schemas, string name) =>
+        [.. schemas.GetProperty(name).GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)];
 
     private static List<string?> EnumValues(JsonElement schemas, string name) =>
         [.. schemas.GetProperty(name).GetProperty("enum").EnumerateArray().Select(v => v.GetString())];

@@ -57,7 +57,9 @@ public sealed class MigrationServiceRegistrationTests
             twentyThird => Assert.EndsWith("_AccountDisplayName", twentyThird, StringComparison.Ordinal),
             twentyFourth => Assert.EndsWith("_MediaAssets", twentyFourth, StringComparison.Ordinal),
             twentyFifth => Assert.EndsWith("_PostImages", twentyFifth, StringComparison.Ordinal),
-            twentySixth => Assert.EndsWith("_MediaUploader", twentySixth, StringComparison.Ordinal));
+            twentySixth => Assert.EndsWith("_MediaUploader", twentySixth, StringComparison.Ordinal),
+            twentySeventh => Assert.EndsWith("_MediaLibrary", twentySeventh, StringComparison.Ordinal),
+            twentyEighth => Assert.EndsWith("_MediaEditVersion", twentyEighth, StringComparison.Ordinal));
         Assert.False(db.Database.HasPendingModelChanges());
     }
 

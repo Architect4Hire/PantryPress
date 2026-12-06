@@ -554,7 +554,7 @@ public sealed class PostImagesFacadeTests(MigratedDatabase database) : IAsyncLif
 
     private async Task RejectAsync(SeededSite site, Guid photo) => await _harness.ChangeAsync(
         site.Id,
-        db => db.Set<MediaAsset>().Single(m => m.Id == new MediaAssetId(photo)).Reject());
+        db => db.Set<MediaAsset>().Single(m => m.Id == new MediaAssetId(photo)).Reject(MediaProblem.Unreadable));
 
     // A draft with these images and blocks, planted: no save checked them.
     private async Task<Post> PostAsync(SeededSite site, PostImages images, params Block[] blocks) =>

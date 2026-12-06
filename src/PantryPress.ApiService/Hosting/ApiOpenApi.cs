@@ -165,9 +165,8 @@ internal static class ApiOpenApi
                             };
                         }
 
-                        // A created thing says where it is read (PP2.10), once it has a route to be read at (PP6.2).
-                        if (operation.Responses?.TryGetValue("201", out var created) is true && created is OpenApiResponse declared
-                            && !metadata.OfType<CreatedWithoutLocationAttribute>().Any())
+                        // A created thing says where it is read (PP2.10); every one has a route to be read at (PP6.6).
+                        if (operation.Responses?.TryGetValue("201", out var created) is true && created is OpenApiResponse declared)
                         {
                             declared.Headers ??= new Dictionary<string, IOpenApiHeader>();
                             declared.Headers["Location"] = new OpenApiHeader

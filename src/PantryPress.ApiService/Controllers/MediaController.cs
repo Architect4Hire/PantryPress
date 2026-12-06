@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -11,15 +12,33 @@ using PantryPress.ServiceDefaults.EdgeHardening;
 namespace PantryPress.ApiService.Controllers;
 
 /// <summary>
-/// A site's photo library (MED-001; PP6.2). So far, uploading one: its bytes stream to private staging, where it waits for its
-/// scan. Every member may upload, since an Author writes posts with photos too (SITE-010); the site comes from the route's
-/// policy, never from the request (tenancy.md rule 4).
+/// A site's photo library (MED-001, MED-003, MED-004; PP6.2, PP6.6): uploading a photo, whose bytes stream to private staging
+/// to wait for its scan; the library a page at a time; one photo; its words and focal point; and deleting one no post uses.
+/// Every member uploads, lists, and reads, since an Author writes posts with photos too and may name any of the site's;
+/// an Author changes and deletes only the photos they uploaded (SITE-010), which the facade decides. The site comes from the
+/// route's policy, never from the request (tenancy.md rule 4), and a photo is named by its id within that site alone.
 /// </summary>
 [Route(ApiSurfaces.AdminV1Route)]
 [Authorize]
-public sealed class MediaController(IMediaUploadFacade uploads) : ApiControllerBase
+public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFacade library) : ApiControllerBase
 {
     private const string Library = "sites/{" + SiteAuthorization.SlugRouteValue + "}/media";
+
+    // The id is a GUID, so no word of this surface's own beside it is ever read as one.
+    private const string One = Library + "/{mediaId:guid}";
+
+    private const string PhotoIdDescription = "The photo's id, as id in an upload, the list, or the photo gives it.";
+
+    private const string PhotoMissing =
+        "photo-not-found: no photo on this site has that id - unknown, deleted, or another site's - one answer.";
+
+    private const string NotYours =
+        "photo-not-yours: an author may change or delete only the photos they uploaded; an editor or owner any. Told only "
+        + "for a photo of this site.";
+
+    private const string KeyInvalid = "idempotency-key-invalid: the Idempotency-Key is not 1 to 128 visible characters.";
+
+    private const string KeyInUse = "idempotency-key-in-use: the first request with this key is still running.";
 
     private const string Body =
         "The photo's own bytes, and nothing else: no form, no JSON. What the photo is - JPEG, PNG, WebP, or HEIC - is read "
@@ -30,8 +49,8 @@ public sealed class MediaController(IMediaUploadFacade uploads) : ApiControllerB
     private const string NotRepeatable =
         "Not safe to repeat: no Idempotency-Key is taken (one sent is ignored), and every upload that succeeds is another "
         + "photo, since a site may hold the same file twice. A retry after a lost answer makes a second photo. The photo starts "
-        + "staged: it is not offered anywhere, and no route reads it, until its scan passes it. Its file's hash and where it "
-        + "is kept are never answered.";
+        + "staged. Its file's hash and where it is kept are never answered. Until its scan passes it, no post can use it: it "
+        + "can be listed and read back - at the Location the answer gives - and only a ready photo may be named in a post.";
 
     private const string Invalid =
         "validation-failed: fileName is missing or only white space, longer than 255 characters, holds a slash or a "
@@ -67,14 +86,13 @@ public sealed class MediaController(IMediaUploadFacade uploads) : ApiControllerB
     [RequestSizeLimit(RequestLimits.PhotoUploadBodyBytes)]
     [BinaryBody(Body, "fileName")]
     [DisableFormBinding]
-    [CreatedWithoutLocation]
     [EndpointDescription(NotRepeatable)]
     [ProducesResponseType<MediaUploaded>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, ApiProblems.ContentType, Description = Invalid)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge, ApiProblems.ContentType, Description = TooLarge)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, ApiProblems.ContentType, Description = NotAPhoto)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, ApiProblems.ContentType, Description = StoreAway)]
-    public async Task<IActionResult> Upload([FromQuery] string? fileName, CancellationToken cancellationToken)
+    public async Task<IActionResult> Upload(string siteSlug, [FromQuery] string? fileName, CancellationToken cancellationToken)
     {
         if (!User.TryGetAccountId(out var account))
         {
@@ -86,6 +104,123 @@ public sealed class MediaController(IMediaUploadFacade uploads) : ApiControllerB
             new MediaUploadRequest(fileName, Request.ContentLength),
             Request.Body,
             cancellationToken);
-        return result.IsSuccess ? StatusCode(StatusCodes.Status201Created, result.Value) : Failure(result.Error);
+        return CreatedOr(result, photo => Where(siteSlug, photo.Id));
     }
+
+    /// <summary>
+    /// The site's photos, most recently uploaded first, a page at a time: every photo, or those that have come one status
+    /// far, and everyone's or the caller's own.
+    /// </summary>
+    [HttpGet(Library)]
+    [Authorize(Policy = SitePolicies.SiteAuthor)]
+    [EnableRateLimiting(ApiRateLimits.PhotoRead)]
+    [EndpointDescription(
+        "Every member sees every photo of the site, whoever uploaded it, since any member may use any of them in a post. A "
+        + "photo uploaded while the list is being paged is at its top, so it is not on a later page; a photo deleted "
+        + "meanwhile is simply not there. A cursor names a position in the list it came from and nothing else - not a site, "
+        + "and not who may read it - so send the same status and mine with it. status=ready is the photos a post may use. "
+        + "problem says what went wrong with a photo, when something did: unsafe, not-checked, unreadable, or too-large for "
+        + "one that was refused - upload it again, or another - and not-prepared for one that is ready but could not be "
+        + "prepared for readers. A photo refused before problems were kept has none.")]
+    [ProducesResponseType<MediaPhotoPage>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        ApiProblems.ContentType,
+        Description = "validation-failed: limit is not a whole number from 1 to 100; status is not exactly one of staged, "
+            + "accepted, ready, or rejected (never a number or a list); mine is not true or false; or cursor is not one this "
+            + "list wrote, or names a different list. errors names which.")]
+    public Task<IActionResult> List(
+        [FromQuery, Description("How many photos at most, 1 to 100. Missing means 50.")] int? limit,
+        [FromQuery, Description("The nextCursor of the page before, as given, with the same filters; missing for the first page.")] string? cursor,
+        [FromQuery, Description("Only the photos that have come this far: staged, accepted, ready, or rejected, by name. Missing for any.")] string? status,
+        [FromQuery, Description("True for only the photos the caller uploaded; missing or false for the site's.")] bool? mine,
+        CancellationToken cancellationToken) =>
+        ForAccount(account => library.ListAsync(account, new ListMediaQuery(limit, cursor, status, mine), cancellationToken), OkOr);
+
+    /// <summary>The photo, with the version to send back with the next change.</summary>
+    [HttpGet(One)]
+    [Authorize(Policy = SitePolicies.SiteAuthor)]
+    [EnableRateLimiting(ApiRateLimits.PhotoRead)]
+    [ProducesResponseType<MediaPhoto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, ApiProblems.ContentType, Description = PhotoMissing)]
+    public async Task<IActionResult> Get([Description(PhotoIdDescription)] Guid mediaId, CancellationToken cancellationToken) =>
+        OkOr(await library.GetAsync(new MediaAssetId(mediaId), cancellationToken));
+
+    /// <summary>
+    /// Saves the photo's words - its alt text, caption, and credit - and its focal point, if it is still the version the
+    /// caller read. Send all of them back as read: a word left out is cleared.
+    /// </summary>
+    [HttpPut(One)]
+    [Authorize(Policy = SitePolicies.SiteAuthor)]
+    [Idempotent]
+    [EnableRateLimiting(ApiRateLimits.PhotoChange)]
+    [EndpointDescription(
+        "A word that is null or empty is none; anything else is kept exactly as sent, never trimmed. The alt text is what "
+        + "a post offers for the photo, and each post keeps its own words for it, so changing it here changes no post. The "
+        + "focal point is the photo's subject, in thousandths across and down from its top left, and is what a crop keeps "
+        + "in view: moving it on a ready photo has what readers are sent made again. Sending exactly what the photo already "
+        + "holds saves nothing and answers 200 with its current version, whatever version was sent, so a retry is safe "
+        + "without a key; send an Idempotency-Key anyway, and the version from the answer with the next change.")]
+    [ProducesResponseType<MediaPhoto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        ApiProblems.ContentType,
+        Description = "validation-failed: version is missing or not one a photo gave; altText or caption is longer than 500 "
+            + "characters, or credit longer than 200; a word is only white space, or holds a control character other than "
+            + "a tab or half of a surrogate pair; or focalX or focalY is missing or not a whole number from 0 to 1000. "
+            + "errors names which. " + KeyInvalid)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, ApiProblems.ContentType, Description = NotYours)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, ApiProblems.ContentType, Description = PhotoMissing)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        ApiProblems.ContentType,
+        Description = "photo-changed: the photo was changed since this version was read - by someone else, or in another "
+            + "tab; nothing was saved - read it again and try again with a new Idempotency-Key, since this answer is "
+            + "replayed for the old one. " + KeyInUse)]
+    public Task<IActionResult> Update(
+        string siteSlug,
+        [Description(PhotoIdDescription)] Guid mediaId,
+        UpdateMediaPhotoRequest request,
+        CancellationToken cancellationToken) =>
+        ForAccount(account => library.UpdateAsync(account, siteSlug, new MediaAssetId(mediaId), request, cancellationToken), OkOr);
+
+    /// <summary>
+    /// Deletes the photo, and every file kept for it, unless a post still uses it - in which case nothing is deleted and the
+    /// answer says where it is used.
+    /// </summary>
+    [HttpDelete(One)]
+    [Authorize(Policy = SitePolicies.SiteAuthor)]
+    [Idempotent]
+    [EnableRateLimiting(ApiRateLimits.PhotoDelete)]
+    [EndpointDescription(
+        "A photo is used by a post that names it - as its featured or pinnable image, or in its words - in the trash too, "
+        + "and by a post readers see whose published version names it, whatever its words have become since. Its files go "
+        + "a moment after the answer. Deleting is for good: there is no trash for photos. Send an Idempotency-Key: a retry "
+        + "with the same key gets the first answer back, while one without a key after a delete that landed is told "
+        + "photo-not-found.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, ApiProblems.ContentType, Description = KeyInvalid)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden, ApiProblems.ContentType, Description = NotYours)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, ApiProblems.ContentType, Description = PhotoMissing)]
+    [ProducesResponseType<PhotoInUseProblem>(
+        StatusCodes.Status409Conflict,
+        ApiProblems.ContentType,
+        Description = "photo-in-use: a post still uses the photo, so nothing was deleted. uses lists each post, most "
+            + "recently saved first: kind post; its id and title, or neither for a post the caller may not open (an "
+            + "author's view of someone else's); inTrash; and places, among featured-image, pinnable-image, body, and "
+            + "published (what readers see). Take the photo out of each, then delete it with a new Idempotency-Key, since "
+            + "this answer is replayed for the old one. " + KeyInUse)]
+    public Task<IActionResult> Delete(
+        string siteSlug,
+        [Description(PhotoIdDescription)] Guid mediaId,
+        CancellationToken cancellationToken) =>
+        ForAccount(account => library.DeleteAsync(account, siteSlug, new MediaAssetId(mediaId), cancellationToken), NoContentOr);
+
+    /// <summary>Where the photo is read in this API.</summary>
+    private static string Where(string siteSlug, Guid photo) => $"/{ApiSurfaces.AdminV1Route}/sites/{siteSlug}/media/{photo:D}";
+
+    private async Task<IActionResult> ForAccount<TResult>(
+        Func<AccountId, Task<TResult>> call,
+        Func<TResult, IActionResult> map) =>
+        User.TryGetAccountId(out var account) ? map(await call(account)) : Challenge();
 }

@@ -26,7 +26,11 @@ Applies to admin API, public site API, and publishing API.
 - Errors are RFC 9457 problem details with a stable `code` and a plain-language `title`. Codes are kebab-case and one
   meaning each; a test reads every place one is declared (PP1.12). A route's declared 400 is `ValidationProblemDetails`
   with `errors` optional, because it is either a validation failure or a plain refusal. A lockout's 429 carries
-  `Retry-After`.
+  `Retry-After`. A refusal may carry extension members beside `code` when the caller needs more to act (PP6.6: a refused
+  photo delete's `uses`): each a facade error's `Extensions` entry, named camelCase and never an RFC 9457 member, `code`,
+  `errors`, or `traceId` - refused when the error is made - holding ids, codes, and titles the caller may already read,
+  and declared in the admin document through a `ProblemDetails` subtype. A refusal replayed for its Idempotency-Key
+  carries them as they were at the first answer (as PP5.19's `authorName` is replayed). Only ApiService writes them.
 - The admin document declares what the gateway answers on its own before a request arrives (401 for a half-finished or
   ended session, 400 `antiforgery-failed` and 403 `cross-origin-blocked` on a write, 502 and 504), because the admin client
   is written from it. A write that cannot be repeated safely says in its description what a retry after a lost answer
@@ -64,8 +68,19 @@ Applies to admin API, public site API, and publishing API.
   declared required, though bound as nullable so the validator answers one left out. The store being away is 503
   `photo-storage-unavailable` with `Retry-After`. An upload is not `[Idempotent]` - holding a 20 MiB body to compare a
   retry is not worth it - so its description says a retry makes a second photo, and it has a per-account allowance and a
-  per-account cap on uploads streaming at once (a 429 for either; the cap's `Retry-After` is a few seconds). Until the
-  photo has a read route (PP6.6), its 201 carries no `Location` (`[CreatedWithoutLocation]`).
+  per-account cap on uploads streaming at once (a 429 for either; the cap's `Retry-After` is a few seconds). Its 201
+  carries `Location`, the photo's read route (PP6.6); every 201 now does.
+- **The library (PP6.6)** is `GET .../media` (cursor, `limit` to 100, `status`, `mine`), `GET`, `PUT`, and `DELETE
+  .../media/{mediaId}`, every member's to list and read; `PUT` and `DELETE` are `[Idempotent]`, each on an allowance of its
+  own. `status` is read by name alone, never a number or a list. A change sends every word back as read, with the version -
+  the blogger's own, decimal digits, which the photo's processing never moves; one that changes nothing answers 200
+  whatever version it sent.
+  A photo is answered with an upload's names and the rest of what a blogger may know of it, and never its hash or where a
+  file is kept; `problem` is what went wrong, told coarsely (`unsafe`, `not-checked`, `unreadable`, `too-large`,
+  `not-prepared`). A refused delete is 409 `photo-in-use` with a `uses` member beside `code`: one entry per post that
+  names the photo, its id and title only when the caller may open the post. That member is a facade error's extension
+  (`Error.Extensions`), written into the problem document under its own camelCase name; no extension may take a member
+  RFC 9457 or this API already defines.
 - Dates are UTC ISO 8601; the site time zone is applied only for display and scheduling.
 - Enums serialize as kebab-case strings, by member name; a member whose name the rule would break says its own wire name
   (`MediaType.WebP` is `webp`, not `web-p`).

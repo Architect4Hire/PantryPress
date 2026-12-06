@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PantryPress.Domain.Managers.Outbox;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Posts.DataLayer;
 using PantryPress.Domain.Modules.Posts.Facades;
@@ -34,12 +35,14 @@ public static class PostsServiceCollectionExtensions
     /// The host also registers the Recipes module: the categories a new blog is offered are that module's own vocabulary
     /// words, asked for through its contract rather than copied (PP5.5), and a post's save asks it which of the recipes
     /// its cards name are the site's own (PP5.6). It registers the Media module too, which a save and a publish ask which of
-    /// the photos a post names the site may use (<c>IMediaReferences</c>; PP6.1a).
+    /// the photos a post names the site may use (<c>IMediaReferences</c>; PP6.1a), and which Posts answers in turn where the
+    /// site's posts use a photo, before one is deleted (<see cref="IPhotoUses"/>; PP6.6).
     /// </para>
     /// </summary>
     public static IServiceCollection AddPosts(this IServiceCollection services)
     {
         services.AddScoped<IValidator<BlockDocumentInput>, BlockDocumentInputValidator>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IPhotoUses, PostPhotoUses>());
         services.AddScoped<PostRepository>();
         services.AddScoped<PostRevisionRepository>();
         services.AddScoped<PostsUnitOfWork>();

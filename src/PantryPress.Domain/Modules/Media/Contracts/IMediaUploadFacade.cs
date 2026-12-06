@@ -5,8 +5,8 @@ namespace PantryPress.Domain.Modules.Media.Contracts;
 
 /// <summary>
 /// Uploads a photo to the entered site's library (MED-001; PP6.2). The bytes go to private staging and the photo is made
-/// <see cref="MediaStatus.Staged"/>: nothing can name it, and nobody can read it, until the scan passes it (PP6.3) and it is
-/// read as a photo (PP6.4).
+/// <see cref="MediaStatus.Staged"/>: the library lists and reads it (PP6.6), but nothing can name it until the scan passes it
+/// (PP6.3) and it is read as a photo (PP6.4).
 /// </summary>
 public interface IMediaUploadFacade
 {

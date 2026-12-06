@@ -36,4 +36,52 @@ public static class MediaErrors
     {
         RetryAfter = TimeSpan.FromSeconds(30),
     };
+
+    /// <summary>
+    /// No such photo on this site (PP6.6): never made, deleted, or another site's, which are one answer, so an id says
+    /// nothing about whose it is.
+    /// </summary>
+    public static readonly Error PhotoNotFound = new(
+        ErrorKind.NotFound,
+        "photo-not-found",
+        "We couldn't find that photo. It may have been deleted.");
+
+    /// <summary>
+    /// An Author asked to change or delete a photo someone else uploaded (SITE-010; PP6.6). Answered only once the photo is
+    /// found on the caller's own site, so it says nothing another member could not already read.
+    /// </summary>
+    public static readonly Error PhotoNotYours = new(
+        ErrorKind.Forbidden,
+        "photo-not-yours",
+        "Only an editor or owner can change a photo someone else uploaded.");
+
+    /// <summary>The photo was changed since the caller read it (PP6.6): nothing was saved, never last-write-wins.</summary>
+    public static readonly Error PhotoChanged = new(
+        ErrorKind.Conflict,
+        "photo-changed",
+        "This photo was changed just now, maybe in another tab. Reload it and try again.");
+
+    /// <summary>The code of <see cref="PhotoInUse"/>, which is made anew for each answer.</summary>
+    public const string PhotoInUseCode = "photo-in-use";
+
+    /// <summary>
+    /// <see cref="PhotoInUse"/> without its uses: the kind, code, and title every answer shares, held as a field so the
+    /// problem-code catalogue reads it as it reads every other error.
+    /// </summary>
+    public static readonly Error PhotoInUseTemplate = new(
+        ErrorKind.Conflict,
+        PhotoInUseCode,
+        "This photo is still used on your blog. Take it out of those places first, then delete it.");
+
+    /// <summary>The problem document's member that lists where the photo is used.</summary>
+    public const string UsesExtension = "uses";
+
+    /// <summary>
+    /// The photo is still named by something of the site's (MED-004; PP6.6), so it was not deleted; <paramref name="uses"/>
+    /// says where, as the caller may be told of it.
+    /// </summary>
+    public static Error PhotoInUse(IReadOnlyList<PhotoUse> uses) => PhotoInUseTemplate with
+    {
+        Extensions = new Dictionary<string, object>(StringComparer.Ordinal) { [UsesExtension] = uses },
+    };
 }

@@ -597,7 +597,7 @@ public sealed class PostPhotosFacadeTests(MigratedDatabase database) : IAsyncLif
 
     private async Task RejectAsync(SeededSite site, string photo) => await _harness.ChangeAsync(
         site.Id,
-        db => db.Set<MediaAsset>().Single(m => m.Id == new MediaAssetId(Guid.Parse(photo))).Reject());
+        db => db.Set<MediaAsset>().Single(m => m.Id == new MediaAssetId(Guid.Parse(photo))).Reject(MediaProblem.Unreadable));
 
     private async Task<RecipeId> RecipeAsync(SeededSite site)
     {

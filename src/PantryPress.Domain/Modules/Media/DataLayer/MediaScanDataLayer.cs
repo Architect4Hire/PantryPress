@@ -97,15 +97,25 @@ internal sealed class MediaScanDataLayer(
     /// file has a folder of its own, and keeps it. Safe to repeat; the store's own failure leaves as
     /// <see cref="MediaStorageUnavailableException"/>.
     /// </summary>
-    public async Task RemoveFilesAsync(MediaAsset row, CancellationToken cancellationToken)
+    public Task RemoveFilesAsync(MediaAsset row, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(row);
-        await staging.RemoveAsync(siteContext.Required, row.Id, cancellationToken);
-        await originals.RemoveAsync(siteContext.Required, row.Id, cancellationToken);
-        await normalized.RemoveAsync(siteContext.Required, row.Id, cancellationToken);
+        return RemoveFilesAsync(row.Id, row.ContentHash, cancellationToken);
+    }
+
+    /// <summary>
+    /// As <see cref="RemoveFilesAsync(MediaAsset, CancellationToken)"/>, for a photo whose row is gone (PP6.6): from its id and
+    /// its original's hash, which the delete's message carries. Every name still follows from the entered site, so nothing
+    /// outside that site's folders is reached whatever the message holds.
+    /// </summary>
+    public async Task RemoveFilesAsync(MediaAssetId asset, byte[] contentHash, CancellationToken cancellationToken)
+    {
+        await staging.RemoveAsync(siteContext.Required, asset, cancellationToken);
+        await originals.RemoveAsync(siteContext.Required, asset, cancellationToken);
+        await normalized.RemoveAsync(siteContext.Required, asset, cancellationToken);
         await files.RemoveAllAsync(
             siteContext.Required,
-            MediaDerivatives.Folder(siteContext.Required, row.Id, row.ContentHash),
+            MediaDerivatives.Folder(siteContext.Required, asset, contentHash),
             cancellationToken);
     }
 }

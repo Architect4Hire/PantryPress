@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Tenancy;
+using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media.Business;
 using PantryPress.Domain.Modules.Media.Contracts;
 
 namespace PantryPress.Domain.Modules.Media.Repositories;
@@ -47,4 +49,51 @@ internal sealed class MediaAssetRepository(PantryPressDbContext db, ISiteContext
 
     /// <summary>Stages a new photo's row, saved by <see cref="MediaUnitOfWork"/>; its site is stamped by the save.</summary>
     public void StageAdded(MediaAsset asset) => db.Add(asset);
+
+    /// <summary>
+    /// Stages the removal of a photo's row read by <see cref="FindLockedAsync"/>, saved by <see cref="MediaUnitOfWork"/>
+    /// (PP6.6): its version is the concurrency token, so a row changed since is never removed unseen.
+    /// </summary>
+    public void StageRemoved(MediaAsset asset) => db.Remove(asset);
+
+    /// <summary>
+    /// Up to <paramref name="take"/> of the site's photos (PP6.6), newest first by upload time and then id, after
+    /// <paramref name="after"/> when given: only those of <paramref name="status"/> when given, and only those
+    /// <paramref name="uploader"/> uploaded when given. Through the site filter, and keyed by nothing else a caller sent, so
+    /// the index led by the site (<c>IX_MediaAssets_List</c>) is read backwards from the cursor.
+    /// </summary>
+    public Task<List<MediaAsset>> ListAsync(
+        MediaStatus? status,
+        AccountId? uploader,
+        MediaListPosition? after,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        // The keyset is compared in SQL, as the list is ordered there: the server orders ids its own way, not .NET's.
+        var site = siteContext.Required.Value;
+        var photos = after is { } position
+            ? db.Set<MediaAsset>().FromSql($"""
+                SELECT * FROM [MediaAssets]
+                WHERE [SiteId] = {site}
+                  AND ([CreatedAt] < {position.CreatedAt}
+                    OR ([CreatedAt] = {position.CreatedAt} AND [Id] < {position.Photo.Value}))
+                """)
+            : db.Set<MediaAsset>();
+        var query = photos.AsNoTracking();
+        if (status is { } only)
+        {
+            query = query.Where(m => m.Status == only);
+        }
+
+        if (uploader is { } account)
+        {
+            query = query.Where(m => m.CreatedByAccountId == account);
+        }
+
+        return query
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+    }
 }

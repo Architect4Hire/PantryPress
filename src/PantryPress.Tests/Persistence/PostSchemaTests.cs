@@ -265,7 +265,9 @@ public sealed class PostSchemaTests(MigratedDatabase database) : IAsyncLifetime
     }
 
     // The guard's other side: with no post at all it lets the rollback through. Every post in the shared database is
-    // removed inside a transaction that is rolled back, so the other tests' posts come back.
+    // removed inside a transaction that is rolled back, so the other tests' posts come back. A post's revisions, filing, and
+    // redirects cannot go first - revisions are append-only - so the keys that point at posts are set aside inside the same
+    // transaction, whichever other tests have run before this one (PP6.6 found it hanging on that order).
     [Fact]
     public async Task Rolling_back_proceeds_when_no_post_exists()
     {
@@ -276,6 +278,14 @@ public sealed class PostSchemaTests(MigratedDatabase database) : IAsyncLifetime
         var database = Db(scope).Database;
         await using var transaction = await database.BeginTransactionAsync();
 
+        await database.ExecuteSqlRawAsync(
+            """
+            DECLARE @sql nvarchar(max) = N'';
+            SELECT @sql += N'ALTER TABLE ' + QUOTENAME(OBJECT_SCHEMA_NAME([parent_object_id])) + N'.'
+                + QUOTENAME(OBJECT_NAME([parent_object_id])) + N' NOCHECK CONSTRAINT ' + QUOTENAME([name]) + N';'
+            FROM sys.foreign_keys WHERE [referenced_object_id] = OBJECT_ID(N'dbo.Posts');
+            EXEC sp_executesql @sql;
+            """);
         await database.ExecuteSqlRawAsync("DELETE FROM [Posts]");
         await database.ExecuteSqlRawAsync(guard.Sql);
         await transaction.RollbackAsync();

@@ -33,19 +33,24 @@ public sealed class MediaAssetModelTests
                 MediaAssetConfiguration.OriginalBlobConstraintName, MediaAssetConfiguration.OriginalKeptConstraintName,
                 MediaAssetConfiguration.DimensionsConstraintName, MediaAssetConfiguration.TextConstraintName,
                 MediaAssetConfiguration.FocalPointConstraintName, MediaAssetConfiguration.StatusConstraintName,
-                MediaAssetConfiguration.UpdatedAtConstraintName,
+                MediaAssetConfiguration.UpdatedAtConstraintName, MediaAssetConfiguration.ProblemConstraintName,
+                MediaAssetConfiguration.EditVersionConstraintName,
             }.Order(StringComparer.Ordinal),
             entity.GetCheckConstraints().Select(c => c.Name!).Order(StringComparer.Ordinal));
 
         // No foreign key in or out: not to the tenant root (the Sites module's alone; PP-D03), and none from a post or a
-        // recipe, because a module never names another's entities. No index but the key until something reads by one.
+        // recipe, because a module never names another's entities. One index besides the key: the library's list (PP6.6), led
+        // by the site, which reads it backwards for newest first.
         Assert.Empty(entity.GetForeignKeys());
         Assert.Empty(entity.GetReferencingForeignKeys());
-        Assert.Empty(entity.GetIndexes());
+        var index = Assert.Single(entity.GetIndexes());
+        Assert.Equal(MediaAssetConfiguration.ListIndexName, index.GetDatabaseName());
+        Assert.Equal(["SiteId", "CreatedAt", "Id"], index.Properties.Select(p => p.Name));
+        Assert.False(index.IsUnique);
     }
 
     // A column added here is added on purpose. The one account among them is who uploaded the photo (PP6.2), which erasing that
-    // account clears (PP19.11a).
+    // account clears (PP19.11a). Problem is what went wrong with it (PP6.6).
     [Fact]
     public void The_asset_holds_exactly_these_columns()
     {
@@ -56,6 +61,7 @@ public sealed class MediaAssetModelTests
             {
                 "SiteId", "Id", "FileName", "Type", "SizeBytes", "ContentHash", "OriginalBlob", "Width", "Height", "AltText",
                 "Caption", "Credit", "FocalX", "FocalY", "Status", "CreatedAt", "UpdatedAt", "Version", "CreatedByAccountId",
+                "Problem", "EditVersion",
             }.Order(StringComparer.Ordinal),
             Entity(db).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
@@ -216,7 +222,7 @@ public sealed class MediaAssetModelTests
         }
 
         asset = At(from);
-        asset.Reject();
+        asset.Reject(MediaProblem.Unreadable);
         Assert.Equal((MediaStatus.Rejected, null, null, null), (asset.Status, asset.OriginalBlob, asset.Width, asset.Height));
     }
 
@@ -249,7 +255,7 @@ public sealed class MediaAssetModelTests
     {
         var asset = MediaAssetRows.NewReady(SomeSite);
 
-        asset.Reject();
+        asset.Reject(MediaProblem.Unreadable);
 
         Assert.Equal(("IMG_0042.jpg", MediaType.Jpeg, 2_345_678L), (asset.FileName, asset.Type, asset.SizeBytes));
         Assert.Equal(MediaAssetRows.Hash("lemon tart"), asset.ContentHash);

@@ -93,6 +93,7 @@ public sealed class IdempotencyConventionTests
         Assert.Equal(
             [
                 "DELETE /api/v1/sites/{siteSlug}/categories/{categoryId}",
+                "DELETE /api/v1/sites/{siteSlug}/media/{mediaId}",
                 "DELETE /api/v1/sites/{siteSlug}/members/{memberId}",
                 "DELETE /api/v1/sites/{siteSlug}/posts/{postId}",
                 "DELETE /api/v1/sites/{siteSlug}/tags/{tagId}",
@@ -117,6 +118,7 @@ public sealed class IdempotencyConventionTests
                 "POST /api/v1/sites/{siteSlug}/recipes/{recipeId}/restore",
                 "POST /api/v1/sites/{siteSlug}/tags",
                 "PUT /api/v1/sites/{siteSlug}/categories/{categoryId}",
+                "PUT /api/v1/sites/{siteSlug}/media/{mediaId}",
                 "PUT /api/v1/sites/{siteSlug}/members/{memberId}/role",
                 "PUT /api/v1/sites/{siteSlug}/posts/{postId}",
                 "PUT /api/v1/sites/{siteSlug}/recipes/{recipeId}",

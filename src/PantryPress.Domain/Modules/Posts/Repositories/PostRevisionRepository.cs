@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PantryPress.Domain.Managers.Persistence;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 
@@ -76,4 +77,24 @@ internal sealed class PostRevisionRepository(PantryPressDbContext db)
             .ToListAsync(cancellationToken);
 
     public void Add(PostRevision revision) => db.Add(revision);
+
+    /// <summary>
+    /// Each post's latest published revision whose snapshot may name <paramref name="photo"/> (PP6.6), whatever the post is now:
+    /// which of them are live is <see cref="PostRepository.LiveAsync"/>'s, composed by the data layer. Matched in the
+    /// snapshot's text - byte for byte, since a snapshot writes an id in lower case - then read by
+    /// <see cref="PostPhotoUsePlaces"/> to tell; no lock, as <see cref="PostRepository.NamingPhotoAsync"/>.
+    /// </summary>
+    public Task<List<PublishedSnapshot>> LatestPublishedNamingPhotoAsync(MediaAssetId photo, CancellationToken cancellationToken)
+    {
+        var pattern = "%" + photo.Value.ToString("D") + "%";
+        return db.Set<PostRevision>()
+            .AsNoTracking()
+            .Where(r => r.Kind == PostRevisionKind.Published
+                && r.Number == db.Set<PostRevision>()
+                    .Where(o => o.SiteId == r.SiteId && o.PostId == r.PostId && o.Kind == PostRevisionKind.Published)
+                    .Max(o => o.Number)
+                && EF.Functions.Like(EF.Functions.Collate(r.Snapshot, PostPhotoUsePlaces.BinaryCollation), pattern))
+            .Select(r => new PublishedSnapshot(r.PostId, r.SnapshotVersion, r.Snapshot))
+            .ToListAsync(cancellationToken);
+    }
 }

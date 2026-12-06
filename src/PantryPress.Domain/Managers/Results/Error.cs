@@ -52,6 +52,40 @@ public sealed record Error(ErrorKind Kind, string Code, string Title)
     /// </summary>
     public TimeSpan? RetryAfter { get; init; }
 
+    /// <summary>The problem document's own members, which no extension may take (PP6.6).</summary>
+    private static readonly string[] ReservedExtensions = ["type", "title", "status", "detail", "instance", "errors", "traceId", "code"];
+
+    private readonly IReadOnlyDictionary<string, object> _extensions = new Dictionary<string, object>();
+
+    /// <summary>
+    /// More of the answer than a code and a title, when a caller needs it to act - such as where a photo that cannot be
+    /// deleted is used (PP6.6). ApiService writes each one into the problem document under its name, beside <c>code</c>; the
+    /// public site's host writes none, and no error it is given carries one. A name is camelCase - a lower-case ASCII letter,
+    /// then ASCII letters and digits - and never <c>code</c>, <c>errors</c>, <c>traceId</c>, or one RFC 9457 defines, which
+    /// is refused here, when the error is made. Ids, titles the caller may already read, and codes only: never personal
+    /// data, never another site's.
+    /// </summary>
+    public IReadOnlyDictionary<string, object> Extensions
+    {
+        get => _extensions;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            foreach (var name in value.Keys)
+            {
+                if (name.Length == 0
+                    || !char.IsAsciiLetterLower(name[0])
+                    || !name.All(char.IsAsciiLetterOrDigit)
+                    || ReservedExtensions.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    throw new ArgumentException($"'{name}' cannot name a problem's extension.", nameof(value));
+                }
+            }
+
+            _extensions = value;
+        }
+    }
+
     public static Error Validation(IReadOnlyDictionary<string, string[]> fields) =>
         new(ErrorKind.Validation, "validation-failed", "Some of the details need another look.") { Fields = fields };
 }

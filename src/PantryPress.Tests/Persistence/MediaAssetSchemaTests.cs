@@ -26,6 +26,7 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
     private const int CheckViolation = 547;
     private const int RollbackRefused = 51029;
     private const int UploaderRollbackRefused = 51032;
+    private const int ProblemRollbackRefused = 51033;
 
     // String or binary data would be truncated: 2628 names the column (SQL Server 2019 on), 8152 is the older message.
     private static readonly int[] Truncation = [2628, 8152];
@@ -95,7 +96,7 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
         var site = world.A.Id;
         var bare = MediaAssetRows.NewStaged();
         var rejected = MediaAssetRows.NewReady(site);
-        rejected.Reject();
+        rejected.Reject(MediaProblem.Unreadable);
         var smallest = MediaAssetRows.NewReady(site);
         MediaAssetRows.Plant(smallest, nameof(MediaAsset.Width), 1);
         MediaAssetRows.Plant(smallest, nameof(MediaAsset.Height), 1);
@@ -254,7 +255,7 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
         await ChangeAsync(m => m.MakeReady(10, 20));
         Assert.Equal((MediaStatus.Ready, $"{site}/{asset.Id}", (int?)10, (int?)20), await StateAsync());
 
-        await ChangeAsync(m => m.Reject());
+        await ChangeAsync(m => m.Reject(MediaProblem.Unreadable));
         Assert.Equal((MediaStatus.Rejected, null, null, null), await StateAsync());
 
         Task ChangeAsync(Action<MediaAsset> change) =>
@@ -402,11 +403,14 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
             + "JOIN sys.columns c ON c.[object_id] = ic.[object_id] AND c.[column_id] = ic.[column_id] "
             + "WHERE i.[object_id] = OBJECT_ID(N'dbo.MediaAssets') ORDER BY i.[name], ic.[key_ordinal]").ToListAsync();
 
-        Assert.Equal(["PK_MediaAssets:SiteId", "PK_MediaAssets:Id"], columns);
+        Assert.Equal(
+            ["IX_MediaAssets_List:SiteId", "IX_MediaAssets_List:CreatedAt", "IX_MediaAssets_List:Id", "PK_MediaAssets:SiteId", "PK_MediaAssets:Id"],
+            columns);
     }
 
-    // What the migration does: one table, with exactly the model's checks, and nothing destructive. It also holds the
-    // clauses no row can tell apart from another check to what the model says.
+    // What the migrations do: one table, then its problem's column, check, and the list's index (PP6.6), with exactly the
+    // model's checks between them, and nothing destructive. It also holds the clauses no row can tell apart from another
+    // check to what the model says.
     [Fact]
     public void The_migration_adds_one_table_with_the_models_checks()
     {
@@ -415,11 +419,71 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
 
         var table = Assert.IsType<CreateTableOperation>(
             Assert.Single(new PantryPress.MigrationService.Migrations.MediaAssets().UpOperations));
+        var library = new PantryPress.MigrationService.Migrations.MediaLibrary().UpOperations;
+        var problem = Assert.IsType<AddColumnOperation>(library[0]);
+        var index = Assert.IsType<CreateIndexOperation>(library[1]);
+        var added = Assert.IsType<AddCheckConstraintOperation>(library[2]);
+        Assert.Equal(3, library.Count);
 
         Assert.Equal(MediaAssetConfiguration.TableName, table.Name);
+        Assert.Equal((MediaAssetConfiguration.TableName, nameof(MediaAsset.Problem), true), (problem.Table, problem.Name, problem.IsNullable));
+        Assert.Equal((MediaAssetConfiguration.ListIndexName, false), (index.Name, index.IsUnique));
+        Assert.Equal(["SiteId", "CreatedAt", "Id"], index.Columns);
+        var edit = new PantryPress.MigrationService.Migrations.MediaEditVersion().UpOperations;
+        var editColumn = Assert.IsType<AddColumnOperation>(edit[0]);
+        var editCheck = Assert.IsType<AddCheckConstraintOperation>(Assert.Single(edit.Skip(1)));
+        Assert.Equal((nameof(MediaAsset.EditVersion), false, (object?)0), (editColumn.Name, editColumn.IsNullable, editColumn.DefaultValue));
         Assert.Equal(
             model.GetCheckConstraints().Select(c => (c.Name!, c.Sql)).Order(),
-            table.CheckConstraints.Select(c => (c.Name, c.Sql)).Order());
+            table.CheckConstraints.Select(c => (c.Name, c.Sql)).Append((added.Name, added.Sql)).Append((editCheck.Name, editCheck.Sql)).Order());
+    }
+
+    // PP6.6: rolling back what went wrong with each photo would forget it for good, so it is refused while any photo records
+    // one, and goes through once none does. Run inside a transaction that is rolled back, so the shared database keeps it.
+    [Fact]
+    public async Task Rolling_back_the_problem_refuses_while_a_photo_records_one()
+    {
+        var down = new PantryPress.MigrationService.Migrations.MediaLibrary().DownOperations;
+        var guard = Assert.IsType<SqlOperation>(down[0]);
+        Assert.Contains("[MediaAssets] WITH (TABLOCKX, HOLDLOCK)", guard.Sql, StringComparison.Ordinal);
+        var dropped = Assert.IsType<DropColumnOperation>(down[^1]);
+        Assert.Equal(("MediaAssets", nameof(MediaAsset.Problem)), (dropped.Table, dropped.Name));
+
+        var (site, asset) = await SeedAsync("mda-problem");
+        await using var scope = _harness.Scope();
+        var database = Db(scope).Database;
+        await using var transaction = await database.BeginTransactionAsync();
+
+        // Every other photo's problem is cleared inside the transaction first, so the guard answers for this one alone.
+        await database.ExecuteSqlRawAsync("UPDATE [MediaAssets] SET [Problem] = NULL");
+        await database.ExecuteSqlRawAsync(
+            "UPDATE [MediaAssets] SET [Problem] = 9 WHERE [SiteId] = {0} AND [Id] = {1}",
+            site.Value,
+            asset.Id.Value);
+        var error = await Assert.ThrowsAsync<SqlException>(() => database.ExecuteSqlRawAsync(guard.Sql));
+        Assert.Equal(ProblemRollbackRefused, error.Number);
+        await transaction.RollbackAsync();
+
+        await using var none = await database.BeginTransactionAsync();
+        await database.ExecuteSqlRawAsync("UPDATE [MediaAssets] SET [Problem] = NULL");
+        await database.ExecuteSqlRawAsync(guard.Sql);
+        await none.RollbackAsync();
+    }
+
+    // The list's index as the migration made it: led by the site (tenancy.md rule 1).
+    [Fact]
+    public async Task The_migrated_list_index_is_led_by_the_site()
+    {
+        await using var scope = _harness.Scope();
+
+        var columns = await Db(scope).Database.SqlQueryRaw<string>(
+            "SELECT c.[name] AS [Value] FROM sys.indexes i "
+            + "JOIN sys.index_columns ic ON ic.[object_id] = i.[object_id] AND ic.[index_id] = i.[index_id] "
+            + "JOIN sys.columns c ON c.[object_id] = ic.[object_id] AND c.[column_id] = ic.[column_id] "
+            + "WHERE i.[object_id] = OBJECT_ID(N'dbo.MediaAssets') AND i.[name] = N'IX_MediaAssets_List' "
+            + "ORDER BY ic.[key_ordinal]").ToListAsync();
+
+        Assert.Equal(["SiteId", "CreatedAt", "Id"], columns);
     }
 
     // Every type is kept and read back, so none is missing from the table's list.
@@ -497,6 +561,15 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
         { "[Status] = 4, [Width] = NULL, [Height] = NULL", [MediaAssetConfiguration.StatusConstraintName, MediaAssetConfiguration.OriginalKeptConstraintName] },
         { "[Status] = -1, [Width] = NULL, [Height] = NULL", [MediaAssetConfiguration.StatusConstraintName, MediaAssetConfiguration.OriginalKeptConstraintName] },
         { "[UpdatedAt] = DATEADD(second, -1, [CreatedAt])", [MediaAssetConfiguration.UpdatedAtConstraintName] },
+        { "[EditVersion] = -1", [MediaAssetConfiguration.EditVersionConstraintName] },
+        { "[Problem] = 0", [MediaAssetConfiguration.ProblemConstraintName] },
+        { "[Problem] = 11", [MediaAssetConfiguration.ProblemConstraintName] },
+        { "[Problem] = 1", [MediaAssetConfiguration.ProblemConstraintName] },
+        { "[Problem] = 8", [MediaAssetConfiguration.ProblemConstraintName] },
+        { "[Status] = 1, [Width] = NULL, [Height] = NULL, [Problem] = 9", [MediaAssetConfiguration.ProblemConstraintName] },
+        { "[Status] = 0, [OriginalBlob] = NULL, [Width] = NULL, [Height] = NULL, [Problem] = 1", [MediaAssetConfiguration.ProblemConstraintName] },
+        { "[Status] = 3, [OriginalBlob] = NULL, [Width] = NULL, [Height] = NULL, [Problem] = 9", [MediaAssetConfiguration.ProblemConstraintName] },
+        { "[Status] = 3, [OriginalBlob] = NULL, [Width] = NULL, [Height] = NULL, [Problem] = 10", [MediaAssetConfiguration.ProblemConstraintName] },
     };
 
     [Theory]
@@ -524,6 +597,11 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
     [InlineData("[FocalX] = 0, [FocalY] = 1000")]
     [InlineData("[Type] = 4, [SizeBytes] = 1, [UpdatedAt] = [CreatedAt]")]
     [InlineData("[FileName] = N'..jpg'")]
+    [InlineData("[Problem] = 9")]
+    [InlineData("[Problem] = 10")]
+    [InlineData("[Status] = 3, [OriginalBlob] = NULL, [Width] = NULL, [Height] = NULL, [Problem] = 1")]
+    [InlineData("[Status] = 3, [OriginalBlob] = NULL, [Width] = NULL, [Height] = NULL, [Problem] = 8")]
+    [InlineData("[Status] = 3, [OriginalBlob] = NULL, [Width] = NULL, [Height] = NULL, [Problem] = NULL")]
     public async Task The_table_takes_a_good_row(string set)
     {
         var (site, asset) = await SeedAsync("mda-accept");

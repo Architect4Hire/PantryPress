@@ -9,7 +9,7 @@ namespace PantryPress.Domain.Modules.Media;
 /// <summary>
 /// The media assets table (PP6.1). The site leads the key, and the filter and stamp come from <c>ISiteOwned</c> by
 /// convention. No foreign key to the sites table, as with posts: a module never names another's entities, and the stamp from
-/// a resolved site is what keeps a photo's site real. No index but the key yet: the library's list brings its own (PP6.6).
+/// a resolved site is what keeps a photo's site real. The library's list brings its own index, led by the site (PP6.6).
 /// </summary>
 internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAsset>
 {
@@ -25,6 +25,11 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
     public const string FocalPointConstraintName = "CK_MediaAssets_FocalPoint";
     public const string StatusConstraintName = "CK_MediaAssets_Status";
     public const string UpdatedAtConstraintName = "CK_MediaAssets_UpdatedAt";
+    public const string ProblemConstraintName = "CK_MediaAssets_Problem";
+    public const string EditVersionConstraintName = "CK_MediaAssets_EditVersion";
+
+    /// <summary>The library's list (PP6.6): a site's photos, newest first, by when each was uploaded and then its id.</summary>
+    public const string ListIndexName = "IX_MediaAssets_List";
 
     /// <summary>The length of a SHA-256.</summary>
     public const int ContentHashLength = 32;
@@ -99,6 +104,20 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
                 $"[{nameof(MediaAsset.FocalX)}] BETWEEN 0 AND {MediaLimits.FocalScale} "
                 + $"AND [{nameof(MediaAsset.FocalY)}] BETWEEN 0 AND {MediaLimits.FocalScale}");
 
+            // A refused photo's reason is a refusal's, and a ready photo's is one that leaves it unprepared; a photo on its way
+            // has none. A photo refused before reasons were kept has none either (PP6.6).
+            var refusals = Enum.GetValues<MediaProblem>().Where(MediaAsset.IsRefusal).Select(p => (int)p);
+            var unprepared = Enum.GetValues<MediaProblem>().Where(p => !MediaAsset.IsRefusal(p)).Select(p => (int)p);
+            table.HasCheckConstraint(
+                ProblemConstraintName,
+                $"[{nameof(MediaAsset.Problem)}] IS NULL "
+                + $"OR ([{nameof(MediaAsset.Status)}] = {(int)MediaStatus.Rejected} "
+                + $"AND [{nameof(MediaAsset.Problem)}] IN ({string.Join(", ", refusals)})) "
+                + $"OR ([{nameof(MediaAsset.Status)}] = {(int)MediaStatus.Ready} "
+                + $"AND [{nameof(MediaAsset.Problem)}] IN ({string.Join(", ", unprepared)}))");
+
+            table.HasCheckConstraint(EditVersionConstraintName, $"[{nameof(MediaAsset.EditVersion)}] >= 0");
+
             table.HasCheckConstraint(
                 UpdatedAtConstraintName,
                 $"[{nameof(MediaAsset.UpdatedAt)}] >= [{nameof(MediaAsset.CreatedAt)}]");
@@ -127,6 +146,9 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
             .HasConversion(id => id!.Value.Value, value => new AccountId(value)));
 
         builder.Property(m => m.Version).IsRowVersion();
+
+        // Led by the site (tenancy.md rule 1); read backwards for newest first.
+        builder.HasIndex(m => new { m.SiteId, m.CreatedAt, m.Id }).HasDatabaseName(ListIndexName);
     }
 
     private static void Settled(PropertyBuilder property) =>

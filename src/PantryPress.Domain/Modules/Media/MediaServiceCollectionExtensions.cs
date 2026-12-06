@@ -16,10 +16,16 @@ public static class MediaServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the Media module (PP6) for the host that serves its routes: which of a site's photos may be named
-    /// (<see cref="AddMediaReferences"/>; PP6.1a) and uploading one to staging (<see cref="IMediaUploadFacade"/>; PP6.2).
-    /// ApiService calls this. Staging writes through the host's blob client, which the host registers from its <c>blobs</c>
-    /// reference; a host without one can still name photos, and fails only when an upload is made. An upload's save stages
-    /// its scan's message (PP6.3), so the outbox comes too.
+    /// (<see cref="AddMediaReferences"/>; PP6.1a), uploading one to staging (<see cref="IMediaUploadFacade"/>; PP6.2), and the
+    /// library - listing, reading, changing, and deleting one (<see cref="IMediaLibraryFacade"/>; PP6.6). ApiService calls
+    /// this. Staging writes through the host's blob client, which the host registers from its <c>blobs</c> reference; a host
+    /// without one can still name photos, and fails only when an upload is made. An upload's save stages its scan's message
+    /// (PP6.3), and a delete's its files' removal, so the outbox comes too.
+    /// <para>
+    /// The library asks the caller's role of Sites, and where a photo is used of every module that names photos
+    /// (<see cref="IPhotoUses"/>): the host registers those modules too, and a delete in a host where none answers is refused
+    /// as a bug rather than decided as a photo used nowhere.
+    /// </para>
     /// </summary>
     public static IServiceCollection AddMedia(this IServiceCollection services)
     {
@@ -30,6 +36,10 @@ public static class MediaServiceCollectionExtensions
         services.TryAddScoped<MediaUnitOfWork>();
         services.TryAddScoped<MediaUploadDataLayer>();
         services.TryAddScoped<IMediaUploadFacade, MediaUploadFacade>();
+        services.TryAddScoped<IValidator<ListMediaQuery>, ListMediaQueryValidator>();
+        services.TryAddScoped<IValidator<UpdateMediaPhotoRequest>, UpdateMediaPhotoRequestValidator>();
+        services.TryAddScoped<MediaLibraryDataLayer>();
+        services.TryAddScoped<IMediaLibraryFacade, MediaLibraryFacade>();
         return services;
     }
 
@@ -52,7 +62,8 @@ public static class MediaServiceCollectionExtensions
     /// the outbox, and a refused photo's files are removed from it. The staged file, the originals, and the scan's result all
     /// go through the host's blob client, which the host registers from its <c>blobs</c> reference. An acceptance stages its
     /// photo's reading (<see cref="AddMediaNormalizing"/>; PP6.4), and a refusal's removal takes any normalized copy and
-    /// anything kept for readers (PP6.5) too.
+    /// anything kept for readers (PP6.5) too. A deleted photo's files are removed here as well (PP6.6), since this is the one
+    /// registration holding every store.
     /// </summary>
     /// <param name="useDevelopmentScanner">
     /// True on a developer's machine alone, where no Defender scans Azurite: <see cref="DevelopmentMediaScanVerdicts"/> stands
@@ -82,6 +93,7 @@ public static class MediaServiceCollectionExtensions
         services.TryAddScoped<MediaScanFacade>();
         services.AddOutboxHandler<MediaScanDueMessage, MediaScanDueHandler>();
         services.AddOutboxHandler<MediaFileRemovalMessage, MediaFileRemovalHandler>();
+        services.AddOutboxHandler<MediaPhotoDeletedMessage, MediaPhotoDeletedHandler>();
         return services;
     }
 
@@ -124,6 +136,7 @@ public static class MediaServiceCollectionExtensions
         services.TryAddScoped<IMediaNormalized, AzureBlobMediaNormalized>();
         services.TryAddScoped<IMediaPublic, AzureBlobMediaPublic>();
         services.AddPhotoLibrary();
+        services.TryAddScoped<MediaUnitOfWork>();
         services.TryAddScoped<MediaDerivativesDataLayer>();
         services.TryAddScoped<MediaDerivativesFacade>();
         services.AddOutboxHandler<MediaDerivativesDueMessage, MediaDerivativesDueHandler>();

@@ -286,7 +286,8 @@ public sealed class MediaUploadTwoSiteTests(MigratedDatabase database) : IAsyncL
         await AssertNothingKeptAsync(world);
     }
 
-    // The answer: 201, the photo as it is now, its type by the format's own name, no hash and no place, and nothing cached.
+    // The answer: 201, the photo as it is now, its type by the format's own name, no hash and no place, and nothing cached;
+    // and, since the photo has a read route (PP6.6), where it is read, which reads the same photo back.
     [Fact]
     public async Task An_upload_answers_the_photo_and_nothing_private()
     {
@@ -296,7 +297,6 @@ public sealed class MediaUploadTwoSiteTests(MigratedDatabase database) : IAsyncL
         using var response = await UploadAsync(owner, world.A.Slug, "tarte été.webp", MediaUploadFacadeTests.Photo(MediaType.WebP, 1_234));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Null(response.Headers.Location);
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = body.RootElement;
@@ -307,6 +307,14 @@ public sealed class MediaUploadTwoSiteTests(MigratedDatabase database) : IAsyncL
         Assert.Equal("webp", root.GetProperty("type").GetString());
         Assert.Equal("staged", root.GetProperty("status").GetString());
         Assert.Equal(1_234, root.GetProperty("sizeBytes").GetInt64());
+
+        var id = root.GetProperty("id").GetGuid();
+        Assert.Equal($"{Media(world.A.Slug)}/{id:D}", response.Headers.Location?.OriginalString);
+        using var read = await owner.GetAsync(response.Headers.Location);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        using var photo = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+        Assert.Equal(id, photo.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal("staged", photo.RootElement.GetProperty("status").GetString());
     }
 
     // Every refusal keeps nothing on either site: a name that is no name, bytes that are no photo, a declared size over the

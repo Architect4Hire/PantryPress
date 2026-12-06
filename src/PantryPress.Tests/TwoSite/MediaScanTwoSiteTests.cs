@@ -178,6 +178,41 @@ public sealed class MediaScanTwoSiteTests : IAsyncLifetime
         Assert.Equal([10, 11, 12], _normalized.Files[MediaAsset.OriginalBlobName(world.B.Id, id)]);
     }
 
+    // PP6.6: a deleted photo's removal works on the site it was staged under alone. The same id on both sites, A's still there
+    // and B's deleted: B's message - carrying A's hash, as a forged one would - removes B's files and nothing of A's, and the
+    // same message under A finds A's row and removes nothing.
+    [Fact]
+    public async Task A_deleted_photos_removal_under_B_never_touches_As_files()
+    {
+        var world = await _harness.SeedAsync("mst-deleted");
+        var id = new MediaAssetId(Guid.NewGuid());
+        var aFile = MediaUploadFacadeTests.Photo(MediaType.Png, 3_000);
+        await StageTwinAsync(world.A.Id, id, aFile, MediaStatus.Staged);
+        await _staging.StageAsync(world.B.Id, id, new MemoryStream(MediaUploadFacadeTests.Photo(MediaType.Png, 4_000)), CancellationToken.None);
+        var aHash = System.Security.Cryptography.SHA256.HashData(aFile);
+        var aFolder = MediaDerivatives.Folder(world.A.Id, id, aHash);
+        _originals.Put(world.A.Id, id, [1, 2, 3]);
+        _originals.Put(world.B.Id, id, [4, 5, 6]);
+        _normalized.Put(world.A.Id, id, [7, 8, 9]);
+        _normalized.Put(world.B.Id, id, [10, 11, 12]);
+        _public.Put(world.A.Id, aFolder, "w320.jpg", [13]);
+        var message = new MediaPhotoDeletedMessage(id.Value, Convert.ToHexStringLower(aHash));
+
+        await MediaScanWorkerTests.DeliverAsync(_worker, message, world.B.Id);
+
+        var a = MediaAsset.OriginalBlobName(world.A.Id, id);
+        Assert.Equal([a], _staging.Files.Keys);
+        Assert.Equal([a], _originals.Files.Keys);
+        Assert.Equal([a], _normalized.Files.Keys);
+        Assert.Equal(["w320.jpg"], _public.NamesIn(world.A.Id, aFolder));
+
+        await MediaScanWorkerTests.DeliverAsync(_worker, message, world.A.Id);
+
+        Assert.Equal([a], _staging.Files.Keys);
+        Assert.Equal([1, 2, 3], _originals.Files[a]);
+        Assert.Equal(["w320.jpg"], _public.NamesIn(world.A.Id, aFolder));
+    }
+
     // tenancy.md's floor for the gate's new read: the locked row a decision is saved through. Working as A, every id either
     // site was given is asked after, and only A's comes back.
     [Fact]

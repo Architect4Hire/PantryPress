@@ -1,4 +1,5 @@
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Posts.Repositories;
@@ -21,6 +22,39 @@ internal sealed class PostsDataLayer(
     /// <inheritdoc cref="PostsUnitOfWork.RunLockedAsync{T}(Func{CancellationToken, Task{T}}, CancellationToken)"/>
     public Task<T> RunLockedAsync<T>(Func<CancellationToken, Task<T>> attempt, CancellationToken cancellationToken) =>
         unitOfWork.RunLockedAsync(attempt, cancellationToken);
+
+    /// <inheritdoc cref="PostRepository.NamingPhotoAsync"/>
+    public Task<List<PostPhotoCandidate>> PostsNamingPhotoAsync(MediaAssetId photo, CancellationToken cancellationToken) =>
+        posts.NamingPhotoAsync(photo, cancellationToken);
+
+    /// <summary>
+    /// The latest published revision of every live post of the site - published, or on its way - whose snapshot may name
+    /// <paramref name="photo"/> (PP6.6): what readers see of a post, which a working copy changed since no longer shows. The
+    /// revisions that may name it first, then which of their posts are live, each from its own repository.
+    /// </summary>
+    public async Task<List<PublishedPhotoCandidate>> PublishedNamingPhotoAsync(MediaAssetId photo, CancellationToken cancellationToken)
+    {
+        var snapshots = await revisions.LatestPublishedNamingPhotoAsync(photo, cancellationToken);
+        if (snapshots.Count == 0)
+        {
+            return [];
+        }
+
+        var live = (await posts.LiveAsync([.. snapshots.Select(s => s.PostId)], cancellationToken)).ToDictionary(p => p.Id);
+        return
+        [
+            .. snapshots
+                .Where(s => live.ContainsKey(s.PostId))
+                .Select(s => (Snapshot: s, Post: live[s.PostId]))
+                .Select(x => new PublishedPhotoCandidate(
+                    x.Post.Id,
+                    x.Post.Title,
+                    x.Post.Author,
+                    x.Snapshot.SnapshotVersion,
+                    x.Snapshot.Snapshot,
+                    x.Post.UpdatedAt)),
+        ];
+    }
 
     /// <inheritdoc cref="PostsUnitOfWork.RunLockedAsync{T}(Func{CancellationToken, Task{T}}, Func{CancellationToken, Task{T}}, CancellationToken)"/>
     public Task<T> RunLockedAsync<T>(

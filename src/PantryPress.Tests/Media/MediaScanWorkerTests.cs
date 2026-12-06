@@ -75,7 +75,8 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         await using var scope = _harness.Scope();
         await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<OutboxMessage>()
             .Where(m => (m.Type == MediaScanDueMessage.OutboxType || m.Type == MediaFileRemovalMessage.OutboxType
-                    || m.Type == MediaNormalizeDueMessage.OutboxType || m.Type == MediaDerivativesDueMessage.OutboxType)
+                    || m.Type == MediaNormalizeDueMessage.OutboxType || m.Type == MediaDerivativesDueMessage.OutboxType
+                    || m.Type == MediaPhotoDeletedMessage.OutboxType)
                 && m.State == OutboxState.Pending)
             .ExecuteDeleteAsync();
     }
@@ -143,6 +144,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
 
         var row = await RowAsync(world.A.Id, photo);
         Assert.Equal(MediaStatus.Rejected, row.Status);
+        Assert.Equal(MediaProblem.Malicious, row.Problem);
         Assert.Null(row.OriginalBlob);
         Assert.Equal(Start + TimeSpan.FromSeconds(15), row.UpdatedAt);
         Assert.Empty(_originals.Files);
@@ -171,7 +173,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Time.Advance(TimeSpan.FromSeconds(15));
         await DrainAsync([Processor(AddWorker())]);
 
-        Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, photo)).Status);
+        Assert.Equal((MediaStatus.Rejected, MediaProblem.NotChecked), Refused(await RowAsync(world.A.Id, photo)));
         Assert.Empty(_originals.Files);
         Assert.Empty(_staging.Files);
         Assert.Single(await RemovalMessagesAsync(world.A.Id));
@@ -189,7 +191,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Time.Advance(TimeSpan.FromSeconds(15));
         await DrainAsync([Processor(AddWorker())]);
 
-        Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, photo)).Status);
+        Assert.Equal((MediaStatus.Rejected, MediaProblem.StagedFileMissing), Refused(await RowAsync(world.A.Id, photo)));
         Assert.Empty(_originals.Files);
     }
 
@@ -238,7 +240,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Time.Advance(TimeSpan.FromMinutes(1));
         await DrainAsync([Processor(worker)]);
 
-        Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, photo)).Status);
+        Assert.Equal((MediaStatus.Rejected, MediaProblem.ScanTimedOut), Refused(await RowAsync(world.A.Id, photo)));
         var message = Assert.Single(await ScanMessagesAsync(world.A.Id));
         Assert.Equal((OutboxState.Succeeded, 3), (message.State, message.Attempts));
         Assert.Single(await RemovalMessagesAsync(world.A.Id));
@@ -278,10 +280,14 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Time.Advance(TimeSpan.FromSeconds(15));
         await DrainAsync([Processor(AddWorker())]);
 
-        Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, photo)).Status);
+        Assert.Equal((MediaStatus.Rejected, MediaProblem.NotTheUpload), Refused(await RowAsync(world.A.Id, photo)));
         Assert.Empty(_originals.Files);
         Assert.Empty(_staging.Files);
     }
+
+    // PP6.6: each refusal keeps its reason on the row - which the blogger is told only coarsely - and a refused photo's
+    // problem is never one a ready photo has.
+    private static (MediaStatus, MediaProblem?) Refused(MediaAsset row) => (row.Status, row.Problem);
 
     // A clean result about one version of the file, and another version there now: the bytes read are never the unscanned
     // ones. The photo waits for the next look, whose result is about the file as it stands.
@@ -347,7 +353,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         _originals.BeforeKeep = async _ =>
         {
             _originals.BeforeKeep = null;
-            await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject());
+            await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject(MediaProblem.Unreadable));
         };
 
         Time.Advance(TimeSpan.FromSeconds(15));
@@ -356,6 +362,29 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, photo)).Status);
         Assert.Empty(_originals.Files);
         Assert.Equal(OutboxState.Succeeded, Assert.Single(await ScanMessagesAsync(world.A.Id)).State);
+    }
+
+    // PP6.6: deleted while its original was being kept, the same - the original is taken back out - and a look delivered
+    // again for a photo gone takes out an original a failed removal left behind.
+    [Fact]
+    public async Task A_photo_deleted_while_its_original_was_being_kept_keeps_no_original()
+    {
+        var world = await _harness.SeedAsync("msw-deleted-race");
+        var photo = await UploadAsync(world.A.Id, world.A.Owner, MediaUploadFacadeTests.Photo(MediaType.Jpeg, 10_000));
+        _originals.BeforeKeep = async _ =>
+        {
+            _originals.BeforeKeep = null;
+            await _harness.ChangeAsync(world.A.Id, db => db.Remove(db.Set<MediaAsset>().Single(m => m.Id == photo)));
+        };
+        var worker = AddWorker();
+
+        Time.Advance(TimeSpan.FromSeconds(15));
+        await DrainAsync([Processor(worker)]);
+        Assert.Empty(_originals.Files);
+
+        _originals.Put(world.A.Id, photo, [1, 2, 3]);
+        await DeliverAsync(worker, new MediaScanDueMessage(photo.Value), world.A.Id);
+        Assert.Empty(_originals.Files);
     }
 
     [Fact]
@@ -590,7 +619,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
     {
         var world = await _harness.SeedAsync("msw-leftover");
         var photo = await UploadAsync(world.A.Id, world.A.Owner, MediaUploadFacadeTests.Photo(MediaType.Jpeg, 10_000));
-        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject());
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject(MediaProblem.Unreadable));
         _originals.Put(world.A.Id, photo, [1, 2, 3]);
 
         await DeliverAsync(AddWorker(), new MediaScanDueMessage(photo.Value), world.A.Id);
@@ -781,7 +810,7 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
     {
         var world = await _harness.SeedAsync("msw-rm-normalized");
         var photo = await UploadAsync(world.A.Id, world.A.Owner, MediaUploadFacadeTests.Photo(MediaType.Jpeg, 10_000));
-        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject());
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject(MediaProblem.Unreadable));
         _originals.Put(world.A.Id, photo, [1, 2, 3]);
         _normalized.Put(world.A.Id, photo, [4, 5, 6]);
 
@@ -808,6 +837,70 @@ public sealed class MediaScanWorkerTests : IAsyncLifetime
         Assert.Equal(MediaStatus.Accepted, (await RowAsync(world.A.Id, photo)).Status);
         Assert.Equal(file, Assert.Single(_originals.Files).Value);
         Assert.Equal(0, _originals.Removals);
+    }
+
+    // PP6.6: a deleted photo's removal - from the message its delete staged, which carries its id and its original's hash, the
+    // row being gone - takes every file kept for it: the staged upload, the original, the normalized copy, and everything
+    // readers were sent. Safe to repeat.
+    [Fact]
+    public async Task A_deleted_photos_removal_takes_every_file_kept_for_it()
+    {
+        var world = await _harness.SeedAsync("msw-deleted");
+        var photo = await UploadAsync(world.A.Id, world.A.Owner, MediaUploadFacadeTests.Photo(MediaType.Jpeg, 10_000));
+        var hash = (await RowAsync(world.A.Id, photo)).ContentHash;
+        var folder = MediaDerivatives.Folder(world.A.Id, photo, hash);
+        _originals.Put(world.A.Id, photo, [1, 2, 3]);
+        _normalized.Put(world.A.Id, photo, [4, 5, 6]);
+        _public.Put(world.A.Id, folder, "w320.avif", [7]);
+        _public.Put(world.A.Id, folder, "pin-500-500.jpg", [8]);
+        await _harness.ChangeAsync(world.A.Id, db => db.Remove(db.Set<MediaAsset>().Single(m => m.Id == photo)));
+        var worker = AddWorker();
+        var message = new MediaPhotoDeletedMessage(photo.Value, Convert.ToHexStringLower(hash));
+
+        await DeliverAsync(worker, message, world.A.Id);
+        await DeliverAsync(worker, message, world.A.Id);
+
+        Assert.Empty(_staging.Files);
+        Assert.Empty(_originals.Files);
+        Assert.Empty(_normalized.Files);
+        Assert.Empty(_public.Files);
+    }
+
+    // ...only while no photo of that id is on the site, which a delete's message never finds: one that does removes nothing.
+    [Fact]
+    public async Task A_deleted_photos_removal_for_a_photo_still_there_removes_nothing()
+    {
+        var world = await _harness.SeedAsync("msw-deleted-not");
+        var file = MediaUploadFacadeTests.Photo(MediaType.Jpeg, 10_000);
+        var photo = await UploadAsync(world.A.Id, world.A.Owner, file);
+        var hash = (await RowAsync(world.A.Id, photo)).ContentHash;
+        _originals.Put(world.A.Id, photo, [1, 2, 3]);
+
+        await DeliverAsync(AddWorker(), new MediaPhotoDeletedMessage(photo.Value, Convert.ToHexStringLower(hash)), world.A.Id);
+
+        Assert.Equal(file, Assert.Single(_staging.Files).Value);
+        Assert.Single(_originals.Files);
+        Assert.Equal(0, _originals.Removals);
+    }
+
+    // A deleted photo's removal with no site, or with a hash this server never writes, names no folder of its own: poisoned at
+    // once, with nothing removed.
+    [Theory]
+    [InlineData("")]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde")]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF")]
+    [InlineData("../../0123456789abcdef0123456789abcdef0123456789abcdef0123456789")]
+    public async Task A_deleted_photos_removal_with_no_hash_is_a_permanent_failure(string hash)
+    {
+        var world = await _harness.SeedAsync("msw-deleted-hash");
+        var worker = AddWorker();
+
+        await Assert.ThrowsAsync<OutboxPermanentFailureException>(() =>
+            DeliverAsync(worker, new MediaPhotoDeletedMessage(Guid.NewGuid(), hash), world.A.Id));
+        await Assert.ThrowsAsync<OutboxPermanentFailureException>(() =>
+            DeliverAsync(worker, new MediaPhotoDeletedMessage(Guid.NewGuid(), new string('a', 64)), site: null));
+        Assert.Equal(0, _originals.Removals);
+        Assert.Equal(0, _public.Removals);
     }
 
     // A message staged with no site reads no photo, which retrying cannot change: poisoned at once, nothing read.

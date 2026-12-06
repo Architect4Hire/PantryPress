@@ -16,6 +16,10 @@ internal static class ApiProblems
     public const string ContentType = "application/problem+json";
     public const string CodeKey = "code";
 
+    /// <summary>The members a problem document already has, which no error's extension may take over (PP6.6).</summary>
+    private static readonly HashSet<string> Reserved =
+        new(["type", "title", "status", "detail", "instance", "errors", "traceId", CodeKey], StringComparer.OrdinalIgnoreCase);
+
     public static int StatusFor(ErrorKind kind) => kind switch
     {
         ErrorKind.Validation or ErrorKind.Rejected => StatusCodes.Status400BadRequest,
@@ -77,6 +81,16 @@ internal static class ApiProblems
         }
 
         problem.Title = error.Title;
+        foreach (var (name, value) in error.Extensions)
+        {
+            if (Reserved.Contains(name))
+            {
+                throw new InvalidOperationException($"A problem's own member '{name}' cannot be an error's extension.");
+            }
+
+            problem.Extensions[name] = value;
+        }
+
         problem.Extensions[CodeKey] = error.Code;
 
         // A lockout says how long in words and, here, in seconds (PP1.12); never less than one.

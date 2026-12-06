@@ -32,9 +32,13 @@ internal sealed class MediaScanFacade(MediaScanDataLayer data, IOutbox outbox, I
     /// </summary>
     public async Task<MediaScanOutcome> CheckAsync(MediaAssetId asset, bool lastAttempt, CancellationToken cancellationToken)
     {
-        // Through the site filter: another site's id - or one never made - is no photo here, and nothing is read for it.
+        // Through the site filter: another site's id - or one never made - is no photo here, and nothing is read for it. A
+        // photo's own message is staged with its row, so one found missing was deleted (PP6.6): an original an earlier
+        // delivery kept just as it was deleted, and failed to take back out (below), is removed now. Its name follows from
+        // the entered site and the id alone, so this reaches nothing of any other photo's or site's, and is safe to repeat.
         if (await data.FindAsync(asset, cancellationToken) is not { } row)
         {
+            await data.RemoveOriginalAsync(asset, cancellationToken);
             return MediaScanOutcome.NotFound;
         }
 
@@ -100,9 +104,10 @@ internal sealed class MediaScanFacade(MediaScanDataLayer data, IOutbox outbox, I
 
         if (!accepted && standing is MediaStatus.Rejected or null)
         {
-            // Refused meanwhile by another delivery: the original just kept is not to be kept either. A removal that fails
-            // here is retried, and the redelivery finds the photo refused and removes it then (above). Only then: a photo
-            // accepted meanwhile may already be read and ready (PP6.4), and its original is the one this delivery checked.
+            // Refused meanwhile by another delivery, or deleted (PP6.6): the original just kept is not to be kept either. A
+            // removal that fails here is retried, and the redelivery finds the photo refused or gone and removes it then
+            // (above). Only then: a photo accepted meanwhile may already be read and ready (PP6.4), and its original is the
+            // one this delivery checked.
             await data.RemoveOriginalAsync(asset, cancellationToken);
             return MediaScanOutcome.AlreadyDecided;
         }
@@ -124,6 +129,21 @@ internal sealed class MediaScanFacade(MediaScanDataLayer data, IOutbox outbox, I
         }
 
         await data.RemoveFilesAsync(row, cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// Removes a deleted photo's files (PP6.6), from the message its delete staged: only while no photo of that id is on the
+    /// entered site, which once deleted is for good, since an id is never made twice. False when there was nothing to do.
+    /// </summary>
+    public async Task<bool> RemoveDeletedFilesAsync(MediaAssetId asset, byte[] contentHash, CancellationToken cancellationToken)
+    {
+        if (await data.FindAsync(asset, cancellationToken) is not null)
+        {
+            return false;
+        }
+
+        await data.RemoveFilesAsync(asset, contentHash, cancellationToken);
         return true;
     }
 
@@ -217,7 +237,7 @@ internal sealed class MediaScanFacade(MediaScanDataLayer data, IOutbox outbox, I
                     return false;
                 }
 
-                row.Reject();
+                row.Reject(MediaPhotoRules.ForScan(refusal));
                 row.UpdatedAt = clock.UtcNow;
                 outbox.Enqueue(new MediaFileRemovalMessage(asset.Value), SiteScope.Current);
                 if (refusal == MediaScanRefusal.Malicious)

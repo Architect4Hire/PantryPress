@@ -96,7 +96,8 @@ public sealed class MediaNormalizeTwoSiteTests : IAsyncLifetime
     }
 
     // A refused photo's reading removes a copy left behind - but only its own site's: B's reading naming A's refused photo, its
-    // copy still there, is a reading of no photo, and A's copy stays exactly as it was.
+    // copy still there, is a reading of no photo, and A's copy stays exactly as it was. (Since PP6.6 a reading of no photo
+    // removes a copy by the delivery's own site and the id, which is B's name and holds nothing.)
     [Fact]
     public async Task A_reading_under_B_naming_As_refused_photo_removes_nothing()
     {
@@ -107,7 +108,7 @@ public sealed class MediaNormalizeTwoSiteTests : IAsyncLifetime
 
         await DeliverAsync(id, world.B.Id);
 
-        Assert.Equal(0, _normalized.Removals);
+        Assert.Equal([MediaAsset.OriginalBlobName(world.A.Id, id)], _normalized.Files.Keys);
         Assert.Equal([1, 2, 3], _normalized.Files[MediaAsset.OriginalBlobName(world.A.Id, id)]);
 
         // A's own reading does finish the job.

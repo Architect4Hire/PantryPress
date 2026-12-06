@@ -8526,7 +8526,7 @@ hand-off allowed for. The plan was approved with its eight decisions.
   - O-10 is closed: MED-002 and `media.md` now say "on upload, asynchronously, by the Worker", and nothing is generated at
     request time.
 
-### PP6.6 Media endpoints
+### PP6.6 Media endpoints - done
 
 ```text
 SCOPE: Add list, read, update metadata, and delete endpoints for media.
@@ -8563,6 +8563,66 @@ reasons, because such a photo is `Ready` with no files at all and today the only
 delete's folder removal after any derivative message is settled, or stage a removal again: a delivery that renders and then
 keeps can otherwise leave files behind that nothing cleans.
 
+*PP6.6 delivery note (2026-12-06):* the plan was approved with four owner decisions: the reason column is this prompt's,
+not split out; a delete removes the row and stages a message of its own; "in use" is a post's working copy - either image or
+its body, the trash included - or a live post's latest published revision; and an Author changes and deletes only the photos
+they uploaded, while every member lists, reads, and may name any.
+
+- **Shipped.**
+  - Routes (`MediaController`, `IMediaLibraryFacade`): `GET .../media` (cursor, `limit` to 100, `status` by name alone,
+    `mine`), `GET`, `PUT` (`[Idempotent]`, `media-change`), and `DELETE .../media/{mediaId}` (`[Idempotent]`, `media-delete`).
+    The upload's 201 carries `Location`; `[CreatedWithoutLocation]` is gone. `MediaPhoto` keeps `MediaUploaded`'s names and
+    adds the blogger's words, focal point, size, `problem`, `uploaderId`, and `version`; never the hash or a blob name.
+  - Words are kept exactly (empty is none, blank refused); a change takes the row's lock and checks `EditVersion`
+    (`photo-changed`); one that changes nothing answers 200 whatever version it sent. A focal point moved on a `Ready` photo
+    stages `media.derivatives-due` with the save.
+  - `MediaAssets.Problem` (migration `MediaLibrary`, with `IX_MediaAssets_List`): the scan's and the reading's refusal
+    reasons, and `CopyTooLarge`/`CopyUnusable` for a ready photo the making could not prepare (cleared when a later making
+    succeeds), told as `MediaPhotoProblem` (`unsafe`, `not-checked`, `unreadable`, `too-large`, `not-prepared`).
+  - Delete: `IPhotoUses` (Media's contract, Posts' answer) lists the uses; 409 `photo-in-use` carries them as a `uses`
+    extension (new kernel `Error.Extensions`), an Author's view redacting posts they cannot open. Otherwise the row goes and
+    `media.photo-deleted { assetId, contentHash }` is staged twice (at once and after `SecondLook`, 15 minutes); the Worker
+    removes the staged file, original, normalized copy, and public folder only while no row of that id is on the site.
+  - Module edge Media -> Sites (the caller's role); a boundary test holds that a module naming a photo registers
+    `IPhotoUses`.
+- **What differs from the plan, from review.**
+  - `EditVersion` (migration `MediaEditVersion`): `architecture-reviewer` found the Worker's accept, reading, and problem
+    writes moved the row version a blogger saves against, so alt text written while an upload was still being checked would
+    always be `photo-changed`. Only the blogger's change moves it now; the row version stays the backstop under the lock.
+  - The making re-reads the row once its files are kept and removes them for a photo gone or refused (closing PP6.5's
+    recorded leak); it is not poisoned for a photo deleted mid-making; and it clears a problem only for the focal point it
+    planned from. The scan and the reading, delivered again with the row gone, remove by ids what a failed removal left.
+  - Deletes have their own allowance (30 a minute); the site-lookup ceiling is 1,500 over a sum of about 1,360.
+  - The published-revision use query is split across its two repositories; both match the id with a binary collation.
+  - `status` is bound as text: enum binding took `status=3` and combined `accepted,ready` into `rejected`.
+  - A list cursor holding padding was thrown on (a 500) and is now refused.
+  - Two-site floor added for the list's keyset branch, both use queries, and `media.photo-deleted` under the other site
+    (`site-isolation-auditor`: no isolation hole). `api-contract-checker`: no blocker; the upload's description no longer
+    says no route reads a staged photo, extension names are checked when the error is made, and the spec documents both.
+- **Changed outside Media and Posts.** `PostSchemaTests.Rolling_back_proceeds_when_no_post_exists` deleted every post of the
+  shared database, which fails once any post revision exists (append-only); it passed only by running before the classes
+  that make revisions. It now sets aside the keys that point at posts inside its rolled-back transaction.
+- **Recorded, not changed.**
+  - Nothing locks a post against a photo's delete: a post saved at that moment names a photo no longer there, which blocks
+    its publish (`photo-unavailable`). The post's lock before the photo's, and race tests each way, are PP6.7's.
+  - Until PP6.7's index, a delete reads the site's post bodies and published snapshots with `LIKE`.
+  - `PostListCursor` has the same decoding code, so it likely answers a padded cursor with a 500 (not tried).
+  - `IPhotoUses` is resolved for every library call, list and read included; a lazy resolution was not worth a wrapper yet.
+  - A focal point moved on a photo whose copy is too large stages a making that poisons again.
+  - A refused photo from before this prompt has no problem; the public site's host writes no error extensions.
+- **Hand-offs** (written into each prompt): PP6.7 (the post-before-photo lock and race tests; replace the `LIKE` uses
+  with the index; sweep a moved focal point's old pin and a deleted photo's folder a failed removal left), PP6.9 (`problem`,
+  `EditVersion` as `version`, and `photo-in-use`'s `uses` for the library and picker).
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+    `dotnet format --verify-no-changes` on the changed C# files: clean.
+  - `dotnet test`: 6,697 of 6,702 on the final production code; the five failures were in this prompt's new tests (a
+    mangled regex, a tuple holding an array, a timing tolerance, an unsaved row, and one PP6.4 two-site assertion that the
+    new by-id removal made stricter than it needed). Each was fixed in the tests alone and those classes rerun: 137 of 137;
+    then the whole project again on the final tree: 6,702 of 6,702.
+  - The migrations reach the owner's local database when its migration service next starts; `aspire run` was not
+    restarted, and no mutation testing was done.
+
 ### PP6.7 Usage tracking and cleanup
 
 ```text
@@ -8594,6 +8654,13 @@ same file. Two sweeps are owed that nothing else does: a **bumped `MediaDerivati
 previous folder unreachable by name, since a removal computes today's; and a **moved focal point** leaves the old
 `pin-{focalX}-{focalY}.jpg` beside the new one. Both are files of a photo that is otherwise in use, so the grace period is
 theirs too. A file is written once and served `immutable` for a year, so nothing is ever replaced - only added and swept.
+
+*Hand-off from PP6.6:* where a photo is used is `IPhotoUses` (Media's contract, `PostPhotoUses` in Posts), asked by the
+delete and locking nothing, and today it reads the site's post bodies and latest published snapshots with `LIKE`: the index
+replaces that behind the same contract. The delete takes only the photo's lock; take the post's first, and add the race tests
+each way. A moved focal point leaves the old pin, and a removal of a making's files that failed after a delete leaves a folder
+no row names (the delete's held second look usually takes it): both are this sweep's. A deleted photo has no row, so "unused"
+for its files is "no row of that id on the site".
 
 ### PP6.8 Storage quota
 
@@ -8643,6 +8710,15 @@ get them: one whose normalized copy is over `MediaLimits.MaxNormalizedBytes` - a
 megapixels of fine detail - and one made ready before PP6.5 shipped. Each is `Ready`, nameable in a post, and has nothing to
 show, with only a poisoned outbox row to say so. Until PP6.6 gives it a reason, show such a photo as still being prepared and
 then offer upload again, as a poisoned reading's is shown; never say anything about bytes or limits.
+
+*Hand-off from PP6.6:* the library's routes are `GET .../media` (`status` by name, `mine`, cursor), `GET`, `PUT`, and `DELETE
+.../media/{mediaId}`. A photo answers `problem` - `unsafe`, `not-checked`, `unreadable`, `too-large` for a refused one, and
+`not-prepared` for a ready one with nothing readers are sent - which replaces guessing from status and time where it is set;
+a photo stuck `Staged` or `Accepted` still has none. `version` is the blogger's own and the photo's processing never moves it,
+so autosave of the words does not conflict with the pipeline. A refused delete is 409 `photo-in-use` with `uses` (post id and
+title, or neither for an Author's view of someone else's post, `inTrash`, and places `featured-image`, `pinnable-image`,
+`body`, `published`): show it, with a way to each post the caller may open. An Author changes and deletes only their own
+uploads (`photo-not-yours`).
 
 ### PP6.10 Media audit
 

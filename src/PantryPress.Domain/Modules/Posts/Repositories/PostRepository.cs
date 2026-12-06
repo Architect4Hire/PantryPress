@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
 
@@ -155,6 +156,45 @@ internal sealed class PostRepository(PantryPressDbContext db, ISiteContext siteC
 
     /// <summary>Stages a new post, saved when the attempt it was staged in commits.</summary>
     public void Add(Post post) => db.Add(post);
+
+    /// <summary>
+    /// Which of <paramref name="posts"/> are live - published, or on their way - with what a photo's uses tell of each
+    /// (PP6.6). The ids are one parameter, so the query is one text however many there are.
+    /// </summary>
+    public Task<List<LivePost>> LiveAsync(IReadOnlyCollection<PostId> posts, CancellationToken cancellationToken) =>
+        db.Set<Post>()
+            .AsNoTracking()
+            .Where(p => EF.Parameter(posts).Contains(p.Id) && (p.Status == PostStatus.Published || p.Status == PostStatus.Publishing))
+            .Select(p => new LivePost(p.Id, p.Title, p.AuthorAccountId, p.UpdatedAt))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// Every post of the site, the trash included, that may name <paramref name="photo"/> (PP6.6): as either image, or with
+    /// its id anywhere in the body's text - byte for byte, since the canonical body writes an id in lower case - which
+    /// <see cref="PostPhotoUsePlaces"/> then reads to tell. No lock: a delete asks, and the post's lock before a photo's is
+    /// PP6.7's. Matched in the body's text until PP6.7 keeps an index of uses, so it reads the site's bodies, which only a
+    /// delete asks for.
+    /// </summary>
+    public Task<List<PostPhotoCandidate>> NamingPhotoAsync(MediaAssetId photo, CancellationToken cancellationToken)
+    {
+        // An id is hex digits and hyphens, so the pattern holds nothing LIKE reads as a wildcard.
+        var pattern = "%" + photo.Value.ToString("D") + "%";
+        return db.Set<Post>()
+            .AsNoTracking()
+            .Where(p => p.FeaturedImageId == photo
+                || p.PinnableImageId == photo
+                || EF.Functions.Like(EF.Functions.Collate(p.Body, PostPhotoUsePlaces.BinaryCollation), pattern))
+            .Select(p => new PostPhotoCandidate(
+                p.Id,
+                p.Title,
+                p.AuthorAccountId,
+                p.Body,
+                p.FeaturedImageId,
+                p.PinnableImageId,
+                p.DeletedAt,
+                p.UpdatedAt))
+            .ToListAsync(cancellationToken);
+    }
 
     /// <summary>
     /// Stages the post's row as changed, whether or not a column of it differs. Every save that writes anything of a post

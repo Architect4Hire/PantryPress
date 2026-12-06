@@ -73,7 +73,8 @@ public sealed class MediaDerivativesWorkerTests : IAsyncLifetime
         await using var scope = _harness.Scope();
         await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<OutboxMessage>()
             .Where(m => (m.Type == MediaScanDueMessage.OutboxType || m.Type == MediaFileRemovalMessage.OutboxType
-                    || m.Type == MediaNormalizeDueMessage.OutboxType || m.Type == MediaDerivativesDueMessage.OutboxType)
+                    || m.Type == MediaNormalizeDueMessage.OutboxType || m.Type == MediaDerivativesDueMessage.OutboxType
+                    || m.Type == MediaPhotoDeletedMessage.OutboxType)
                 && m.State == OutboxState.Pending)
             .ExecuteDeleteAsync();
     }
@@ -204,7 +205,7 @@ public sealed class MediaDerivativesWorkerTests : IAsyncLifetime
         await _harness.ChangeAsync(world.A.Id, db => db.Add(row));
         var folder = await FolderAsync(world.A.Id, row.Id);
         _public.Put(world.A.Id, folder, "w320.jpg", [1, 2, 3]);
-        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == row.Id).Reject());
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == row.Id).Reject(MediaProblem.Unreadable));
 
         await DeliverAsync(AddWorker(), row.Id, world.A.Id);
 
@@ -224,7 +225,7 @@ public sealed class MediaDerivativesWorkerTests : IAsyncLifetime
         _public.Put(world.A.Id, folder, "pin-333-667.jpg", [4, 5, 6]);
         _originals.Put(world.A.Id, row.Id, [7]);
         _normalized.Put(world.A.Id, row.Id, [8]);
-        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == row.Id).Reject());
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == row.Id).Reject(MediaProblem.Unreadable));
 
         await MediaScanWorkerTests.DeliverAsync(AddWorker(), new MediaFileRemovalMessage(row.Id.Value), world.A.Id);
 
@@ -254,7 +255,7 @@ public sealed class MediaDerivativesWorkerTests : IAsyncLifetime
         Assert.Equal(plan.Count, _public.NamesIn(world.A.Id, doomedFolder).Count);
 
         // The second is refused for good - a scan that never answered, say - and its files are removed.
-        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == doomed).Reject());
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == doomed).Reject(MediaProblem.Unreadable));
         await MediaScanWorkerTests.DeliverAsync(worker, new MediaFileRemovalMessage(doomed.Value), world.A.Id);
 
         Assert.Empty(_public.NamesIn(world.A.Id, doomedFolder));
@@ -289,7 +290,9 @@ public sealed class MediaDerivativesWorkerTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<OutboxPermanentFailureException>(() => DeliverAsync(worker, row.Id, world.A.Id));
 
-        Assert.Equal(MediaStatus.Ready, (await RowAsync(world.A.Id, row.Id)).Status);
+        // PP6.6: still ready, and the blogger is told it was not prepared for readers.
+        var after = await RowAsync(world.A.Id, row.Id);
+        Assert.Equal((MediaStatus.Ready, MediaProblem.CopyUnusable), (after.Status, after.Problem));
         Assert.Empty(_public.Files);
         Assert.Empty(await MessagesAsync(world.A.Id, MediaFileRemovalMessage.OutboxType));
     }
@@ -304,8 +307,114 @@ public sealed class MediaDerivativesWorkerTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<OutboxPermanentFailureException>(() => DeliverAsync(worker, photo, world.A.Id));
 
-        Assert.Equal(MediaStatus.Ready, (await RowAsync(world.A.Id, photo)).Status);
+        var after = await RowAsync(world.A.Id, photo);
+        Assert.Equal((MediaStatus.Ready, MediaProblem.CopyUnusable), (after.Status, after.Problem));
         Assert.Empty(_public.Files);
+    }
+
+    // PP6.6: a copy over the byte limit - a very large see-through photo's lossless copy - is the one problem an operator can
+    // act on, so it is kept apart from the others; the blogger is told the same as for any copy that cannot be used.
+    [Fact]
+    public async Task A_copy_too_large_to_read_is_kept_as_its_own_problem()
+    {
+        var world = await _harness.SeedAsync("mdw-bytes");
+        var photo = await ReadyAsync(world.A.Id, Jpeg(400, 300), 400, 300);
+        var worker = AddWorker(extra: services =>
+            services.Replace(ServiceDescriptor.Singleton<IPhotoDerivatives>(new AnsweringRenderer(PhotoRendering.TooManyBytes))));
+
+        await Assert.ThrowsAsync<OutboxPermanentFailureException>(() => DeliverAsync(worker, photo, world.A.Id));
+
+        var row = await RowAsync(world.A.Id, photo);
+        Assert.Equal((MediaStatus.Ready, MediaProblem.CopyTooLarge, Start), (row.Status, row.Problem, row.UpdatedAt));
+        Assert.Equal(MediaPhotoProblem.NotPrepared, MediaPhotoRules.Told(row.Problem));
+        Assert.Empty(_public.Files);
+    }
+
+    // PP6.6: a photo told it was not prepared is told so no longer once its files are made after all - a copy put right by an
+    // operator, and the making staged again.
+    [Fact]
+    public async Task A_photo_that_was_not_prepared_is_told_it_is_once_its_files_are_made()
+    {
+        var world = await _harness.SeedAsync("mdw-mended");
+        var photo = await ReadyAsync(world.A.Id, Jpeg(400, 300), 400, 300);
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).MarkNotPrepared(MediaProblem.CopyUnusable));
+
+        await DeliverAsync(AddWorker(), photo, world.A.Id);
+
+        var row = await RowAsync(world.A.Id, photo);
+        Assert.Equal((MediaStatus.Ready, (MediaProblem?)null), (row.Status, row.Problem));
+        Assert.Equal(MediaDerivatives.Plan(400, 300, 333, 667).Count, _public.NamesIn(world.A.Id, FolderOf(world.A.Id, row)).Count);
+    }
+
+    // ...and one with nothing to make, every file already there, is told so too, without a file read.
+    [Fact]
+    public async Task A_photo_that_was_not_prepared_and_has_every_file_is_told_it_is()
+    {
+        var world = await _harness.SeedAsync("mdw-already");
+        var photo = await ReadyAsync(world.A.Id, Jpeg(400, 300), 400, 300);
+        var worker = AddWorker();
+        await DeliverAsync(worker, photo, world.A.Id);
+        await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).MarkNotPrepared(MediaProblem.CopyUnusable));
+        var opens = _normalized.Opens;
+
+        await DeliverAsync(worker, photo, world.A.Id);
+
+        Assert.Null((await RowAsync(world.A.Id, photo)).Problem);
+        Assert.Equal(opens, _normalized.Opens);
+    }
+
+    // PP6.6, from review: a photo deleted while its files were being made - its removal taking the copy, so the reading finds
+    // none - is no broken copy: nothing is owed, nothing is poisoned, and no problem is written to a row that is gone.
+    [Fact]
+    public async Task A_photo_deleted_while_its_files_were_made_is_not_poisoned_as_a_broken_copy()
+    {
+        var world = await _harness.SeedAsync("mdw-deleted-render");
+        var photo = await ReadyAsync(world.A.Id, Jpeg(400, 300), 400, 300);
+        var worker = AddWorker(extra: services => services.Replace(ServiceDescriptor.Singleton<IPhotoDerivatives>(new AnsweringRenderer(
+            PhotoRendering.Unreadable,
+            () => _harness.ChangeAsync(world.A.Id, db => db.Remove(db.Set<MediaAsset>().Single(m => m.Id == photo)))))));
+
+        await DeliverAsync(worker, photo, world.A.Id);
+
+        Assert.Empty(_public.Files);
+    }
+
+    // PP6.5's recorded leak, closed (PP6.6): a photo deleted - or refused - between its files being made and kept, with its
+    // removal run in that moment, would keep the files the delivery then wrote, with nothing to remove them. The delivery reads
+    // the row again once they are kept and takes them back out itself.
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("refused")]
+    public async Task A_photo_gone_while_its_files_were_kept_keeps_none_of_them(string how)
+    {
+        var world = await _harness.SeedAsync("mdw-gone-mid");
+        var photo = await ReadyAsync(world.A.Id, Jpeg(400, 300), 400, 300);
+        var folder = await FolderAsync(world.A.Id, photo);
+        var worker = AddWorker();
+        _public.BeforeKeep = async token =>
+        {
+            _public.BeforeKeep = null;
+            await _harness.ChangeAsync(world.A.Id, db =>
+            {
+                var row = db.Set<MediaAsset>().Single(m => m.Id == photo);
+                if (how == "deleted")
+                {
+                    db.Remove(row);
+                }
+                else
+                {
+                    row.Reject(MediaProblem.Unreadable);
+                }
+            });
+
+            // Its removal, run now - before this delivery keeps anything - finds nothing to remove.
+            await _public.RemoveAllAsync(world.A.Id, folder, token);
+        };
+
+        await DeliverAsync(worker, photo, world.A.Id);
+
+        Assert.Empty(_public.NamesIn(world.A.Id, folder));
+        Assert.True(_public.Keeps > 0);
     }
 
     // The store could not be reached - to list, then to keep: retried after the outbox's backoff, and the third look sends
@@ -676,6 +785,25 @@ public sealed class MediaDerivativesWorkerTests : IAsyncLifetime
             Interlocked.Decrement(ref _left) >= 0
                 ? throw new PhotoReaderUnavailableException()
                 : _real.RenderAsync(copy, expected, wanted, cancellationToken);
+    }
+
+    // An image library that gives one answer whatever it is asked, without reading the copy - after doing something else
+    // first, when a test asks it to.
+    private sealed class AnsweringRenderer(PhotoRendering answer, Func<Task>? meanwhile = null) : IPhotoDerivatives
+    {
+        public async Task<PhotoRendering> RenderAsync(
+            Stream copy,
+            PhotoSize expected,
+            IReadOnlyList<DerivativeVariant> wanted,
+            CancellationToken cancellationToken)
+        {
+            if (meanwhile is not null)
+            {
+                await meanwhile();
+            }
+
+            return answer;
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset now) : IClock

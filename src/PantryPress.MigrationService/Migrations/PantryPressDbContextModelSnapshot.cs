@@ -487,6 +487,9 @@ namespace PantryPress.MigrationService.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int>("EditVersion")
+                        .HasColumnType("int");
+
                     b.Property<string>("FileName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -505,6 +508,9 @@ namespace PantryPress.MigrationService.Migrations
                         .HasMaxLength(73)
                         .HasColumnType("nvarchar(73)")
                         .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int?>("Problem")
+                        .HasColumnType("int");
 
                     b.Property<long>("SizeBytes")
                         .HasColumnType("bigint");
@@ -529,11 +535,16 @@ namespace PantryPress.MigrationService.Migrations
 
                     b.HasKey("SiteId", "Id");
 
+                    b.HasIndex("SiteId", "CreatedAt", "Id")
+                        .HasDatabaseName("IX_MediaAssets_List");
+
                     b.ToTable("MediaAssets", null, t =>
                         {
                             t.HasCheckConstraint("CK_MediaAssets_ContentHash", "DATALENGTH([ContentHash]) = 32");
 
                             t.HasCheckConstraint("CK_MediaAssets_Dimensions", "([Status] = 2 AND [Width] IS NOT NULL AND [Width] >= 1 AND [Height] IS NOT NULL AND [Height] >= 1) OR ([Status] <> 2 AND [Width] IS NULL AND [Height] IS NULL)");
+
+                            t.HasCheckConstraint("CK_MediaAssets_EditVersion", "[EditVersion] >= 0");
 
                             t.HasCheckConstraint("CK_MediaAssets_FileName", "LEN([FileName]) > 0 AND [FileName] NOT LIKE '%[/\\]%' COLLATE Latin1_General_100_BIN2");
 
@@ -542,6 +553,8 @@ namespace PantryPress.MigrationService.Migrations
                             t.HasCheckConstraint("CK_MediaAssets_OriginalBlob", "[OriginalBlob] IS NULL OR [OriginalBlob] = LOWER(CONVERT(nvarchar(36), [SiteId])) + N'/' + LOWER(CONVERT(nvarchar(36), [Id])) COLLATE Latin1_General_100_BIN2");
 
                             t.HasCheckConstraint("CK_MediaAssets_OriginalKept", "([Status] IN (1, 2) AND [OriginalBlob] IS NOT NULL) OR ([Status] IN (0, 3) AND [OriginalBlob] IS NULL)");
+
+                            t.HasCheckConstraint("CK_MediaAssets_Problem", "[Problem] IS NULL OR ([Status] = 3 AND [Problem] IN (1, 2, 3, 4, 5, 6, 7, 8)) OR ([Status] = 2 AND [Problem] IN (9, 10))");
 
                             t.HasCheckConstraint("CK_MediaAssets_SizeBytes", "[SizeBytes] >= 1");
 

@@ -82,6 +82,13 @@ public sealed class MediaAsset : ISiteOwned
     /// <summary>How far it has come. Only <see cref="Accept"/>, <see cref="MakeReady"/>, and <see cref="Reject"/> move it.</summary>
     public MediaStatus Status { get; private set; }
 
+    /// <summary>
+    /// What went wrong with it (PP6.6): why it was refused, set by <see cref="Reject"/>; or, while it is ready, why nothing
+    /// readers are sent could be made of it, set by <see cref="MarkNotPrepared"/> and cleared by <see cref="MarkPrepared"/>.
+    /// None for a photo with nothing wrong - and for one refused before reasons were kept.
+    /// </summary>
+    public MediaProblem? Problem { get; private set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     /// <summary>
@@ -95,6 +102,22 @@ public sealed class MediaAsset : ISiteOwned
 
     /// <summary>The concurrency token: the database moves it on every update, and a save from a stale read fails.</summary>
     public byte[] Version { get; set; } = [];
+
+    /// <summary>
+    /// The version of the blogger's own words and focal point (PP6.6): moved by a change to them alone, and the one the library
+    /// answers and checks a change against. The Worker's work on a photo - its scan, its reading, whether it could be prepared
+    /// for readers - moves <see cref="Version"/> but not this, so a blogger writing alt text while their upload is still being
+    /// checked is never told someone else changed it. The photo's lock serializes every writer; <see cref="Version"/> stays the
+    /// backstop under it.
+    /// </summary>
+    public int EditVersion { get; private set; }
+
+    /// <summary>Keeps the blogger's words and focal point as given, and moves <see cref="EditVersion"/> (PP6.6).</summary>
+    public void Edit(string? altText, string? caption, string? credit, short focalX, short focalY)
+    {
+        (AltText, Caption, Credit, FocalX, FocalY) = (altText, caption, credit, focalX, focalY);
+        EditVersion = checked(EditVersion + 1);
+    }
 
     /// <summary>
     /// The name an original is kept under: its site's id, a slash, and its own. It follows from the two ids alone, so a file
@@ -134,14 +157,55 @@ public sealed class MediaAsset : ISiteOwned
     }
 
     /// <summary>
-    /// Refuses it, for good: it has no original and no dimensions any more. The file is still there until it is removed, by
-    /// work staged with this same save, which finds it by <see cref="OriginalBlobName"/> (backend.md, the outbox).
+    /// Refuses it, for good, for <paramref name="reason"/>: it has no original and no dimensions any more. The file is still
+    /// there until it is removed, by work staged with this same save, which finds it by <see cref="OriginalBlobName"/>
+    /// (backend.md, the outbox).
     /// </summary>
-    public void Reject()
+    public void Reject(MediaProblem reason)
     {
+        if (!IsRefusal(reason))
+        {
+            throw new ArgumentOutOfRangeException(nameof(reason), reason, "Not a reason a photo is refused for.");
+        }
+
         Status = MediaStatus.Rejected;
+        Problem = reason;
         OriginalBlob = null;
         Width = null;
         Height = null;
     }
+
+    /// <summary>
+    /// A ready photo of which nothing readers are sent could be made, for <paramref name="reason"/> (PP6.5, PP6.6). It stays
+    /// ready - readers may already be seeing it, and the fault is not its own - and the blogger is told it was not prepared.
+    /// </summary>
+    public void MarkNotPrepared(MediaProblem reason)
+    {
+        if (reason is not (MediaProblem.CopyTooLarge or MediaProblem.CopyUnusable))
+        {
+            throw new ArgumentOutOfRangeException(nameof(reason), reason, "Not a reason a ready photo goes unprepared.");
+        }
+
+        if (Status != MediaStatus.Ready)
+        {
+            throw new InvalidOperationException("Only a ready photo is prepared for readers.");
+        }
+
+        Problem = reason;
+    }
+
+    /// <summary>Everything readers are sent of a ready photo is made after all, so nothing is the matter with it now.</summary>
+    public void MarkPrepared()
+    {
+        if (Status != MediaStatus.Ready)
+        {
+            throw new InvalidOperationException("Only a ready photo is prepared for readers.");
+        }
+
+        Problem = null;
+    }
+
+    /// <summary>Whether <paramref name="problem"/> is one a photo is refused for, rather than one a ready photo has.</summary>
+    public static bool IsRefusal(MediaProblem problem) =>
+        problem is >= MediaProblem.Malicious and <= MediaProblem.OriginalMissing;
 }

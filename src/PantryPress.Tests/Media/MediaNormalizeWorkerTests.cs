@@ -75,7 +75,8 @@ public sealed class MediaNormalizeWorkerTests : IAsyncLifetime
         await using var scope = _harness.Scope();
         await scope.ServiceProvider.GetRequiredService<PantryPressDbContext>().Set<OutboxMessage>()
             .Where(m => (m.Type == MediaScanDueMessage.OutboxType || m.Type == MediaFileRemovalMessage.OutboxType
-                    || m.Type == MediaNormalizeDueMessage.OutboxType || m.Type == MediaDerivativesDueMessage.OutboxType)
+                    || m.Type == MediaNormalizeDueMessage.OutboxType || m.Type == MediaDerivativesDueMessage.OutboxType
+                    || m.Type == MediaPhotoDeletedMessage.OutboxType)
                 && m.State == OutboxState.Pending)
             .ExecuteDeleteAsync();
     }
@@ -171,6 +172,7 @@ public sealed class MediaNormalizeWorkerTests : IAsyncLifetime
 
         var row = await RowAsync(world.A.Id, photo);
         Assert.Equal((MediaStatus.Rejected, (string?)null, (int?)null), (row.Status, row.OriginalBlob, row.Width));
+        Assert.Equal(kind == "unreadable" ? MediaProblem.Unreadable : MediaProblem.TooLarge, row.Problem);
         Assert.Empty(_originals.Files);
         Assert.Empty(_normalized.Files);
         Assert.Equal(OutboxState.Succeeded, Assert.Single(await MessagesAsync(world.A.Id, MediaFileRemovalMessage.OutboxType)).State);
@@ -188,7 +190,8 @@ public sealed class MediaNormalizeWorkerTests : IAsyncLifetime
 
         await DeliverAsync(AddWorker(), photo, world.A.Id);
 
-        Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, photo)).Status);
+        var row = await RowAsync(world.A.Id, photo);
+        Assert.Equal((MediaStatus.Rejected, MediaProblem.OriginalMissing), (row.Status, row.Problem));
         Assert.Single(await MessagesAsync(world.A.Id, MediaFileRemovalMessage.OutboxType));
     }
 
@@ -256,12 +259,34 @@ public sealed class MediaNormalizeWorkerTests : IAsyncLifetime
         _normalized.BeforeKeep = async _ =>
         {
             _normalized.BeforeKeep = null;
-            await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject());
+            await _harness.ChangeAsync(world.A.Id, db => db.Set<MediaAsset>().Single(m => m.Id == photo).Reject(MediaProblem.Unreadable));
         };
 
         await DeliverAsync(AddWorker(), photo, world.A.Id);
 
         Assert.Equal(MediaStatus.Rejected, (await RowAsync(world.A.Id, photo)).Status);
+        Assert.Empty(_normalized.Files);
+    }
+
+    // PP6.6: deleted while its copy was being kept, the same - the copy is taken back out - and a reading delivered again for
+    // a photo gone takes out a copy a failed removal left behind, by a name that follows from the site and the id alone.
+    [Fact]
+    public async Task A_photo_deleted_while_its_copy_was_kept_keeps_no_copy()
+    {
+        var world = await _harness.SeedAsync("mnw-deleted");
+        var photo = await AcceptedAsync(world.A.Id, TestPhotos.Convert(TestPhotos.Png(30, 20), MagickFormat.Jpeg));
+        _normalized.BeforeKeep = async _ =>
+        {
+            _normalized.BeforeKeep = null;
+            await _harness.ChangeAsync(world.A.Id, db => db.Remove(db.Set<MediaAsset>().Single(m => m.Id == photo)));
+        };
+        var worker = AddWorker();
+
+        await DeliverAsync(worker, photo, world.A.Id);
+        Assert.Empty(_normalized.Files);
+
+        _normalized.Put(world.A.Id, photo, [1, 2, 3]);
+        await DeliverAsync(worker, photo, world.A.Id);
         Assert.Empty(_normalized.Files);
     }
 

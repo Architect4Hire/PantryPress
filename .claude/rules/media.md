@@ -62,10 +62,36 @@ Requirements MED-001 to MED-005, PSEC-006.
   twice, and - being the one part no outsider holds - what keeps a public address from telling anyone who has the file that
   the site holds it. A crop's name carries its focal point, because that moves within one row. A photo's reading stages `media.derivatives-due { assetId }` in the commit that makes it `Ready`;
   delivering it again makes only what is missing, so anything that changes what a photo owes stages it again. The job writes
-  files and never a row: a copy gone or unreadable poisons the message with the photo left `Ready` for an operator, never
-  refused, because readers may already be seeing it. A refusal's `media.file-removal` takes the whole folder too.
+  files, and of the row only its problem (PP6.6): a copy gone or unreadable poisons the message with the photo left `Ready` for
+  an operator, never refused, because readers may already be seeing it. A refusal's `media.file-removal` takes the whole folder too.
 - Alt text, caption, credit, and focal point per image. Missing alt text is a readiness warning.
-- Usage tracking: deleting an in-use image is blocked; unused derivatives are cleaned up after a grace period.
+- The library (PP6.6, `IMediaLibraryFacade`): every member lists and reads every photo, newest first (`IX_MediaAssets_List`,
+  led by the site); an Owner or Editor changes and deletes any, an Author only the ones they uploaded (`photo-not-yours`,
+  told only once the photo is found). A change sends every word back, kept exactly - empty is none, blank is refused -
+  under the row's lock and the blogger's own version (`EditVersion`, `photo-changed`), which only such a change moves: the
+  Worker's scan, reading, and making move the row but never it, so words written while an upload is still being checked
+  are saved. One that changes nothing answers whatever version it sent. A
+  focal point moved on a `Ready` photo stages `media.derivatives-due` with the save; the old pin is PP6.7's to sweep. A
+  photo's words are its own: a post keeps its own for each use, so a change here changes no post.
+- What went wrong with a photo is on its row (`MediaAssets.Problem`, PP6.6): why it was refused (the scan's and the
+  reading's reasons, written with `Reject`), or, while it is `Ready`, why nothing readers are sent could be made (a copy
+  over `MaxNormalizedBytes` kept apart from the rest, written by the making under the row's lock and cleared when a later
+  making succeeds). A blogger is told it coarsely (`MediaPhotoProblem`): malware only as `unsafe`, nothing about bytes or
+  limits. A photo refused before PP6.6 has none.
+- Usage tracking: deleting an in-use image is blocked; unused derivatives are cleaned up after a grace period. Until PP6.7's
+  index, "in use" is asked of every module that names photos through `IPhotoUses`, which Media declares and Posts answers
+  (Media names no Posts type): a post whose working copy names the photo - either image or its body, the trash included -
+  or a live post whose latest published revision does. A host where nothing answers refuses every delete as a bug. The
+  answer locks nothing; taking a post's lock before a photo's, and the race tests, are PP6.7's. A refused delete is 409
+  `photo-in-use` with the uses; an Author is told a post they cannot open uses the photo, never which.
+- A delete (PP6.6, its own allowance) removes the row under its lock and stages `media.photo-deleted { assetId, contentHash
+  }` with that save, twice - at once and held `SecondLook` (15 minutes, three leases) - the hash because the folder of what
+  readers are sent cannot be named again from the id once the row is gone. The Worker removes the staged file, the
+  original, the normalized copy, and that folder, only while no row of that id is on the delivery's site. The scan and the
+  reading treat a row gone as refused - taking back what they just kept, and, delivered again with the row gone, removing
+  by the ids alone what a failed removal left. The making reads the row again once its files are kept and removes them
+  itself when the photo is gone or no longer ready; a removal of its own that fails is the second look's. A photo gone
+  mid-making is never poisoned as a broken copy.
 - Storage counts against the plan quota through the entitlements facade.
 - URL fetches (publishing API, import) use the SSRF-safe fetcher: HTTPS only, no private ranges, size and
   time limits.

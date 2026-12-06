@@ -8,7 +8,7 @@ namespace PantryPress.Domain.Modules.Media.DataLayer;
 
 /// <summary>
 /// Composes what making the files readers are sent reads and writes (ARCH-002; MED-002, RND-006; PP6.5): the photo's row,
-/// through its repository; its normalized copy; the image library; and the public store.
+/// through its repository and the module's unit of work; its normalized copy; the image library; and the public store.
 /// <para>
 /// Every file's site is the entered one, read here and never taken from a caller (tenancy.md rule 8): the Worker's delivery
 /// entered the site its message was staged under, so a copy is only ever read, and a file only ever listed, written, or
@@ -17,11 +17,13 @@ namespace PantryPress.Domain.Modules.Media.DataLayer;
 /// the outbox retries; nothing here decides anything.
 /// </para>
 /// <para>
-/// No unit of work: this work writes files and never a row (PP6.5), so there is nothing to commit and no lock to take.
+/// The row is written only to keep why a ready photo has nothing readers are sent, or that it has after all (PP6.6), under
+/// the row's own lock; the files are never written inside a transaction.
 /// </para>
 /// </summary>
 internal sealed class MediaDerivativesDataLayer(
     MediaAssetRepository assets,
+    MediaUnitOfWork unitOfWork,
     IMediaNormalized normalized,
     IMediaPublic files,
     IPhotoDerivatives renderer,
@@ -30,6 +32,16 @@ internal sealed class MediaDerivativesDataLayer(
     /// <summary>The site's photo with that id, untracked, or null - for another site's id too, which the filter hides.</summary>
     public Task<MediaAsset?> FindAsync(MediaAssetId asset, CancellationToken cancellationToken) =>
         assets.FindAsync(asset, cancellationToken);
+
+    /// <summary>
+    /// The site's photo with that id, tracked and locked inside <see cref="RunAsync{T}"/> for the change it saves, or null.
+    /// </summary>
+    public Task<MediaAsset?> FindLockedAsync(MediaAssetId asset, CancellationToken cancellationToken) =>
+        assets.FindLockedAsync(asset, cancellationToken);
+
+    /// <inheritdoc cref="MediaUnitOfWork.RunAsync{T}"/>
+    public Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> attempt, CancellationToken cancellationToken) =>
+        unitOfWork.RunAsync(attempt, cancellationToken);
 
     /// <summary>Where <paramref name="row"/>'s files belong, on the entered site and from its own bytes.</summary>
     public string FolderFor(MediaAsset row)
