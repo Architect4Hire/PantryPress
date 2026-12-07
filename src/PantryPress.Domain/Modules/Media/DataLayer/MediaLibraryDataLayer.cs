@@ -24,6 +24,9 @@ internal sealed class MediaLibraryDataLayer(MediaAssetRepository assets, MediaUn
         return assets.ListAsync(filter.Status, uploader, after, take, cancellationToken);
     }
 
+    /// <inheritdoc cref="MediaAssetRepository.StoredBytesAsync"/>
+    public Task<long> StoredBytesAsync(CancellationToken cancellationToken) => assets.StoredBytesAsync(cancellationToken);
+
     /// <summary>The site's photo with that id, untracked, or null - for another site's id too, which the filter hides.</summary>
     public Task<MediaAsset?> FindAsync(MediaAssetId photo, CancellationToken cancellationToken) =>
         assets.FindAsync(photo, cancellationToken);

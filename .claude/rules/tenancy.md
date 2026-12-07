@@ -41,6 +41,10 @@ spec's text before changing anything a rule names.
 - **Operator tables** (`OutboxMessages`, `AuditEntries`): nullable `SiteId`, not `ISiteOwned`, no filter; no route reads
   them and only their own `Managers/` folder names them. Writers say `SiteScope.Current` or `SiteScope.None`. The filter
   and stamp key on `ISiteOwned`, never on a property named `SiteId`.
+- **Instance-wide limits** (sign-in's global ceiling; PP6.8's photo uploads streaming at once on one ApiService instance)
+  belong to no site, because what they protect - the instance's memory, a shared provider - belongs to none. Each sits
+  beside a partition keyed by the site or the account, never alone, so no site can take all of it: an upload holds one of
+  the instance's places only within its site's own share (`PhotoUploadsAtOncePerSite`, keyed by `SiteCacheKey`).
 - **Tenant root** (`Site`, `SiteMember`, `SiteHost`): not `ISiteOwned`; only the Sites module reaches them (boundary
   test). Queries are keyed by account, a resolved site, or a normalized host. A read by a slug or host the caller has no
   claim to answers existence only. Resolution caches are keyed by normalized slug or host and refreshed on every write.

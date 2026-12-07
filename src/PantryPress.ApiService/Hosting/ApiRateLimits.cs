@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using PantryPress.ApiService.Http;
+using PantryPress.Domain.Managers.Tenancy;
 
 namespace PantryPress.ApiService.Hosting;
 
@@ -154,6 +155,21 @@ public sealed class ApiRateLimitOptions
     public int PhotoUploadsAtOncePerAccount { get; set; } = 2;
 
     /// <summary>
+    /// Photo uploads this ApiService instance may have streaming at once, whoever sends them (PP6.8, owner-approved). Each holds
+    /// about 8 to 10 MiB until its last byte is stored - the store's two 4 MiB blocks in flight, and the server's own buffers -
+    /// so sixteen is about 160 MiB, which fits the smallest instance (0.5 GiB) beside everything else it does. The rest are
+    /// refused at once, as one account's past its own two are, and told to try again shortly.
+    /// </summary>
+    public int PhotoUploadsAtOncePerInstance { get; set; } = 16;
+
+    /// <summary>
+    /// Photo uploads one site may have streaming at once on this instance, whoever of its members sends them (PP6.8, from the
+    /// isolation review; tenancy.md rule 8): a quarter of <see cref="PhotoUploadsAtOncePerInstance"/>, so no one site - nor a
+    /// few - can hold every place and keep the others' bloggers from uploading. Two members at their own two each fill it.
+    /// </summary>
+    public int PhotoUploadsAtOncePerSite { get; set; } = 4;
+
+    /// <summary>
     /// Reads of a site's photo library one signed-in account may make in a minute (PP6.6): a page of the list, or one photo.
     /// The library and the editor's picker read a page at a time, and a photo's panel reads it once, so this leaves room for
     /// a few tabs, as the post reads' does.
@@ -189,7 +205,8 @@ public sealed class ApiRateLimitOptions
     /// and cancel spend the publishes' allowance, so the sum stays about 1,070, as do PP5.17's submit, approve, and return;
     /// its review policy spends the member changes'. PP5.19's list of people a post may be by spends the post reads'. PP6.2's
     /// photo uploads (20) bring it to about 1,090, which it still clears. PP6.6's library reads (120), changes (120), and
-    /// deletes (30) bring it to about 1,360, so it is raised to 1,500.
+    /// deletes (30) bring it to about 1,360, so it is raised to 1,500. PP6.8's storage read spends the library reads', so the
+    /// sum stays about 1,360.
     /// </summary>
     public int SiteLookupsPerAccountPerMinute { get; set; } = 1_500;
 
@@ -239,6 +256,9 @@ internal static class ApiRateLimits
     public const string PhotoChange = "media-change";
     public const string PhotoDelete = "media-delete";
 
+    /// <summary>The words of a 429 from a limit on how many run at once (PP6.2, PP6.8), which says to try again in seconds.</summary>
+    public const string BusyTitle = "We're busy just now. Please try again in a moment.";
+
     /// <summary>One shared bucket for a request whose address this service cannot see.</summary>
     private const string UnknownAddress = "unknown";
 
@@ -259,6 +279,7 @@ internal static class ApiRateLimits
                     && o.PostCreatesPerAccountPerMinute > 0 && o.PostComparesPerAccountPerMinute > 0
                     && o.PostReadinessChecksPerAccountPerMinute > 0 && o.PostPublishesPerAccountPerMinute > 0
                     && o.PhotoUploadsPerAccountPerMinute > 0 && o.PhotoUploadsAtOncePerAccount > 0
+                    && o.PhotoUploadsAtOncePerInstance > 0 && o.PhotoUploadsAtOncePerSite > 0
                     && o.PhotoReadsPerAccountPerMinute > 0 && o.PhotoChangesPerAccountPerMinute > 0
                     && o.PhotoDeletesPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
@@ -475,6 +496,33 @@ internal static class ApiRateLimits
                 return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PhotoDeletesPerAccountPerMinute));
             });
 
+            // Every photo upload this instance is streaming (PP6.8): at most so many in all, and at most so many of one site's -
+            // the site the route's policy entered, keyed as everything of a site's is (tenancy.md rule 8) - so no site can
+            // hold every place. Before any route's own limit, so an upload refused here spends none of its account's
+            // allowance. Every other route passes untouched.
+            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                {
+                    if (!IsPhotoUpload(context))
+                    {
+                        return RateLimitPartition.GetNoLimiter(string.Empty);
+                    }
+
+                    var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                    return RateLimitPartition.GetConcurrencyLimiter(PhotoUpload, _ => AtOnce(limits.PhotoUploadsAtOncePerInstance));
+                }),
+                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                {
+                    if (!IsPhotoUpload(context))
+                    {
+                        return RateLimitPartition.GetNoLimiter(string.Empty);
+                    }
+
+                    var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                    var site = SiteCacheKey.For(context.RequestServices.GetRequiredService<ISiteContext>(), PhotoUpload).Value;
+                    return RateLimitPartition.GetConcurrencyLimiter(site, _ => AtOnce(limits.PhotoUploadsAtOncePerSite));
+                }));
+
             options.OnRejected = (context, _) => RefuseAsync(context.HttpContext, context.Lease);
         });
         services.AddSingleton<SiteLookupLimiter>();
@@ -515,15 +563,18 @@ internal static class ApiRateLimits
         response.StatusCode = StatusCodes.Status429TooManyRequests;
         // A window says when it opens again; a limit on how many run at once cannot (PP6.2's uploads), so it says a few
         // seconds - every 429 carries one (api-contract.md).
-        response.Headers.RetryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+        var hasWindow = lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter);
+        response.Headers.RetryAfter = hasWindow
             ? ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture)
             : "5";
 
         // Through Results.Problem, as RequestLimits writes its 413: the problem details service writes nothing for an Accept
-        // that names neither JSON nor */*, and a refusal is still owed its problem document (api-contract.md; PP2.14).
+        // that names neither JSON nor */*, and a refusal is still owed its problem document (api-contract.md; PP2.14). A limit on
+        // how many run at once is no window the caller used up - the server's own (PP6.8) is nobody's doing - so its words say
+        // only to try again shortly; the code is the same, since what to do is the same: come back after Retry-After.
         await Results.Problem(
             statusCode: StatusCodes.Status429TooManyRequests,
-            title: ApiProblems.TitleFor(StatusCodes.Status429TooManyRequests),
+            title: hasWindow ? ApiProblems.TitleFor(StatusCodes.Status429TooManyRequests) : BusyTitle,
             extensions: new Dictionary<string, object?> { ["code"] = ApiProblems.CodeFor(StatusCodes.Status429TooManyRequests) })
             .ExecuteAsync(context);
     }
@@ -540,8 +591,18 @@ internal static class ApiRateLimits
         public void Dispose() => _limiter.Dispose();
     }
 
+    /// <summary>Whether the request is routed to the photo upload, the one route on the <see cref="PhotoUpload"/> allowance.</summary>
+    private static bool IsPhotoUpload(HttpContext context) =>
+        context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == PhotoUpload;
+
     private static string AccountKey(HttpContext context) =>
         context.User.TryGetAccountId(out var account) ? account.ToString() : "anonymous";
+
+    private static ConcurrencyLimiterOptions AtOnce(int permits) => new()
+    {
+        PermitLimit = permits,
+        QueueLimit = 0,
+    };
 
     private static FixedWindowRateLimiterOptions PerMinute(int permits) => new()
     {

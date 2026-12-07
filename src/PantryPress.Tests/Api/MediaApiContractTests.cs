@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using PantryPress.Domain.Modules.Media.Contracts;
 
 namespace PantryPress.Tests.Api;
@@ -6,12 +7,15 @@ namespace PantryPress.Tests.Api;
 // PP6.2: the upload route's contract (api-contract.md), with no database behind it: what the admin document declares - one
 // application/octet-stream body, whatever content type is sent, its own 400, 413, and 415, no Idempotency-Key, and a
 // Location since the photo has a read route (PP6.6) - and the wire names of what an upload answers, which became a contract
-// when this prompt first returned them. PP6.6: the library's routes - list, read, change, delete - and their names.
+// when this prompt first returned them. PP6.6: the library's routes - list, read, change, delete - and their names. PP6.8:
+// the upload's storage-full, and the storage read's route and names.
 public sealed class MediaApiContractTests
 {
     private const string Route = "/api/v1/sites/{siteSlug}/media";
 
     private const string One = Route + "/{mediaId}";
+
+    private const string Storage = Route + "/storage";
 
     [Fact]
     public async Task The_admin_document_declares_every_answer_of_the_upload_route()
@@ -21,7 +25,10 @@ public sealed class MediaApiContractTests
 
         // A write that is not [Idempotent]: the gateway's antiforgery and same-origin answers, and the Author policy's 404
         // with no 403, since every member is at least an Author. Its 415 is about the bytes, never about JSON.
-        Assert.Equal(["201", "400", "401", "403", "404", "413", "415", "429", "500", "502", "503", "504"], Statuses(operation));
+        Assert.Equal(["201", "400", "401", "403", "404", "409", "413", "415", "429", "500", "502", "503", "504"], Statuses(operation));
+        Assert.Contains(MediaErrors.StorageFull.Code, Description(operation, "409"), StringComparison.Ordinal);
+        Assert.Contains("GET .../media/storage", Description(operation, "409"), StringComparison.Ordinal);
+        Assert.Contains("this server's, whoever sends them", Description(operation, "429"), StringComparison.Ordinal);
         Assert.Contains(MediaErrors.PhotoStorageUnavailable.Code, Description(operation, "503"), StringComparison.Ordinal);
         Assert.Contains("site-not-found", Description(operation, "404"), StringComparison.Ordinal);
         Assert.DoesNotContain("site-role-required", Description(operation, "403"), StringComparison.Ordinal);
@@ -99,6 +106,23 @@ public sealed class MediaApiContractTests
         Assert.True(problem.GetProperty("properties").TryGetProperty(MediaErrors.UsesExtension, out _));
     }
 
+    // PP6.8: a read every member may make, like the library's own, with no write's answers.
+    [Fact]
+    public async Task The_admin_document_declares_the_storage_route()
+    {
+        using var document = await AdminDocumentAsync();
+        Assert.Equal(["get"], document.RootElement.GetProperty("paths").GetProperty(Storage).EnumerateObject().Select(o => o.Name));
+
+        var storage = Operation(document, Storage, "get");
+        Assert.Equal(["200", "401", "404", "413", "429", "500", "502", "504"], Statuses(storage));
+        Assert.Equal(["siteSlug"], Parameters(storage));
+        Assert.Contains("site-not-found", Description(storage, "404"), StringComparison.Ordinal);
+        Assert.Contains(MediaErrors.StorageFull.Code, storage.GetProperty("description").GetString(), StringComparison.Ordinal);
+
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        Assert.Equal(["limitBytes", "usedBytes"], Properties(schemas, nameof(MediaStorageUsage)));
+    }
+
     [Fact]
     public async Task The_library_answers_with_these_names_and_values()
     {
@@ -132,6 +156,35 @@ public sealed class MediaApiContractTests
             schemas.GetProperty(nameof(MediaUploaded)).GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(["jpeg", "png", "webp", "heic"], EnumValues(schemas, nameof(MediaType)));
         Assert.Equal(["staged", "accepted", "ready", "rejected"], EnumValues(schemas, nameof(MediaStatus)));
+    }
+
+    // PP6.8: limits live in configuration (billing.md), and a host whose allowance or cap on uploads at once could take nothing
+    // refuses to start rather than refuse every upload.
+    [Theory]
+    [InlineData("Media:Quota:SiteBytes", "0")]
+    [InlineData("Media:Quota:SiteBytes", "-1")]
+    [InlineData("RateLimits:PhotoUploadsAtOncePerInstance", "0")]
+    [InlineData("RateLimits:PhotoUploadsAtOncePerInstance", "-1")]
+    [InlineData("RateLimits:PhotoUploadsAtOncePerSite", "0")]
+    public void The_api_will_not_start_with_a_storage_or_upload_limit_that_takes_nothing(string key, string value)
+    {
+        using var api = ApiServiceFactory.WithoutDatabase("Production", new Dictionary<string, string?> { [key] = value });
+
+        var refused = Assert.ThrowsAny<Exception>(() => api.Server);
+
+        Assert.IsType<Microsoft.Extensions.Options.OptionsValidationException>(refused.GetBaseException(), exactMatch: false);
+    }
+
+    // The allowance ApiService ships with is in its configuration, and is the smallest plan's two gibibytes.
+    [Fact]
+    public void The_shipped_allowance_is_in_configuration()
+    {
+        using var api = ApiServiceFactory.WithoutDatabase("Production", new Dictionary<string, string?>());
+        var options = api.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<PantryPress.Domain.Modules.Media.MediaQuotaOptions>>();
+
+        Assert.Equal(2L * 1024 * 1024 * 1024, options.Value.SiteBytes);
+        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(DomainSource.Project.Parent!.FullName, "PantryPress.ApiService", "appsettings.json")));
+        Assert.Equal(options.Value.SiteBytes, settings.RootElement.GetProperty("Media").GetProperty("Quota").GetProperty("SiteBytes").GetInt64());
     }
 
     private static JsonElement Operation(JsonDocument document, string path, string method) =>

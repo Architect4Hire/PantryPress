@@ -8719,7 +8719,7 @@ carries the index and the sweep. The grace is the DECIDE default, 7 days (`Media
   - Mutation: with the photo lock removed from `LockUsableAsync`, all three race tests fail.
   - The migration reaches the owner's local database when its migration service next starts; `aspire run` was not restarted.
 
-### PP6.8 Storage quota
+### PP6.8 Storage quota - done
 
 ```text
 SCOPE: Meter storage per site and refuse uploads over the quota (configuration constant until PP14).
@@ -8741,6 +8741,63 @@ made from it, it is roughly a twentieth of a worst-case original (2.9 MiB of fil
 less for a real photo), and a site uploading one file twice now keeps two sets, because a folder belongs to one photo. The
 plans document's own costing assumed "originals plus about 50% more for derivatives", so counting only the original already
 prices them in.
+
+*PP6.8 delivery note (2026-12-07):* the plan was approved with its eight recommendations: per site, one configured number until
+PP14 (`Media:Quota:SiteBytes`, 2 GiB); only originals count, while `Staged`, `Accepted`, or `Ready`; a sum, never a counter; a
+check before a byte is read and again at the save under the site's own lock; 409 `storage-full`; a storage read route; a cap on
+uploads at once per instance (16); a library past a smaller allowance keeps everything.
+
+- **Shipped.**
+  - `MediaStorageRules` (Business, pure): `Counts`, `CountedStatuses`, `Fits` (exactly to the limit fits; never overflows),
+    and `FitsBeforeReading` (the declared size, or one byte when none was declared).
+  - `IMediaStorageAllowance` (internal, `MediaQuota.cs`), answered by `ConfiguredMediaStorageAllowance` from
+    `MediaQuotaOptions` (`Media:Quota:SiteBytes`, validated positive at start, set in ApiService's `appsettings.json`).
+  - The upload checks the storage after the name and the declared size and before a byte is read; the save
+    (`MediaUploadDataLayer.AddAsync`) finds a landed commit's own row first, then takes `sp_getapplock` on
+    `media-storage:{siteId}` (five seconds, `51034` if not granted), counts again with the bytes really read, and stages nothing
+    when it no longer fits; the facade then takes the staged file back out and answers `storage-full`.
+  - `MediaAssetRepository.StoredBytesAsync` (a sum through the site filter) and `LockStorageAsync`; the index
+    `IX_MediaAssets_Storage (SiteId, Status, SizeBytes)`, migration `MediaStorageQuota` (the thirtieth; an index alone).
+  - `GET /api/v1/sites/{siteSlug}/media/storage` (`SiteAuthor`, `media-read`), `IMediaStorageFacade`, `MediaStorageUsage
+    { usedBytes, limitBytes }`; `MediaErrors.StorageFull` (409 `storage-full`) declared on the upload.
+  - ApiService's `GlobalLimiter`: at most `PhotoUploadsAtOncePerInstance` (16) uploads streaming at once, and of those at most
+    `PhotoUploadsAtOncePerSite` (4) for one site, before the route's own allowance.
+- **What differs from the plan, from review.**
+  - `site-isolation-auditor`: the instance's places were one pool any site could fill (tenancy.md rule 8). A per-site
+    partition keyed by `SiteCacheKey` now sits under the instance's, and `tenancy.md` records instance-wide limits as a written
+    exception that always sits beside a site's or an account's partition. The lock test moved under `TwoSite/`; the sum test
+    plants every status on both sites and reads an empty site beside a full one; two near-full sites upload at once.
+  - `api-contract-checker`: the upload's 429 in the admin document now names both caps; a refusal by a cap (no window) says
+    "We're busy just now. Please try again in a moment." (`ApiRateLimits.BusyTitle`) with the same `too-many-requests`
+    code, rather than "wait a minute"; the site-lookup ceiling's note records the storage read.
+  - `architecture-reviewer`: the pre-read rule moved from the facade into Business (`FitsBeforeReading`). A lock not granted
+    stays a 500, as Sites' 51011 is.
+  - `test-gap-analyzer`: added each site held to its own allowance (a per-site fake), the checks' order on a full library, a
+    size said smaller than the file, a failed cleanup still answering `storage-full`, a refused upload giving its place back,
+    the storage read sharing the library's allowance, the real store emptied after a refusal at the save, and start refusals
+    for `-1` and the per-site cap.
+- **Recorded, not changed.**
+  - A slow body holds its place for as long as Kestrel's minimum request body data rate allows (240 bytes a second, about a
+    day for 20 MiB): a number for the owner, handed to PP19.9.
+  - The caps find the upload by its `media-upload` policy, so a second upload route must join them (PP18.8).
+  - That the sum reads its index alone is a performance claim no plan test pins.
+  - Pro's 100 GB across three sites - each site's or shared - is PP14.10's; shared would need an account's count and lock,
+    never a filter-ignoring query outside `Modules/Platform/`.
+- **Hand-offs** (written into each prompt): PP6.9 (show usage; say before upload that files will not fit; a 429 is the
+  server's), PP14.9 (usage against limits reads the storage route), PP14.10 (answer the allowance from entitlements; shared or
+  per site; history), PP18.8 (the API's upload and fetch go through the facade and join the caps), PP19.9 (a minimum body rate).
+- **Tests.** New: `Media/MediaStorageRulesTests`, `Media/MediaStorageQuotaTests` (SQL; the race with the first save held
+  after its count), `TwoSite/MediaStorageTwoSiteTests` (the API into Azurite, and the facades). Changed:
+  `Api/MediaApiContractTests` (the 409, the 429's words, the storage route and names, start refusals, the shipped allowance),
+  `Api/ApiServiceHostTests` (the path), `TwoSite/MediaUploadTwoSiteTests` (the instance's and a site's caps, a refusal giving
+  its place back), `Media/MediaAssetModelTests`, `Persistence/MediaAssetSchemaTests`, `Persistence/MigrationServiceRegistrationTests`.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+    `dotnet format --verify-no-changes` on the changed C# files: clean.
+  - `dotnet test`: 6,819 of 6,820 before review (the one, a pinned path list, fixed); the affected classes after review's
+    changes (153 of 153), then the whole project on the final tree: 6,835 of 6,835.
+  - Mutation: with the storage lock removed from `AddAsync`, both lock tests fail (the race and the lock test).
+  - The migration reaches the owner's local database when its migration service next starts; `aspire run` was not restarted.
 
 ### PP6.9 Media library UI and picker
 
@@ -8776,6 +8833,14 @@ so autosave of the words does not conflict with the pipeline. A refused delete i
 title, or neither for an Author's view of someone else's post, `inTrash`, and places `featured-image`, `pinnable-image`,
 `body`, `published`): show it, with a way to each post the caller may open. An Author changes and deletes only their own
 uploads (`photo-not-yours`).
+
+*Hand-off from PP6.8:* `GET .../media/storage` answers `{ usedBytes, limitBytes }` (every photo but a refused one, as an
+upload counts them): show it in the library, in the blogger's words ("1.2 GB of 2 GB used"), never naming a plan until PP14.
+An upload over it is 409 `storage-full` before a byte is sent when the browser declares the size, which it does: say before
+upload, when the picked files' sizes are known, that they will not fit, and offer deleting photos as the way on - a refused
+photo frees its room at once. A 429 from an upload is also the server's own cap on uploads at once, whoever sends them: try
+again after `Retry-After`, never as an error the blogger caused. `usedBytes` past `limitBytes` (a smaller allowance) keeps
+every photo usable; only new uploads are refused.
 
 ### PP6.10 Media audit
 
@@ -10044,6 +10109,10 @@ CONSTRAINT: BILL-001; Template H.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
 
+*Hand-off from PP6.8:* a site's photo storage is `GET /api/v1/sites/{siteSlug}/media/storage` (`{ usedBytes, limitBytes }`,
+`IMediaStorageFacade`); usage against limits reads it, or a contract beside it if an account's sites come to share one
+allowance.
+
 ### PP14.10 Enforce limits across features
 
 ```text
@@ -10053,6 +10122,15 @@ CONSTRAINT: BILL-003, ARCH-010, THM-012.
 RESTRICTION: One small change per feature, each with a test. Refusals explain the limit and the upgrade path.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*Hand-off from PP6.8:* the storage cap is metered and enforced already; what is owed is its number. Media asks
+`IMediaStorageAllowance.SiteBytesAsync` (internal, `MediaQuota.cs`) for the entered site's allowance, answered today by
+`ConfiguredMediaStorageAllowance` from `Media:Quota:SiteBytes` (2 GiB for every site): answer it from the entitlements facade
+instead, and decide whether Pro's 100 GB is each site's or shared across an account's three (the plan table does not say).
+Shared would make the count an account's - every site the paying account owns - and the lock an account's, which the
+per-site lock (`media-storage:{siteId}`) no longer covers. `storage-full`'s words say only "delete photos" until a refusal
+can explain the upgrade path. Whether post and recipe history counts (PP5.6, PP5.14's hand-offs) is decided here too;
+the normalized copy and what readers are sent never count (PP6.4, PP6.8).
 
 ### PP14.11 Downgrade and non-payment states
 
@@ -10409,6 +10487,13 @@ redirects, size and type limits, and timeouts.
 BEHAVIOR: Plan, wait for approval, implement with SSRF and oversized-file tests.
 ```
 
+*Hand-off from PP6.8:* an upload through `IMediaUploadFacade` is held to the site's storage already - before a byte is read
+when its size is declared, and again at its save under the site's lock - so the API's upload and a fetch go through it, never
+beside it, and a fetch passes the size the remote declared (never trusting it for what is kept). `storage-full` is a 409 the
+publish format's media answer must carry. The caps on uploads at once (`PhotoUploadsAtOncePerInstance`, `PhotoUploadsAtOncePerSite`)
+are ApiService's rate limiter's and find the upload by its `media-upload` policy: a second upload route must join them, and a
+fetch, which holds a connection out as well as in, owes a cap of its own.
+
 ### PP18.9 Entitlements and audit for API calls
 
 ```text
@@ -10541,6 +10626,12 @@ SCOPE: Limit new sites per account and per IP over time, and flag bursty sign-up
 CONSTRAINT: OPS-007, BIZ-009.
 BEHAVIOR: Plan, wait for approval, implement.
 ```
+
+*Hand-off from PP6.8:* photo uploads hold one of an ApiService instance's places while they stream (16 at once, at most 4 a
+site), and a slow body holds its place for as long as Kestrel's minimum request body data rate allows - its default, 240 bytes
+a second, lets a 20 MiB upload take about a day - so a handful of throwaway accounts on throwaway sites can keep an instance
+from taking uploads. Decide a minimum rate for the upload route (on ApiService, and the gateway hop) that a slow phone
+connection still clears, or a deadline, with the throwaway sites this prompt limits.
 
 ### PP19.10 Monitoring and alerts
 

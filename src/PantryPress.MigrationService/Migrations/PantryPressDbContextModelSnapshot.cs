@@ -541,6 +541,9 @@ namespace PantryPress.MigrationService.Migrations
                     b.HasIndex("SiteId", "CreatedAt", "Id")
                         .HasDatabaseName("IX_MediaAssets_List");
 
+                    b.HasIndex("SiteId", "Status", "SizeBytes")
+                        .HasDatabaseName("IX_MediaAssets_Storage");
+
                     b.ToTable("MediaAssets", null, t =>
                         {
                             t.HasCheckConstraint("CK_MediaAssets_ContentHash", "DATALENGTH([ContentHash]) = 32");

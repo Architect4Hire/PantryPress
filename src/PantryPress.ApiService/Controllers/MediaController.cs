@@ -12,20 +12,24 @@ using PantryPress.ServiceDefaults.EdgeHardening;
 namespace PantryPress.ApiService.Controllers;
 
 /// <summary>
-/// A site's photo library (MED-001, MED-003, MED-004; PP6.2, PP6.6): uploading a photo, whose bytes stream to private staging
-/// to wait for its scan; the library a page at a time; one photo; its words and focal point; and deleting one no post uses.
+/// A site's photo library (MED-001, MED-003, MED-004, MED-005; PP6.2, PP6.6, PP6.8): uploading a photo, whose bytes stream to
+/// private staging to wait for its scan, within the site's storage; the library a page at a time; how much storage it uses;
+/// one photo; its words and focal point; and deleting one no post uses.
 /// Every member uploads, lists, and reads, since an Author writes posts with photos too and may name any of the site's;
 /// an Author changes and deletes only the photos they uploaded (SITE-010), which the facade decides. The site comes from the
 /// route's policy, never from the request (tenancy.md rule 4), and a photo is named by its id within that site alone.
 /// </summary>
 [Route(ApiSurfaces.AdminV1Route)]
 [Authorize]
-public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFacade library) : ApiControllerBase
+public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFacade library, IMediaStorageFacade storage)
+    : ApiControllerBase
 {
     private const string Library = "sites/{" + SiteAuthorization.SlugRouteValue + "}/media";
 
     // The id is a GUID, so no word of this surface's own beside it is ever read as one.
     private const string One = Library + "/{mediaId:guid}";
+
+    private const string StorageUsage = Library + "/storage";
 
     private const string PhotoIdDescription = "The photo's id, as id in an upload, the list, or the photo gives it.";
 
@@ -67,6 +71,12 @@ public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFac
         "photo-storage-unavailable: the photo store could not take the photo just now. Nothing was kept; try again after "
         + "Retry-After.";
 
+    private const string Full =
+        "storage-full: the photo would take the site's photo storage past its limit (GET .../media/storage says how much is "
+        + "used of how much). Refused before any of it is read when Content-Length says its size; otherwise found once it "
+        + "has been read, counting every upload that finished first. Nothing was kept. Deleting photos makes room at once, "
+        + "and a refused photo counts for nothing.";
+
     private const string NotAPhoto =
         "photo-type-unsupported: the file's first bytes are not a JPEG, PNG, WebP, or HEIC photo (an AVIF, GIF, SVG, "
         + "document, archive, page, or program, or an empty or cut-short file). Nothing was kept.";
@@ -89,6 +99,7 @@ public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFac
     [EndpointDescription(NotRepeatable)]
     [ProducesResponseType<MediaUploaded>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, ApiProblems.ContentType, Description = Invalid)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, ApiProblems.ContentType, Description = Full)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge, ApiProblems.ContentType, Description = TooLarge)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, ApiProblems.ContentType, Description = NotAPhoto)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, ApiProblems.ContentType, Description = StoreAway)]
@@ -136,6 +147,21 @@ public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFac
         [FromQuery, Description("True for only the photos the caller uploaded; missing or false for the site's.")] bool? mine,
         CancellationToken cancellationToken) =>
         ForAccount(account => library.ListAsync(account, new ListMediaQuery(limit, cursor, status, mine), cancellationToken), OkOr);
+
+    /// <summary>How much of its photo storage the site uses, and the most it may keep, in bytes.</summary>
+    [HttpGet(StorageUsage)]
+    [Authorize(Policy = SitePolicies.SiteAuthor)]
+    [EnableRateLimiting(ApiRateLimits.PhotoRead)]
+    [EndpointDescription(
+        "usedBytes is the size of every photo the site keeps as it was uploaded - those still being checked or prepared "
+        + "included, and a refused one not - which is what an upload is measured against; what PantryPress makes from a "
+        + "photo for readers does not count. An upload that would take usedBytes past limitBytes is refused (storage-full). "
+        + "usedBytes may be past limitBytes when the limit became smaller after the photos were uploaded: nothing is removed, "
+        + "and only new uploads are refused until photos are deleted. Read as it stands: an upload finishing meanwhile may "
+        + "count a moment later.")]
+    [ProducesResponseType<MediaStorageUsage>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Storage(CancellationToken cancellationToken) =>
+        OkOr(await storage.GetUsageAsync(cancellationToken));
 
     /// <summary>The photo, with the version to send back with the next change.</summary>
     [HttpGet(One)]

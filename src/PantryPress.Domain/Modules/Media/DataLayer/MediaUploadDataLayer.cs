@@ -1,4 +1,5 @@
 using PantryPress.Domain.Managers.Tenancy;
+using PantryPress.Domain.Modules.Media.Business;
 using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Media.Gateways;
 using PantryPress.Domain.Modules.Media.Repositories;
@@ -79,22 +80,54 @@ internal sealed class MediaUploadDataLayer(
         await RemoveStagedFileAsync(asset);
     }
 
+    /// <inheritdoc cref="MediaAssetRepository.StoredBytesAsync"/>
+    public Task<long> StoredBytesAsync(CancellationToken cancellationToken) => assets.StoredBytesAsync(cancellationToken);
+
     /// <summary>
     /// Saves a new photo's row (PP6.2), once, with whatever <paramref name="stageWithRow"/> stages beside it in the same
-    /// commit - the scan's message (PP6.3): an attempt run again after a commit that landed finds the row already there and
-    /// adds nothing, neither row nor message, so the save is safe to retry with the same id.
+    /// commit - the scan's message (PP6.3) - when it fits within <paramref name="limitBytes"/> (PP6.8). An attempt run again
+    /// after a commit that landed finds the row already there and adds nothing, neither row nor message, so the save is safe
+    /// to retry with the same id; that row already counts, so it is never measured against itself.
+    /// <para>
+    /// Otherwise the site's storage is counted again under its storage lock (<see cref="MediaAssetRepository.LockStorageAsync"/>),
+    /// held to the commit, with the same rule the facade asked before the file was read
+    /// (<see cref="MediaStorageRules.Fits"/>): two uploads that each fit alone are saved one at a time, and the second counts
+    /// the first. One that no longer fits stages nothing and is <see cref="MediaSaveOutcome.StorageFull"/>.
+    /// </para>
     /// </summary>
-    public Task AddAsync(MediaAsset asset, Action stageWithRow, CancellationToken cancellationToken) =>
+    public Task<MediaSaveOutcome> AddAsync(
+        MediaAsset asset,
+        long limitBytes,
+        Action stageWithRow,
+        CancellationToken cancellationToken) =>
         unitOfWork.RunAsync(
             async token =>
             {
-                if (await assets.FindAsync(asset.Id, token) is null)
+                if (await assets.FindAsync(asset.Id, token) is not null)
                 {
-                    assets.StageAdded(asset);
-                    stageWithRow();
+                    return MediaSaveOutcome.Saved;
                 }
+
+                await assets.LockStorageAsync(token);
+                if (!MediaStorageRules.Fits(await assets.StoredBytesAsync(token), asset.SizeBytes, limitBytes))
+                {
+                    return MediaSaveOutcome.StorageFull;
+                }
+
+                assets.StageAdded(asset);
+                stageWithRow();
+                return MediaSaveOutcome.Saved;
             },
             cancellationToken);
+}
+
+/// <summary>What saving an upload's row came to (PP6.8).</summary>
+internal enum MediaSaveOutcome
+{
+    Saved,
+
+    /// <summary>Counted under the site's storage lock, the photo no longer fits: nothing was staged.</summary>
+    StorageFull,
 }
 
 /// <summary>What staging an upload's file came to (PP6.2).</summary>

@@ -9,6 +9,7 @@ using Azure.Storage.Blobs.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using PantryPress.ApiService.Hosting;
 using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Modules.Media;
@@ -26,7 +27,7 @@ namespace PantryPress.Tests.TwoSite;
 // file sent to both sites is two photos, each in its own site's folder and row; a member of B cannot reach A's library, and
 // is told exactly what an unknown site tells; nothing a request carries moves an upload to another site; and every refusal -
 // a bad name, no photo, too much - keeps nothing on either site. The upload route's answers and limits are checked here too,
-// end to end.
+// end to end, the instance's own cap on uploads at once among them (PP6.8).
 [Trait("Category", "Integration")]
 [Collection(MigratedDatabase.CollectionName)]
 public sealed class MediaUploadTwoSiteTests(MigratedDatabase database) : IAsyncLifetime
@@ -455,6 +456,135 @@ public sealed class MediaUploadTwoSiteTests(MigratedDatabase database) : IAsyncL
         release.SetResult();
         using var first = await streaming;
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+    }
+
+    // PP6.8: only so many at once on one instance, whoever sends them. While one account's upload is still streaming, another
+    // account's - on the other site - is refused at once and told to come back shortly, having spent none of its own
+    // allowance; every other route goes on as before; and once the first is done, the second is taken.
+    [Fact]
+    public async Task Only_so_many_uploads_stream_at_once_on_one_instance_whoever_sends_them()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var harness = await TwoSiteHarness.CreateAsync(
+            database,
+            withApi: true,
+            apiSettings: new Dictionary<string, string?>
+            {
+                ["RateLimits:PhotoUploadsAtOncePerInstance"] = "1",
+                ["RateLimits:PhotoUploadsPerAccountPerMinute"] = "2",
+            },
+            apiServices: services => services.Replace(ServiceDescriptor.Scoped<IMediaStaging>(provider =>
+                new SignallingStaging(new AzureBlobMediaStaging(provider.GetRequiredService<BlobServiceClient>()), started, release.Task))));
+        var world = await harness.SeedAsync("mut-instance");
+        using var aOwner = harness.ClientFor(world.A.Owner);
+        using var bOwner = harness.ClientFor(world.B.Owner);
+
+        var streaming = UploadAsync(aOwner, world.A.Slug, "slow.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 20_000));
+        if (await Task.WhenAny(started.Task, streaming, Task.Delay(TimeSpan.FromSeconds(30))) != started.Task)
+        {
+            Assert.True(streaming.IsCompleted, "The first upload never reached staging.");
+            using var ended = await streaming;
+            Assert.Fail($"The first upload ended before it was staged: {(int)ended.StatusCode} {await ended.Content.ReadAsStringAsync()}");
+        }
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            using var refused = await UploadAsync(bOwner, world.B.Slug, "IMG_0043.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 500));
+            Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+            Assert.Equal("5", refused.Headers.GetValues("Retry-After").Single());
+            Assert.Equal("too-many-requests", await refused.CodeAsync());
+            using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+            Assert.Equal(ApiRateLimits.BusyTitle, problem.RootElement.GetProperty("title").GetString());
+        }
+
+        using (var library = await bOwner.GetAsync($"{Media(world.B.Slug)}/storage"))
+        {
+            Assert.Equal(HttpStatusCode.OK, library.StatusCode);
+        }
+
+        release.SetResult();
+        using (var first = await streaming)
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
+        // Three refusals spent none of B's two a minute.
+        using var taken = await UploadAsync(bOwner, world.B.Slug, "IMG_0043.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 500));
+        Assert.Equal(HttpStatusCode.Created, taken.StatusCode);
+    }
+
+    // PP6.8, from the isolation review: one site may hold only so many of the instance's places, whoever of its members sends
+    // them (tenancy.md rule 8). With A at its one, A's other member is refused and B's Owner is taken.
+    [Fact]
+    public async Task One_site_holds_only_so_many_of_the_instances_places()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var harness = await TwoSiteHarness.CreateAsync(
+            database,
+            withApi: true,
+            apiSettings: new Dictionary<string, string?> { ["RateLimits:PhotoUploadsAtOncePerSite"] = "1" },
+            apiServices: services => services.Replace(ServiceDescriptor.Scoped<IMediaStaging>(provider =>
+                new SignallingStaging(new AzureBlobMediaStaging(provider.GetRequiredService<BlobServiceClient>()), started, release.Task))));
+        var world = await harness.SeedAsync("mut-site-cap");
+        using var aOwner = harness.ClientFor(world.A.Owner);
+        using var aEditor = harness.ClientFor(world.A.Editor);
+        using var bOwner = harness.ClientFor(world.B.Owner);
+
+        var streaming = UploadAsync(aOwner, world.A.Slug, "slow.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 20_000));
+        if (await Task.WhenAny(started.Task, streaming, Task.Delay(TimeSpan.FromSeconds(30))) != started.Task)
+        {
+            Assert.True(streaming.IsCompleted, "The first upload never reached staging.");
+            using var ended = await streaming;
+            Assert.Fail($"The first upload ended before it was staged: {(int)ended.StatusCode} {await ended.Content.ReadAsStringAsync()}");
+        }
+
+        using (var refused = await UploadAsync(aEditor, world.A.Slug, "IMG_0043.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 500)))
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+            Assert.Equal("5", refused.Headers.GetValues("Retry-After").Single());
+        }
+
+        using (var other = await UploadAsync(bOwner, world.B.Slug, "IMG_0044.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 500)))
+        {
+            Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+        }
+
+        release.SetResult();
+        using (var first = await streaming)
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
+        using var taken = await UploadAsync(aEditor, world.A.Slug, "IMG_0043.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 500));
+        Assert.Equal(HttpStatusCode.Created, taken.StatusCode);
+    }
+
+    // PP6.8: an upload refused once it holds a place - not a photo, too large - gives the place back, so refusals never use
+    // up the instance's.
+    [Fact]
+    public async Task A_refused_upload_gives_its_place_back()
+    {
+        await using var harness = await TwoSiteHarness.CreateAsync(
+            database,
+            withApi: true,
+            apiSettings: new Dictionary<string, string?>
+            {
+                ["RateLimits:PhotoUploadsAtOncePerInstance"] = "1",
+                ["RateLimits:PhotoUploadsAtOncePerSite"] = "1",
+            });
+        var world = await harness.SeedAsync("mut-gives-back");
+        using var owner = harness.ClientFor(world.A.Owner);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            using var notAPhoto = await UploadAsync(owner, world.A.Slug, "logo.png", Encoding.UTF8.GetBytes("<svg onload=\"alert(1)\"/>"));
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, notAPhoto.StatusCode);
+        }
+
+        using var taken = await UploadAsync(owner, world.A.Slug, "IMG_0042.jpg", MediaUploadFacadeTests.Photo(MediaType.Jpeg, 500));
+        Assert.Equal(HttpStatusCode.Created, taken.StatusCode);
     }
 
     private static string Media(string slug) => $"/api/v1/sites/{slug}/media";

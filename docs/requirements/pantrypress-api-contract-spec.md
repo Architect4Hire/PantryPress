@@ -67,9 +67,16 @@ Applies to admin API, public site API, and publishing API.
   The body is never bound or read as a form (`[DisableFormBinding]`), whatever content type it claims; `fileName` is
   declared required, though bound as nullable so the validator answers one left out. The store being away is 503
   `photo-storage-unavailable` with `Retry-After`. An upload is not `[Idempotent]` - holding a 20 MiB body to compare a
-  retry is not worth it - so its description says a retry makes a second photo, and it has a per-account allowance and a
-  per-account cap on uploads streaming at once (a 429 for either; the cap's `Retry-After` is a few seconds). Its 201
-  carries `Location`, the photo's read route (PP6.6); every 201 now does.
+  retry is not worth it - so its description says a retry makes a second photo, and it has a per-account allowance, a
+  per-account cap on uploads streaming at once, and an instance's cap on uploads streaming at once whoever sends them
+  (PP6.8; a 429 for any of them, the caps' `Retry-After` a few seconds; the instance's cap is counted first, so a refusal
+  by it spends no account's allowance). Its 201 carries `Location`, the photo's read route (PP6.6); every 201 now does.
+  An upload that would take the site past its storage is 409 `storage-full` (PP6.8): before a byte is read when its
+  `Content-Length` says so, otherwise once it has been read, with nothing kept either way.
+- **Storage (PP6.8)** is `GET .../media/storage`, every member's, on the library's read allowance: `{ usedBytes,
+  limitBytes }`, the originals the site keeps (every photo but a refused one) and the most it may keep. `usedBytes` may be
+  past `limitBytes` after a smaller allowance (BILL-004); only new uploads are refused. The literal `storage` sits beside
+  `{mediaId:guid}`, which a word never matches.
 - **The library (PP6.6)** is `GET .../media` (cursor, `limit` to 100, `status`, `mine`), `GET`, `PUT`, and `DELETE
   .../media/{mediaId}`, every member's to list and read; `PUT` and `DELETE` are `[Idempotent]`, each on an allowance of its
   own. `status` is read by name alone, never a number or a list. A change sends every word back as read, with the version -

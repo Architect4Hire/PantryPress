@@ -13,17 +13,20 @@ namespace PantryPress.Domain.Modules.Media.Facades;
 
 /// <inheritdoc cref="IMediaUploadFacade"/>
 /// <remarks>
-/// In order: the name and the declared size, before a byte of the file is read; the type, from the first bytes, before anything is written; then
-/// the file to staging and, only once it is all there, the row - so no row ever names a file that is not whole. A save that
+/// In order: the name, the declared size, and whether it fits the site's storage (PP6.8), before a byte of the file is read;
+/// the type, from the first bytes, before anything is written; then the file to staging and, only once it is all there, the row - so no row ever names a file that is not whole. A save that
 /// fails takes the file back out, unless the row turns out to be there after all (a commit that landed and lost its
 /// answer). A crash between the two leaves a file no row names, which the store removes after a week
 /// (<see cref="MediaStorage.StagingRetentionDays"/>). The row's save also stages the scan's message (PP6.3), which is the
-/// one thing sent through the outbox. Nothing is audited: an upload changes nothing a reader sees, and a staged photo is no
+/// one thing sent through the outbox. The storage is counted again when the row is saved, under the site's storage lock and
+/// with the bytes actually read, so two uploads that each fit alone cannot both be kept past the allowance, and one that
+/// said no size is held to it too; one that no longer fits has its file taken back out. Nothing is audited: an upload changes nothing a reader sees, and a staged photo is no
 /// use to anyone until it is scanned.
 /// </remarks>
 internal sealed class MediaUploadFacade(
     IValidator<MediaUploadRequest> validator,
     MediaUploadDataLayer data,
+    IMediaStorageAllowance allowance,
     IOutbox outbox,
     ISiteContext siteContext,
     IClock clock) : IMediaUploadFacade
@@ -49,6 +52,14 @@ internal sealed class MediaUploadFacade(
         if (request.DeclaredSize > MediaLimits.MaxUploadBytes)
         {
             return MediaErrors.PhotoTooLarge;
+        }
+
+        // Before a byte is read (PP6.8): the size it said, or - when it said none - any byte at all, so a full library reads
+        // nothing. Not the last word: the row's save counts again under the site's lock, with what was really read.
+        var limit = await allowance.SiteBytesAsync(cancellationToken);
+        if (!MediaStorageRules.FitsBeforeReading(await data.StoredBytesAsync(cancellationToken), request.DeclaredSize, limit))
+        {
+            return MediaErrors.StorageFull;
         }
 
         var head = await ReadHeadAsync(content, cancellationToken);
@@ -95,10 +106,12 @@ internal sealed class MediaUploadFacade(
         // Not cancelled with the request once the file is whole: a caller who goes away now leaves a photo, not half of one.
         // The scan is looked for with the row's own commit (PP6.3), so a saved photo is always looked at and an unsaved one
         // never is; held for a few seconds, since the scan has only just begun.
+        MediaSaveOutcome saved;
         try
         {
-            await data.AddAsync(
+            saved = await data.AddAsync(
                 asset,
+                limit,
                 () => outbox.Enqueue(new MediaScanDueMessage(asset.Id.Value), SiteScope.Current, now + MediaScanning.FirstLook),
                 CancellationToken.None);
         }
@@ -106,6 +119,13 @@ internal sealed class MediaUploadFacade(
         {
             await data.RemoveStagedFileUnlessSavedAsync(id);
             throw;
+        }
+
+        // Counted under the site's lock, it no longer fits: no row was saved, so its file goes too.
+        if (saved == MediaSaveOutcome.StorageFull)
+        {
+            await data.RemoveStagedFileAsync(id);
+            return MediaErrors.StorageFull;
         }
 
         return new MediaUploaded(asset.Id.Value, asset.FileName, asset.Type, asset.SizeBytes, asset.Status, asset.CreatedAt);

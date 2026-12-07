@@ -38,6 +38,16 @@ public static class MediaErrors
     };
 
     /// <summary>
+    /// The photo would take the site's library past its storage allowance (MED-005; PP6.8): refused before any of it is read
+    /// when the request said its size, or found when its row is saved, under the site's lock, with its file taken back out.
+    /// Nothing was kept. Deleting photos makes room at once; a refused photo already counts for nothing.
+    /// </summary>
+    public static readonly Error StorageFull = new(
+        ErrorKind.Conflict,
+        "storage-full",
+        "Your photo storage is full. Delete photos you no longer need to make room.");
+
+    /// <summary>
     /// No such photo on this site (PP6.6): never made, deleted, or another site's, which are one answer, so an id says
     /// nothing about whose it is.
     /// </summary>

@@ -9,7 +9,8 @@ namespace PantryPress.Domain.Modules.Media;
 /// <summary>
 /// The media assets table (PP6.1). The site leads the key, and the filter and stamp come from <c>ISiteOwned</c> by
 /// convention. No foreign key to the sites table, as with posts: a module never names another's entities, and the stamp from
-/// a resolved site is what keeps a photo's site real. The library's list brings its own index, led by the site (PP6.6).
+/// a resolved site is what keeps a photo's site real. The library's list brings its own index, led by the site (PP6.6), and
+/// so does the storage an upload is measured against (PP6.8).
 /// </summary>
 internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAsset>
 {
@@ -30,6 +31,12 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
 
     /// <summary>The library's list (PP6.6): a site's photos, newest first, by when each was uploaded and then its id.</summary>
     public const string ListIndexName = "IX_MediaAssets_List";
+
+    /// <summary>
+    /// A site's storage (PP6.8): its photos by status, each carrying its size, so the sum an upload is measured against reads
+    /// this index alone.
+    /// </summary>
+    public const string StorageIndexName = "IX_MediaAssets_Storage";
 
     /// <summary>The length of a SHA-256.</summary>
     public const int ContentHashLength = 32;
@@ -149,6 +156,11 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
 
         // Led by the site (tenancy.md rule 1); read backwards for newest first.
         builder.HasIndex(m => new { m.SiteId, m.CreatedAt, m.Id }).HasDatabaseName(ListIndexName);
+
+        // Led by the site too; the counted statuses are sought within it, and the size is a key column, so it is read from
+        // the index rather than looked up (a size never changes, so the index never moves for it). A key column rather than an
+        // included one, because the domain names no provider's own index options.
+        builder.HasIndex(m => new { m.SiteId, m.Status, m.SizeBytes }).HasDatabaseName(StorageIndexName);
     }
 
     private static void Settled(PropertyBuilder property) =>

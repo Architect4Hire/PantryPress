@@ -64,6 +64,38 @@ internal sealed class MediaAssetRepository(PantryPressDbContext db, ISiteContext
         return found.SingleOrDefault();
     }
 
+    /// <summary>
+    /// The bytes of originals the site keeps (MED-005; PP6.8): the sum of every counted photo's size
+    /// (<see cref="MediaStorageRules.CountedStatuses"/>), through the site filter, read from <c>IX_MediaAssets_Storage</c>
+    /// alone. Zero for a site with none.
+    /// </summary>
+    public Task<long> StoredBytesAsync(CancellationToken cancellationToken)
+    {
+        var counted = MediaStorageRules.CountedStatuses;
+        return db.Set<MediaAsset>()
+            .AsNoTracking()
+            .Where(m => counted.Contains(m.Status))
+            .SumAsync(m => m.SizeBytes, cancellationToken);
+    }
+
+    /// <summary>
+    /// Takes the entered site's storage lock for the rest of the caller's transaction (PP6.8): an exclusive application lock
+    /// named by the site's id alone, so two uploads to one site that would each fit alone are saved one at a time and the
+    /// second counts the first, and uploads to two sites never wait on each other. Fails rather than carry on without it: one
+    /// not granted within five seconds, or a deadlock victim, throws. Nothing else takes it, so it orders against no other lock.
+    /// </summary>
+    public Task LockStorageAsync(CancellationToken cancellationToken)
+    {
+        var resource = $"media-storage:{siteContext.Required.Value:D}";
+        return db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @granted int;
+            EXEC @granted = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;
+            IF @granted < 0 THROW 51034, 'The storage lock was not granted.', 1;
+            """,
+            cancellationToken);
+    }
+
     /// <summary>Stages a new photo's row, saved by <see cref="MediaUnitOfWork"/>; its site is stamped by the save.</summary>
     public void StageAdded(MediaAsset asset) => db.Add(asset);
 

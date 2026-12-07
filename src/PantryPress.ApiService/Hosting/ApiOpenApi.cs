@@ -157,6 +157,16 @@ internal static class ApiOpenApi
                                 ? "Too many requests (too-many-requests): this route's own allowance, or the per-account limit "
                                     + "on every route that names a site, refused lookups included."
                                 : "Too many requests (too-many-requests).";
+
+                            // The photo upload is also limited by how many stream at once (PP6.2, PP6.8): the account's own,
+                            // and the server's whoever sends them, which no caller caused.
+                            if (metadata.OfType<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+                                .Any(a => a.PolicyName == ApiRateLimits.PhotoUpload))
+                            {
+                                tooMany.Description += " Also: too many uploads already streaming at once - this account's own, "
+                                    + "or this server's, whoever sends them, which is not the caller's doing. Try again after "
+                                    + "Retry-After, a few seconds.";
+                            }
                             tooMany.Headers ??= new Dictionary<string, IOpenApiHeader>();
                             tooMany.Headers["Retry-After"] = new OpenApiHeader
                             {

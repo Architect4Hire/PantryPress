@@ -143,6 +143,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
                 ["RateLimits:PostPublishesPerAccountPerMinute"] = "100000",
                 ["RateLimits:PhotoUploadsPerAccountPerMinute"] = "100000",
                 ["RateLimits:PhotoUploadsAtOncePerAccount"] = "100000",
+                ["RateLimits:PhotoUploadsAtOncePerInstance"] = "100000",
                 ["RateLimits:PhotoReadsPerAccountPerMinute"] = "100000",
                 ["RateLimits:PhotoChangesPerAccountPerMinute"] = "100000",
                 ["RateLimits:PhotoDeletesPerAccountPerMinute"] = "100000",

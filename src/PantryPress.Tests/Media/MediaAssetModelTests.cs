@@ -39,14 +39,18 @@ public sealed class MediaAssetModelTests
             entity.GetCheckConstraints().Select(c => c.Name!).Order(StringComparer.Ordinal));
 
         // No foreign key in or out: not to the tenant root (the Sites module's alone; PP-D03), and none from a post or a
-        // recipe, because a module never names another's entities. One index besides the key: the library's list (PP6.6), led
-        // by the site, which reads it backwards for newest first.
+        // recipe, because a module never names another's entities. Two indexes besides the key, each led by the site: the
+        // library's list (PP6.6), read backwards for newest first, and the storage an upload is measured against (PP6.8),
+        // which carries each photo's size so the sum reads the index alone.
         Assert.Empty(entity.GetForeignKeys());
         Assert.Empty(entity.GetReferencingForeignKeys());
-        var index = Assert.Single(entity.GetIndexes());
-        Assert.Equal(MediaAssetConfiguration.ListIndexName, index.GetDatabaseName());
-        Assert.Equal(["SiteId", "CreatedAt", "Id"], index.Properties.Select(p => p.Name));
-        Assert.False(index.IsUnique);
+        var indexes = entity.GetIndexes().OrderBy(i => i.GetDatabaseName(), StringComparer.Ordinal).ToList();
+        Assert.Equal(
+            [MediaAssetConfiguration.ListIndexName, MediaAssetConfiguration.StorageIndexName],
+            indexes.Select(i => i.GetDatabaseName()));
+        Assert.Equal(["SiteId", "CreatedAt", "Id"], indexes[0].Properties.Select(p => p.Name));
+        Assert.Equal(["SiteId", "Status", "SizeBytes"], indexes[1].Properties.Select(p => p.Name));
+        Assert.All(indexes, i => Assert.False(i.IsUnique));
     }
 
     // A column added here is added on purpose. The one account among them is who uploaded the photo (PP6.2), which erasing that

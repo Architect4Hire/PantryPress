@@ -404,7 +404,11 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
             + "WHERE i.[object_id] = OBJECT_ID(N'dbo.MediaAssets') ORDER BY i.[name], ic.[key_ordinal]").ToListAsync();
 
         Assert.Equal(
-            ["IX_MediaAssets_List:SiteId", "IX_MediaAssets_List:CreatedAt", "IX_MediaAssets_List:Id", "PK_MediaAssets:SiteId", "PK_MediaAssets:Id"],
+            [
+                "IX_MediaAssets_List:SiteId", "IX_MediaAssets_List:CreatedAt", "IX_MediaAssets_List:Id",
+                "IX_MediaAssets_Storage:SiteId", "IX_MediaAssets_Storage:Status", "IX_MediaAssets_Storage:SizeBytes",
+                "PK_MediaAssets:SiteId", "PK_MediaAssets:Id",
+            ],
             columns);
     }
 
@@ -429,6 +433,12 @@ public sealed class MediaAssetSchemaTests(MigratedDatabase database) : IAsyncLif
         Assert.Equal((MediaAssetConfiguration.TableName, nameof(MediaAsset.Problem), true), (problem.Table, problem.Name, problem.IsNullable));
         Assert.Equal((MediaAssetConfiguration.ListIndexName, false), (index.Name, index.IsUnique));
         Assert.Equal(["SiteId", "CreatedAt", "Id"], index.Columns);
+
+        // PP6.8: the storage's index alone, led by the site, and nothing else - no row changes.
+        var storage = Assert.IsType<CreateIndexOperation>(
+            Assert.Single(new PantryPress.MigrationService.Migrations.MediaStorageQuota().UpOperations));
+        Assert.Equal((MediaAssetConfiguration.StorageIndexName, MediaAssetConfiguration.TableName, false), (storage.Name, storage.Table, storage.IsUnique));
+        Assert.Equal(["SiteId", "Status", "SizeBytes"], storage.Columns);
         var edit = new PantryPress.MigrationService.Migrations.MediaEditVersion().UpOperations;
         var editColumn = Assert.IsType<AddColumnOperation>(edit[0]);
         var editCheck = Assert.IsType<AddCheckConstraintOperation>(Assert.Single(edit.Skip(1)));

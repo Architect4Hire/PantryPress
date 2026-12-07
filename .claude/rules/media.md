@@ -113,7 +113,19 @@ Requirements MED-001 to MED-005, PSEC-006.
   by the ids alone what a failed removal left. The making reads the row again once its files are kept and removes them
   itself when the photo is gone or no longer ready; a removal of its own that fails is the second look's. A photo gone
   mid-making is never poisoned as a broken copy.
-- Storage counts against the plan quota through the entitlements facade.
+- Storage (PP6.8, MED-005, owner-approved) counts each original's `SizeBytes` while its photo is `Staged`, `Accepted`, or
+  `Ready` (`MediaStorageRules`, pure): a refused photo's file is gone, a deleted one has no row, and the normalized copy and
+  what readers are sent never count. It is a sum over the rows through the site filter (`IX_MediaAssets_Storage`, led by the
+  site), never a counter. The allowance is asked of `IMediaStorageAllowance`, never a plan: until PP14.10 one configured
+  number per site (`Media:Quota:SiteBytes`, 2 GiB, the smallest plan's), which PP14.10 answers from the entitlements facade.
+  An upload is checked beside the name and size, before a byte is read (the declared length, or any byte at all when none
+  was declared), and again when its row is saved, after the landed-commit check, under the site's own application lock
+  (`media-storage:{siteId}`, five seconds, `51034` if not granted) with the bytes really read, so two uploads that each fit
+  alone are never both kept; one that no longer fits has its staged file taken back out. Over is 409 `storage-full`. A
+  library past a smaller allowance keeps everything (BILL-004); only new uploads are refused. `GET …/media/storage` answers
+  `{ usedBytes, limitBytes }` to every member. An instance streams at most `RateLimits:PhotoUploadsAtOncePerInstance` (16)
+  uploads at once, whoever sends them, and one site at most `PhotoUploadsAtOncePerSite` (4) of those, counted before the
+  route's own allowance; a refusal is 429 `too-many-requests` with `Retry-After: 5` and words that blame nobody.
 - URL fetches (publishing API, import) use the SSRF-safe fetcher: HTTPS only, no private ranges, size and
   time limits.
 - Rendering uses `srcset`, `sizes`, width and height, lazy loading below the fold, and
