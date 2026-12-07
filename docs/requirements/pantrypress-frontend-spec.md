@@ -165,8 +165,9 @@ false`), and hydration runs without event replay or incremental hydration (on by
   reader's address once there is one), the excerpt, who the post is by, categories and tags as chips (an Editor or
   Owner adds a word by name), and what search engines show (title and description with their character counts against
   what results show, and the original address behind "First published somewhere else?", opened by a value or an error and
-  closed only by the person). Featured and pinnable images have no box until the photo library arrives: the form carries
-  them as read (PP6.1b), so every save sends them back and a draft kept on the device keeps them. A post and a list row read
+  closed only by the person). The featured and Pinterest images (PP6.1b, PP6.9) sit under the excerpt, each a form control
+  (`PostImagePick`) that chooses a photo in the photo dialog and holds the post's own words for it; every save sends both
+  back, a draft kept on the device keeps them, and the publish panel's "Show me" finds each by `data-field`. A post and a list row read
   `authorName` (PP5.19), which is never sent back. `PostAutosave` is the recipe editor's
   shape - 1.5 seconds after a pause, one save at a time, every edit kept at once in `PostDrafts` (local storage, filed by
   account, site slug, and post or `new`, forgotten on signing out), an unanswered save sent again exactly before anything
@@ -265,6 +266,23 @@ false`), and hydration runs without event replay or incremental hydration (on by
     something to give focus back to. A post whose scheduled time has passed is told that, not that it is "set to
     publish later"; a put-back that moved the post says where it landed, in the editor as in the list; and the refusal a
     server-settled address can meet is said at its field, since a validation failure's own title names nothing.
+- The photo library (PP6.9; MED-001 to MED-005) is `/dashboard/sites/{siteSlug}/media`, "Photos" in the site's
+  navigation. Upload photos is the one primary action (`pp-uploader`); picked photos are checked first as far as the
+  browser can tell - type, 20 MB, the storage left beside what is already being sent, and a JPEG, PNG, or WebP's pixels -
+  and refused ones are named, with deleting photos offered when one does not fit. `PhotoUploads` sends two at a time (the
+  server's own per-account cap), each with its progress through `ApiClient.upload` - the only place a file leaves the app,
+  as its own bytes (`application/octet-stream`) with `fileName` in the query - and a 429 waits out `Retry-After` as
+  "Waiting", never as the blogger's error. Storage reads "1.2 GB of 2 GB used", never naming a plan. The list pages by
+  cursor with `?status=&mine=true` in the address; each photo is a button with its picture (the preview route, PP6.9a,
+  `alt=""` beside its name), its standing in words (`photoState`: the server's `problem` wherever it is set, else how
+  long it has waited - checking past 75 minutes, preparing past 15, both DECIDE defaults - so a stuck photo offers
+  uploading it again), and is looked at again every five seconds while it is still being checked or prepared. Its details
+  are a drawer: the subject (`FocalPointControl`, two sliders in whole percent and a click on the picture, never a drag),
+  its words autosaved as a post's are (`PhotoDrafts`, forgotten on signing out; `photo-changed` never saved over unasked),
+  its facts, and Delete, which asks first and, refused as `photo-in-use`, lists each post with a link where the caller may
+  open it. An Author sees another's photo read-only. The photo dialog (`MEDIA_LIBRARY`) lists the site's ready photos with
+  their pictures, a page at a time with Show more photos, offers a photo's own words as the post's when it is chosen, and,
+  with none ready, links to Photos in a new tab so the post is not left.
 - The admin client's readers accept only the enum values they know (`UnscaledReason`, `RecipeJsonLdIssue`, severity,
   source, as `IngredientParseProblem` already does), so a new server value makes the whole answer unreadable until the
   client learns it. Admin and API ship together, so for this client a new enum value is shipped with its reader.

@@ -1,4 +1,10 @@
-import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpErrorResponse,
+  HttpEventType,
+  HttpHeaders,
+  HttpParams,
+} from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ANTIFORGERY_FAILED_CODE, API_BASE } from './api-constants';
@@ -19,6 +25,17 @@ export interface ApiWriteOptions extends ApiReadOptions {
    */
   readonly idempotencyKey?: string;
 }
+
+/** How a file is sent (PP6.9): as the body, with how far along it is and a way to stop it. */
+export interface ApiUploadOptions extends ApiReadOptions {
+  /** Called as the bytes go: `sent` of `total`, `total` 0 when the browser cannot tell. Never called after the answer. */
+  readonly onProgress?: (sent: number, total: number) => void;
+  /** Stops the sending; the answer is then `upload-cancelled`, never an error to show. */
+  readonly signal?: AbortSignal;
+}
+
+/** The app's own code for a send the person stopped (PP6.9): the server never answered it, and nothing is to be shown. */
+export const UPLOAD_CANCELLED_CODE = 'upload-cancelled';
 
 type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -69,6 +86,96 @@ export class ApiClient {
 
   delete<T>(path: ApiPath, options: ApiWriteOptions = {}): Promise<ApiResult<T>> {
     return this.write<T>('DELETE', path, options);
+  }
+
+  /**
+   * Sends `file` as the whole body of a `POST` - its own bytes, as `application/octet-stream`, never a form - telling
+   * `onProgress` how far it has gone (PP6.9). Like any write it carries the antiforgery token, and is sent once more only
+   * after the gateway's own `antiforgery-failed`, which it refuses before reading a byte. Stopping it through `signal`
+   * answers `upload-cancelled`; what the server made of a send stopped partway is the server's to say.
+   */
+  async upload<T>(
+    path: ApiPath,
+    file: Blob,
+    options: ApiUploadOptions = {},
+  ): Promise<ApiResult<T>> {
+    const first = await this.sendFile<T>(path, file, options);
+    if (
+      first.ok ||
+      first.problem.status !== 400 ||
+      first.problem.code !== ANTIFORGERY_FAILED_CODE ||
+      options.signal?.aborted
+    ) {
+      return first;
+    }
+    return this.sendFile<T>(path, file, options);
+  }
+
+  private sendFile<T>(path: ApiPath, file: Blob, options: ApiUploadOptions): Promise<ApiResult<T>> {
+    const cancelled: ApiResult<T> = {
+      ok: false,
+      problem: { status: 0, code: UPLOAD_CANCELLED_CODE, title: 'Stopped.' },
+    };
+    if (options.signal?.aborted) {
+      return Promise.resolve(cancelled);
+    }
+    return new Promise<ApiResult<T>>((resolve) => {
+      let settled = false;
+      const settle = (result: ApiResult<T>): void => {
+        if (!settled) {
+          settled = true;
+          options.signal?.removeEventListener('abort', stop);
+          resolve(result);
+        }
+      };
+      const subscription = this.http
+        .request<T>('POST', `${API_BASE}/${path}`, {
+          body: file,
+          headers: new HttpHeaders({
+            Accept: 'application/json',
+            'Content-Type': 'application/octet-stream',
+          }),
+          params:
+            options.query === undefined ? undefined : new HttpParams({ fromObject: options.query }),
+          observe: 'events',
+          reportProgress: true,
+          responseType: 'json',
+        })
+        .subscribe({
+          next: (event) => {
+            if (settled) {
+              return;
+            }
+            if (event.type === HttpEventType.UploadProgress) {
+              options.onProgress?.(event.loaded, event.total ?? 0);
+            } else if (event.type === HttpEventType.Response) {
+              settle({ ok: true, status: event.status, value: (event.body ?? undefined) as T });
+            }
+          },
+          error: (error: unknown) => {
+            settle(
+              error instanceof HttpErrorResponse
+                ? {
+                    ok: false,
+                    problem: readProblem(
+                      error.status,
+                      error.error,
+                      error.headers.get('Retry-After'),
+                    ),
+                  }
+                : {
+                    ok: false,
+                    problem: readProblem(0, null, null),
+                  },
+            );
+          },
+        });
+      function stop(): void {
+        subscription.unsubscribe();
+        settle(cancelled);
+      }
+      options.signal?.addEventListener('abort', stop, { once: true });
+    });
   }
 
   private async write<T>(

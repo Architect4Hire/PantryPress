@@ -1,11 +1,11 @@
-import { HttpRequest } from '@angular/common/http';
+import { HttpEventType, HttpRequest } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
   TestRequest,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ApiClient } from './api-client';
+import { ApiClient, UPLOAD_CANCELLED_CODE } from './api-client';
 import { XSRF_COOKIE_NAME, XSRF_HEADER_NAME } from './api-constants';
 import { apiPath, toApiPath } from './api-path';
 import { ApiResult } from './api-problem';
@@ -195,6 +195,59 @@ describe('ApiClient', () => {
       await Promise.all([read, other, forbidden]);
       // A retry would go out after a turn; afterEach's verify then finds it unanswered.
       await new Promise((resolve) => setTimeout(resolve));
+    });
+  });
+
+  // PP6.9: a file goes as the whole body, with how far it has got, and can be stopped.
+  describe('uploads', () => {
+    it('sends the file as its own bytes, says how far it has got, and answers the server', async () => {
+      const file = new File(['pie'], 'pie.jpg', { type: 'image/jpeg' });
+      const progress: [number, number][] = [];
+      const answer = client.upload<{ id: string }>(toApiPath('sites/apple-pie/media'), file, {
+        query: { fileName: 'a+b é.jpg' },
+        onProgress: (sent, total) => progress.push([sent, total]),
+      });
+      const request = backend.expectOne((r) => r.url === '/api/v1/sites/apple-pie/media');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toBe(file);
+      expect(request.request.headers.get('Content-Type')).toBe('application/octet-stream');
+      expect(request.request.reportProgress).toBe(true);
+      expect(request.request.urlWithParams).toBe(
+        '/api/v1/sites/apple-pie/media?fileName=a%2Bb%20%C3%A9.jpg',
+      );
+      request.event({ type: HttpEventType.UploadProgress, loaded: 1, total: 3 });
+      request.flush({ id: 'p1' }, { status: 201, statusText: 'Created' });
+
+      expect(await answer).toEqual({ ok: true, status: 201, value: { id: 'p1' } });
+      expect(progress).toEqual([[1, 3]]);
+    });
+
+    it('answers a refusal as a value, keeping its wait', async () => {
+      const answer = client.upload(toApiPath('sites/apple-pie/media'), new Blob(['x']));
+      backend
+        .expectOne(() => true)
+        .flush(problem('too-many-requests', 'Busy.'), {
+          status: 429,
+          statusText: 'Too Many Requests',
+          headers: { 'Retry-After': '5' },
+        });
+      const result = await answer;
+      expect(result.ok ? null : [result.problem.code, result.problem.retryAfter]).toEqual([
+        'too-many-requests',
+        5,
+      ]);
+    });
+
+    it('stops when asked, answering that it was stopped', async () => {
+      const stop = new AbortController();
+      const answer = client.upload(toApiPath('sites/apple-pie/media'), new Blob(['x']), {
+        signal: stop.signal,
+      });
+      const request = backend.expectOne(() => true);
+      stop.abort();
+      const result = await answer;
+      expect(request.cancelled).toBe(true);
+      expect(result.ok ? null : result.problem.code).toBe(UPLOAD_CANCELLED_CODE);
     });
   });
 

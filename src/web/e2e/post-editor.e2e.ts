@@ -78,6 +78,8 @@ async function standIn(page: Page) {
       seoTitle: content['seoTitle'] ?? null,
       metaDescription: content['metaDescription'] ?? null,
       canonicalUrl: content['canonicalUrl'] ?? null,
+      featuredImage: content['featuredImage'] ?? null,
+      pinnableImage: content['pinnableImage'] ?? null,
       status: 'draft',
       scheduledAt: null,
       firstPublishedAt: null,
@@ -114,6 +116,10 @@ async function standIn(page: Page) {
       return json(route, 200, APPLE);
     }
     if (path === 'sites/apple-pie/categories' || path === 'sites/apple-pie/tags') {
+      return json(route, 200, { items: [], nextCursor: null });
+    }
+    if (path === 'sites/apple-pie/media' && method === 'GET') {
+      // The photo library (PP6.9): none ready yet, so the photo dialog says so.
       return json(route, 200, { items: [], nextCursor: null });
     }
     if (path === 'sites/apple-pie/post-authors') {
@@ -235,7 +241,7 @@ test('writes a new post with a tip box, a recipe card, and a video, saving every
 
   await chooseFromInsert(page, 'Photo');
   const photo = page.getByRole('dialog', { name: 'Add a photo' });
-  await expect(photo.getByText('No photos yet')).toBeVisible();
+  await expect(photo.getByText('No photos ready yet')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await expect(page.locator('pp-save-status')).toContainText('Saved');
@@ -316,8 +322,12 @@ test('chooses who the post is by, by keyboard, and saves it (PP5.20)', async ({ 
     'Someone with no name yet',
   ]);
 
-  // Reached by keyboard from the box before it, so the new control is in the sidebar's order.
+  // Reached by keyboard in the sidebar's order: the excerpt, the post's two images (PP6.9), then the writer.
   await page.getByRole('textbox', { name: /^Excerpt/ }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Choose featured image' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Choose Pinterest image' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(writer).toBeFocused();
   // Chosen as a browser's own list is chosen from (`selectOption` is the engine's choice, not a key press).

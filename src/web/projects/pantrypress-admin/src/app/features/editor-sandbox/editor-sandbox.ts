@@ -56,7 +56,14 @@ export const SAMPLE_PHOTOS: readonly MediaItem[] = [
   providers: [
     {
       provide: MEDIA_LIBRARY,
-      useValue: { list: () => Promise.resolve({ ok: true, status: 200, value: SAMPLE_PHOTOS }) },
+      useValue: {
+        list: () =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            value: { items: SAMPLE_PHOTOS, nextCursor: null },
+          }),
+      },
     },
   ],
   template: `

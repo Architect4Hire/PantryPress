@@ -92,6 +92,14 @@ describe('where a readiness item is (PP5.13 hand-off)', () => {
     expect(targetOf('title')).toEqual({ kind: 'field', field: 'title' });
     // The byline has a box of its own since PP5.20; who may use it is `whoFixes`, not this.
     expect(targetOf('authorId')).toEqual({ kind: 'field', field: 'authorId' });
+    // The post's own images have boxes since PP6.9: the image itself, its photo, and its words all go to it.
+    expect(targetOf('featuredImage')).toEqual({ kind: 'field', field: 'featuredImage' });
+    expect(targetOf('featuredImage.alt')).toEqual({ kind: 'field', field: 'featuredImage' });
+    expect(targetOf('content.pinnableImage.mediaId')).toEqual({
+      kind: 'field',
+      field: 'pinnableImage',
+    });
+    expect(placeWords({ kind: 'field', field: 'pinnableImage' })).toBe('Pinterest image');
     expect(targetOf('categoryIds[0]')).toBeNull();
     expect(targetOf(null)).toBeNull();
   });

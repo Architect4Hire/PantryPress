@@ -78,6 +78,8 @@ async function standIn(page: Page) {
     seoTitle: null,
     metaDescription: null,
     canonicalUrl: null,
+    featuredImage: null,
+    pinnableImage: null,
     status: 'draft',
     scheduledAt: null,
     firstPublishedAt: null,

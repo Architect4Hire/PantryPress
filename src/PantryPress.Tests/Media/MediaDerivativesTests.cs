@@ -39,6 +39,25 @@ public sealed class MediaDerivativesTests
         }
     }
 
+    // PP6.9a: the library's preview is a JPEG the plan already makes - the first rung of at least 640, or the photo's own width
+    // when it is narrower - and the same file wherever the focal point is.
+    [Theory]
+    [InlineData(4000, "w640.jpg")]
+    [InlineData(700, "w640.jpg")]
+    [InlineData(650, "w650.jpg")]
+    [InlineData(640, "w640.jpg")]
+    [InlineData(500, "w500.jpg")]
+    [InlineData(300, "w300.jpg")]
+    [InlineData(1, "w1.jpg")]
+    public void The_preview_is_a_file_the_plan_already_makes(int width, string expected)
+    {
+        Assert.Equal(expected, MediaDerivatives.PreviewName(width));
+        foreach (var (focalX, focalY) in new (short, short)[] { (0, 0), (500, 500), (1000, 1000) })
+        {
+            Assert.Contains(expected, MediaDerivatives.Plan(width, width * 2, focalX, focalY).Select(v => v.Name));
+        }
+    }
+
     // Nothing is ever stretched: a photo narrower than the cap tops out at its own width, and one narrower than every rung
     // is sent at that one size alone.
     [Theory]

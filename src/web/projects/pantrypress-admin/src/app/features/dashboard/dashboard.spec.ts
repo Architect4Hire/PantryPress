@@ -321,6 +321,7 @@ describe('the dashboard shell (PP3.9)', () => {
       { text: 'Overview', href: '/dashboard/sites/apple-pie', current: 'page' },
       { text: 'Posts', href: '/dashboard/sites/apple-pie/posts', current: null },
       { text: 'Recipes', href: '/dashboard/sites/apple-pie/recipes', current: null },
+      { text: 'Photos', href: '/dashboard/sites/apple-pie/media', current: null },
     ]);
   });
 

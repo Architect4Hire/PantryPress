@@ -23,6 +23,17 @@ internal sealed class AzureBlobMediaPublic(BlobServiceClient service) : IMediaPu
     public Task<IReadOnlyCollection<string>> ListAsync(SiteId site, string folder, CancellationToken cancellationToken) =>
         _files.ListAsync(MediaDerivatives.Prefix(site, folder), cancellationToken);
 
+    public Task<Stream?> OpenAsync(SiteId site, string folder, string variant, CancellationToken cancellationToken)
+    {
+        // Only a name of a plan's shape, as a removal takes, so no name can reach outside its own folder.
+        if (!IsFileName(variant))
+        {
+            throw new ArgumentException("A file's name in its folder is lower-case letters, digits, hyphens, and single dots.", nameof(variant));
+        }
+
+        return _files.OpenAsync(MediaDerivatives.BlobName(site, folder, variant), cancellationToken);
+    }
+
     public Task<FileWrite> KeepAsync(
         SiteId site,
         string folder,

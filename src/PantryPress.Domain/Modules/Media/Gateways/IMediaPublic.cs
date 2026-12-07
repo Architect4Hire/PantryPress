@@ -23,6 +23,14 @@ internal interface IMediaPublic
     Task<IReadOnlyCollection<string>> ListAsync(SiteId site, string folder, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Opens the one file <paramref name="variant"/> in <paramref name="folder"/> on <paramref name="site"/> from its start, or
+    /// null when it is not kept (PP6.9a): the library's preview of a photo, read by ApiService for the photo's own members
+    /// while nothing serves these files to readers. The caller disposes it. The store's own failure, opening it or partway
+    /// through reading it, is <see cref="MediaStorageUnavailableException"/>.
+    /// </summary>
+    Task<Stream?> OpenAsync(SiteId site, string folder, string variant, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Writes <paramref name="content"/> as <paramref name="variant"/> in <paramref name="folder"/> on
     /// <paramref name="site"/>, only where nothing is: <see cref="FileWrite.AlreadyThere"/> when one is already kept, which
     /// is left exactly as it was - the folder's name settles the bytes, so it is the same file. The store's own failure is

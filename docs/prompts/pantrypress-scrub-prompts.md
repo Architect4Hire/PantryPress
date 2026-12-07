@@ -8799,7 +8799,7 @@ uploads at once per instance (16); a library past a smaller allowance keeps ever
   - Mutation: with the storage lock removed from `AddAsync`, both lock tests fail (the race and the lock test).
   - The migration reaches the owner's local database when its migration service next starts; `aspire run` was not restarted.
 
-### PP6.9 Media library UI and picker
+### PP6.9 Media library UI and picker - done
 
 ```text
 SCOPE: Add the media library screen, upload with progress, metadata editing with focal point, and the picker
@@ -8841,6 +8841,83 @@ upload, when the picked files' sizes are known, that they will not fit, and offe
 photo frees its room at once. A 429 from an upload is also the server's own cap on uploads at once, whoever sends them: try
 again after `Retry-After`, never as an error the blogger caused. `usedBytes` past `limitBytes` (a smaller allowance) keeps
 every photo usable; only new uploads are refused.
+
+
+*PP6.9 delivery note (2026-12-07):* the plan was approved with two owner decisions: **add a preview route first** (delivered
+here as PP6.9a, its own backend seam, reviewed on its own), because nothing served `media-public` while O-04 is open and the
+library and the picker would otherwise have no pictures; and **one delivery, built in order**, rather than sub-prompts.
+
+- **Shipped, PP6.9a (back end).**
+  - `GET /api/v1/sites/{siteSlug}/media/{mediaId}/preview` (`SiteAuthor`, its own `media-preview` allowance, 300 a minute per
+    account; the site-lookup ceiling 1,500 → 1,800): `IMediaPreviewFacade` → `MediaPreviewDataLayer` →
+    `MediaAssetRepository.FindAsync` and `IMediaPublic.OpenAsync` (new). The JPEG at `MediaDerivatives.PreviewName` (the first
+    ladder rung of at least 640, else the photo's own width), only for a `Ready` photo, from the folder the entered site, the
+    row's id, and its hash settle. `photo-preview-not-ready` (404) and `photo-preview-unavailable` (503, `Retry-After` 30).
+  - Strong `ETag` (folder and file name) with `Cache-Control: private, no-cache` and a 304 when `If-None-Match` holds it, decided
+    after every refusal, so no file is read for a copy still good and no copy outlives a sign-out, a removal, or a suspension.
+  - Terraform: ApiService gets Storage Blob Data Reader on `media-public` alone (`MediaStorageWiringTests` pins it).
+  - OpenAPI: the 200 is a binary `image/jpeg` string with `ETag` and `Cache-Control`, the 304 is declared, and every declared
+    503 documents `Retry-After` (the upload's too).
+  - Gateway: any forwarded admin-API answer that sets or clears a cookie is `no-cache, no-store` (`SessionIdentity`), as the
+    gateway's own files already were.
+- **Shipped, PP6.9 (admin app).**
+  - `ApiClient.upload` (progress, stop by `AbortSignal` → `upload-cancelled`, antiforgery retry), the one way a file leaves the
+    app; `readProblem` keeps a problem's extension members (`extensions`), which `usesOf` reads for `photo-in-use`.
+  - `MediaClient` (`core/media`), every route with checked readers; `MEDIA_LIBRARY` is now its client: ready photos with no
+    `problem`, 48 a page, each with its preview address and own words. `PhotoDrafts`, forgotten on signing out.
+  - Photos (`/dashboard/sites/{siteSlug}/media`, nav "Photos"): `photo-library`, `photo-details` (drawer), `focal-point`
+    (`FocalPointControl`: two sliders, a click on the picture, and the 2:3 pin crop drawn as the server makes it, `pinCrop`),
+    `photo-uploads` (two at a time, a 429 waited out), `photo-checks` (room, pixels), `photo-words` (standing and sizes), and
+    `leavingPhotosGuard` with `beforeunload` while photos are still being sent.
+  - The photo dialog shows pictures, pages with Show more photos, offers a photo's own words (not for the Pinterest image),
+    and with none ready links to Photos in a new tab and offers Look again.
+  - Post sidebar: `PostImagePick` for the featured and Pinterest images (form controls `featuredImage`, `pinnableImage`);
+    `BOXLESS` is gone and the publish panel's `BOXES` and words name both.
+- **DECIDE defaults (stated, not resolved silently).** A photo still staged after 75 minutes reads "Not checked" (the server
+  refuses a scan at an hour) and one accepted after 15 minutes "Couldn't be prepared"; both offer uploading again. A ready
+  photo whose picture fails to load is never told to upload again unless the server says `not-prepared`; it is looked at again.
+- **What differs from the plan, from review.**
+  - `site-isolation-auditor` and `api-contract-checker` (PP6.9a): both found the planned `private, max-age=86400` let a copy
+    outlive a sign-out or a membership; it became `no-cache` with an ETag and a 304, and the gateway's cookie rule now covers
+    forwarded answers (`GatewayApiCachingTests`). Added: refusal on revalidation for a suspended member and a deleted photo,
+    another site's photo at every status, the same id with the same file on both sites, the 200's binary schema, and the
+    contract spec's preview bullet; `photo-preview-not-ready`'s title lost its "yet".
+  - `design-review` (PP6.9): a leave guard while uploads run; the picker no longer offers a `not-prepared` photo; focus goes to
+    the list after a delete and to OK after an in-use answer; a picture that failed to load is no longer "upload it again";
+    the pin's crop is drawn with "Put the subject back where it was"; Cancel takes first focus and is disabled while deleting;
+    the server's own failures are an info toast; filters renamed (Ready, Not checked yet, Not prepared yet, Refused); used
+    storage rounds down; Clear the list for finished uploads; Look again in the picker; no Pinterest words pre-filled.
+  - The post e2e stand-ins had answered posts without `featuredImage`/`pinnableImage` since PP6.1b, which the client's reader
+    refuses, so the post editor's Playwright flows were already failing before this prompt; the stand-ins now carry both.
+- **Recorded, not changed (handed on).**
+  - No `pp-meter` primitive: storage is drawn with `pp-progress`, which announces as a progress bar (`@pantrypress/ui`).
+  - A photo waiting out a 429 says only "Waiting": `PpUploadItem` has no note to say why.
+  - The uploader's own refusals (type, size) and the screen's (room, pixels) are two notices, worded differently.
+  - The chosen featured or Pinterest image is not named, only pictured, and a refusal of its photo sits on its words box.
+  - The stuck-photo times use the browser's clock against the server's `createdAt`.
+  - No "where is this photo used" view outside a refused delete: no route answers it (MED-004 is met by the refusal).
+  - A preview is the 640 JPEG alone; `srcset` and other formats are PP7/PP8's, served once O-04 settles.
+- **Hand-offs.** PP6.10 (audit the preview route and its caching with the rest of PP6), PP7/PP8 (O-04: readers' files from the
+  edge; the admin's preview stays ApiService's), PP14.9 (storage against limits reads the same storage route).
+- **Tests.** New: `TwoSite/MediaPreviewTwoSiteTests`, `Gateway/GatewayApiCachingTests`, `core/media/media-client.spec`,
+  `features/media/photo-library.spec`, `features/media/photo-helpers.spec`, `features/posts/post-image-pick.spec`,
+  `e2e/media-library.e2e`. Changed: `Api/MediaApiContractTests`, `Api/ApiServiceHostTests`, `Media/AzureBlobMediaPublicTests`,
+  `Media/MediaDerivativesTests`, `Media/MediaStorageWiringTests`, `TwoSite/TwoSiteHarness`, `api-client.spec`,
+  `block-dialogs.spec`, `post-form.spec`, `publish-panel-state.spec`, `dashboard.spec`, and the post e2e stand-ins.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors. `dotnet format
+    --verify-no-changes` on the 21 changed C# files: clean.
+  - `dotnet test`: the whole project, 6,857 of 6,858; the one (`PhotoUploadLimitTests`' chunked body on Kestrel, a socket
+    test this prompt does not touch) passed alone, 15 of 15. The preview's own classes after review: 10 of 10 two-site, 12 of
+    12 contract, gateway caching and pages green.
+  - `npm run lint`: clean. Prettier on the changed files (line endings aside, which a Windows checkout differs in): clean.
+    `npm test`: ui 193, admin 1,010, site 1, all passing. `ng build pantrypress-admin`: clean but for `block-editor.css`'s
+    existing 179-byte budget warning.
+  - Playwright, all three engines: the full suite 441 of 452 before review's fixes, the 11 being the byline test (the new tab
+    order, fixed) and eight WebKit recipe-editor and showcase runs that pass alone (load); after the fixes, the media, post
+    editor, block editor, and publish suites 121 passed, 8 skipped (phone, Chromium-only).
+  - `aspire run` was not restarted; the preview route reaches the owner's local stack when ApiService next starts. No
+    migration.
 
 ### PP6.10 Media audit
 

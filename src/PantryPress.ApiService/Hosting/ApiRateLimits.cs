@@ -191,6 +191,13 @@ public sealed class ApiRateLimitOptions
     public int PhotoDeletesPerAccountPerMinute { get; set; } = 30;
 
     /// <summary>
+    /// Photo previews one signed-in account may be shown in a minute (PP6.9a): each is one small picture the library or the
+    /// picker draws, a page of up to fifty at a time, which the browser keeps for a day. Its own allowance, so a page of
+    /// pictures never spends the library's reads: three hundred is six full pages a minute.
+    /// </summary>
+    public int PhotoPreviewsPerAccountPerMinute { get; set; } = 300;
+
+    /// <summary>
     /// Requests per minute for one signed-in account on any route that names a site, counted ahead of the site policy
     /// (PP2.14). The route's own allowance counts only what the policy lets in; this one counts the membership lookups
     /// themselves, refused ones included, since each is a database read whatever it answers. Set above the sum of today's
@@ -206,9 +213,9 @@ public sealed class ApiRateLimitOptions
     /// its review policy spends the member changes'. PP5.19's list of people a post may be by spends the post reads'. PP6.2's
     /// photo uploads (20) bring it to about 1,090, which it still clears. PP6.6's library reads (120), changes (120), and
     /// deletes (30) bring it to about 1,360, so it is raised to 1,500. PP6.8's storage read spends the library reads', so the
-    /// sum stays about 1,360.
+    /// sum stays about 1,360. PP6.9a's photo previews (300) bring it to about 1,660, so it is raised to 1,800.
     /// </summary>
-    public int SiteLookupsPerAccountPerMinute { get; set; } = 1_500;
+    public int SiteLookupsPerAccountPerMinute { get; set; } = 1_800;
 
     /// <summary>
     /// Requests per minute across every caller for the internal sign-in routes. Deliberately still a global ceiling:
@@ -255,6 +262,7 @@ internal static class ApiRateLimits
     public const string PhotoRead = "media-read";
     public const string PhotoChange = "media-change";
     public const string PhotoDelete = "media-delete";
+    public const string PhotoPreview = "media-preview";
 
     /// <summary>The words of a 429 from a limit on how many run at once (PP6.2, PP6.8), which says to try again in seconds.</summary>
     public const string BusyTitle = "We're busy just now. Please try again in a moment.";
@@ -281,7 +289,7 @@ internal static class ApiRateLimits
                     && o.PhotoUploadsPerAccountPerMinute > 0 && o.PhotoUploadsAtOncePerAccount > 0
                     && o.PhotoUploadsAtOncePerInstance > 0 && o.PhotoUploadsAtOncePerSite > 0
                     && o.PhotoReadsPerAccountPerMinute > 0 && o.PhotoChangesPerAccountPerMinute > 0
-                    && o.PhotoDeletesPerAccountPerMinute > 0
+                    && o.PhotoDeletesPerAccountPerMinute > 0 && o.PhotoPreviewsPerAccountPerMinute > 0
                     && o.SiteLookupsPerAccountPerMinute > 0 && o.SignInPerMinute > 0
                     && o.SessionChecksPerMinute > 0,
                 "Rate limits must be positive.")
@@ -494,6 +502,13 @@ internal static class ApiRateLimits
             {
                 var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
                 return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PhotoDeletesPerAccountPerMinute));
+            });
+
+            // A photo's preview (PP6.9a), per account, apart from the library's reads: a page of pictures is many at once.
+            options.AddPolicy(PhotoPreview, context =>
+            {
+                var limits = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApiRateLimitOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(AccountKey(context), _ => PerMinute(limits.PhotoPreviewsPerAccountPerMinute));
             });
 
             // Every photo upload this instance is streaming (PP6.8): at most so many in all, and at most so many of one site's -

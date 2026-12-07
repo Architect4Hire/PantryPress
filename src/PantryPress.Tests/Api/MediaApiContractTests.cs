@@ -8,7 +8,8 @@ namespace PantryPress.Tests.Api;
 // application/octet-stream body, whatever content type is sent, its own 400, 413, and 415, no Idempotency-Key, and a
 // Location since the photo has a read route (PP6.6) - and the wire names of what an upload answers, which became a contract
 // when this prompt first returned them. PP6.6: the library's routes - list, read, change, delete - and their names. PP6.8:
-// the upload's storage-full, and the storage read's route and names.
+// the upload's storage-full, and the storage read's route and names. PP6.9a: a photo's preview, a JPEG the browser keeps and
+// asks about again, and every 503's Retry-After.
 public sealed class MediaApiContractTests
 {
     private const string Route = "/api/v1/sites/{siteSlug}/media";
@@ -16,6 +17,8 @@ public sealed class MediaApiContractTests
     private const string One = Route + "/{mediaId}";
 
     private const string Storage = Route + "/storage";
+
+    private const string Preview = One + "/preview";
 
     [Fact]
     public async Task The_admin_document_declares_every_answer_of_the_upload_route()
@@ -27,6 +30,7 @@ public sealed class MediaApiContractTests
         // with no 403, since every member is at least an Author. Its 415 is about the bytes, never about JSON.
         Assert.Equal(["201", "400", "401", "403", "404", "409", "413", "415", "429", "500", "502", "503", "504"], Statuses(operation));
         Assert.Contains(MediaErrors.StorageFull.Code, Description(operation, "409"), StringComparison.Ordinal);
+        Assert.True(Response(operation, "503").GetProperty("headers").TryGetProperty("Retry-After", out _));
         Assert.Contains("GET .../media/storage", Description(operation, "409"), StringComparison.Ordinal);
         Assert.Contains("this server's, whoever sends them", Description(operation, "429"), StringComparison.Ordinal);
         Assert.Contains(MediaErrors.PhotoStorageUnavailable.Code, Description(operation, "503"), StringComparison.Ordinal);
@@ -121,6 +125,39 @@ public sealed class MediaApiContractTests
 
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         Assert.Equal(["limitBytes", "usedBytes"], Properties(schemas, nameof(MediaStorageUsage)));
+    }
+
+    // PP6.9a: a read every member may make, answering a JPEG, with the photo's own 404s and the store's 503.
+    [Fact]
+    public async Task The_admin_document_declares_the_preview_route()
+    {
+        using var document = await AdminDocumentAsync();
+        Assert.Equal(["get"], document.RootElement.GetProperty("paths").GetProperty(Preview).EnumerateObject().Select(o => o.Name));
+
+        var preview = Operation(document, Preview, "get");
+        Assert.Equal(["200", "304", "401", "404", "413", "429", "500", "502", "503", "504"], Statuses(preview));
+        Assert.Equal(["mediaId", "siteSlug"], Parameters(preview));
+        var picture = Assert.Single(Response(preview, "200").GetProperty("content").EnumerateObject());
+        Assert.Equal(MediaPreview.Jpeg, picture.Name);
+        Assert.Equal("string", picture.Value.GetProperty("schema").GetProperty("type").GetString());
+        Assert.Equal("binary", picture.Value.GetProperty("schema").GetProperty("format").GetString());
+
+        // Kept by the browser alone and asked about again each time: never a lifetime of its own (PP6.9a review).
+        foreach (var status in new[] { "200", "304" })
+        {
+            var headers = Response(preview, status).GetProperty("headers");
+            Assert.True(headers.TryGetProperty("ETag", out _), status);
+            Assert.Contains("private, no-cache", headers.GetProperty("Cache-Control").GetProperty("description").GetString(), StringComparison.Ordinal);
+        }
+
+        Assert.Contains("If-None-Match", preview.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("max-age", preview.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.True(Response(preview, "503").GetProperty("headers").TryGetProperty("Retry-After", out _));
+        Assert.False(document.RootElement.GetProperty("components").GetProperty("schemas").TryGetProperty("Stream", out _));
+        Assert.Contains(MediaErrors.PhotoNotFound.Code, Description(preview, "404"), StringComparison.Ordinal);
+        Assert.Contains(MediaErrors.PhotoPreviewNotReady.Code, Description(preview, "404"), StringComparison.Ordinal);
+        Assert.Contains("site-not-found", Description(preview, "404"), StringComparison.Ordinal);
+        Assert.Contains(MediaErrors.PhotoPreviewUnavailable.Code, Description(preview, "503"), StringComparison.Ordinal);
     }
 
     [Fact]

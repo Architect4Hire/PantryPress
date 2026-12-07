@@ -238,7 +238,20 @@
                 [readonly]="locked()"
               ></textarea>
             </pp-field>
-            <p class="note">Featured and pinnable images arrive with your photo library.</p>
+            <ppa-post-image-pick
+              kind="featured"
+              formControlName="featuredImage"
+              [siteSlug]="site()?.slug ?? null"
+              [error]="error('featuredImage') ?? null"
+              [readonly]="locked()"
+            />
+            <ppa-post-image-pick
+              kind="pinnable"
+              formControlName="pinnableImage"
+              [siteSlug]="site()?.slug ?? null"
+              [error]="error('pinnableImage') ?? null"
+              [readonly]="locked()"
+            />
           </section>
         </pp-card>
 

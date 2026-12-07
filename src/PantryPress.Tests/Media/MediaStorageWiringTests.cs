@@ -305,6 +305,14 @@ public sealed partial class MediaStorageWiringTests
 
         Assert.Contains("{ app = \"site\", container = \"pagedata\", role = \"Storage Blob Data Reader\" }", access.Value, StringComparison.Ordinal);
         Assert.DoesNotContain("app = \"site\", container = \"media", access.Value, StringComparison.Ordinal);
+
+        // PP6.9a: ApiService reads what readers are sent, for the library's previews, and writes none of it; it never reaches an
+        // original or a normalized copy.
+        Assert.Contains(
+            $"{{ app = \"apiservice\", container = \"{MediaStorage.PublicContainer}\", role = \"Storage Blob Data Reader\" }}",
+            access.Value,
+            StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(access.Value, "app = \"apiservice\"").Count);
         Assert.DoesNotContain("scope                = azurerm_storage_account.pantrypress.id", storage, StringComparison.Ordinal);
 
         var rule = StagingRule().Match(storage);

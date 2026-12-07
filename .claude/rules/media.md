@@ -66,6 +66,13 @@ Requirements MED-001 to MED-005, PSEC-006.
   delivering it again makes only what is missing, so anything that changes what a photo owes stages it again. The job writes
   files, and of the row only its problem (PP6.6): a copy gone or unreadable poisons the message with the photo left `Ready` for
   an operator, never refused, because readers may already be seeing it. A refusal's `media.file-removal` takes the whole folder too.
+- The library's preview (PP6.9a, `GET …/media/{mediaId}/preview`, any member, `IMediaPreviewFacade`, its own `media-preview`
+  allowance) is one file readers are sent - the JPEG at the first rung of at least `MediaDerivatives.PreviewWidth` (640), or
+  the photo's own width when narrower - read by ApiService from `media-public` (read only) while O-04 keeps it private. Never
+  the original or its normalized copy; only a `Ready` photo's, from the folder the entered site, the row's id, and its hash
+  settle. `photo-preview-not-ready` (404) when there is nothing to show, `photo-preview-unavailable` (503) when the store
+  cannot be read. A strong `ETag` (the folder and the file's name) and `private, no-cache`: every showing is asked again,
+  so the policy and the status are decided each time, and a copy still good is a 304 with no file read.
 - Alt text, caption, credit, and focal point per image. Missing alt text is a readiness warning.
 - The library (PP6.6, `IMediaLibraryFacade`): every member lists and reads every photo, newest first (`IX_MediaAssets_List`,
   led by the site); an Owner or Editor changes and deletes any, an Author only the ones they uploaded (`photo-not-yours`,

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { PpButton, PpDropdown, PpDropdownItem, PpIcon, PpToaster } from '@pantrypress/ui';
 import { ACCOUNT_PATH } from '../../core/navigation/account-path';
+import { PhotoDrafts } from '../../core/media/photo-drafts';
 import { DocumentLoad } from '../../core/navigation/document-load';
 import { PostDrafts } from '../../core/posts/post-drafts';
 import { RecipeDrafts } from '../../core/recipes/recipe-drafts';
@@ -90,6 +91,7 @@ export class AccountMenu {
   private readonly invitation = inject(PendingInvitation);
   private readonly drafts = inject(RecipeDrafts);
   private readonly postDrafts = inject(PostDrafts);
+  private readonly photoDrafts = inject(PhotoDrafts);
   private readonly documents = inject(DocumentLoad);
   private readonly toaster = inject(PpToaster);
   private readonly busy = signal(false);
@@ -112,10 +114,11 @@ export class AccountMenu {
       const result = await this.sessions.signOut();
       if (result.ok) {
         this.invitation.clear();
-        // Unsaved recipe and post edits are the blogger's own words: they leave this device with the session (PP4.13,
-        // PP5.11).
+        // Unsaved recipe, post, and photo edits are the blogger's own words: they leave this device with the session
+        // (PP4.13, PP5.11, PP6.9).
         this.drafts.clearAll();
         this.postDrafts.clearAll();
+        this.photoDrafts.clearAll();
         this.documents.to('/');
         return;
       }

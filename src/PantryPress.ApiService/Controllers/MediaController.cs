@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Net.Http.Headers;
 using PantryPress.ApiService.Hosting;
 using PantryPress.ApiService.Http;
 using PantryPress.Domain.Modules.Accounts.Contracts;
@@ -12,16 +13,20 @@ using PantryPress.ServiceDefaults.EdgeHardening;
 namespace PantryPress.ApiService.Controllers;
 
 /// <summary>
-/// A site's photo library (MED-001, MED-003, MED-004, MED-005; PP6.2, PP6.6, PP6.8): uploading a photo, whose bytes stream to
-/// private staging to wait for its scan, within the site's storage; the library a page at a time; how much storage it uses;
-/// one photo; its words and focal point; and deleting one no post uses.
+/// A site's photo library (MED-001, MED-003, MED-004, MED-005; PP6.2, PP6.6, PP6.8, PP6.9a): uploading a photo, whose bytes
+/// stream to private staging to wait for its scan, within the site's storage; the library a page at a time; how much storage
+/// it uses; one photo; its picture; its words and focal point; and deleting one no post uses.
 /// Every member uploads, lists, and reads, since an Author writes posts with photos too and may name any of the site's;
 /// an Author changes and deletes only the photos they uploaded (SITE-010), which the facade decides. The site comes from the
 /// route's policy, never from the request (tenancy.md rule 4), and a photo is named by its id within that site alone.
 /// </summary>
 [Route(ApiSurfaces.AdminV1Route)]
 [Authorize]
-public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFacade library, IMediaStorageFacade storage)
+public sealed class MediaController(
+    IMediaUploadFacade uploads,
+    IMediaLibraryFacade library,
+    IMediaStorageFacade storage,
+    IMediaPreviewFacade previews)
     : ApiControllerBase
 {
     private const string Library = "sites/{" + SiteAuthorization.SlugRouteValue + "}/media";
@@ -30,6 +35,15 @@ public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFac
     private const string One = Library + "/{mediaId:guid}";
 
     private const string StorageUsage = Library + "/storage";
+
+    private const string PreviewOf = One + "/preview";
+
+    /// <summary>
+    /// How a browser keeps a preview (PP6.9a): in its own cache alone, and never shown again without asking. Each showing comes
+    /// back through the site's policy and the photo's status, so someone signed out, removed, or suspended, or a photo deleted
+    /// or refused since, is never drawn from a copy; a copy still good is a 304 with no file read.
+    /// </summary>
+    private const string PreviewCaching = "private, no-cache";
 
     private const string PhotoIdDescription = "The photo's id, as id in an upload, the list, or the photo gives it.";
 
@@ -171,6 +185,57 @@ public sealed class MediaController(IMediaUploadFacade uploads, IMediaLibraryFac
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, ApiProblems.ContentType, Description = PhotoMissing)]
     public async Task<IActionResult> Get([Description(PhotoIdDescription)] Guid mediaId, CancellationToken cancellationToken) =>
         OkOr(await library.GetAsync(new MediaAssetId(mediaId), cancellationToken));
+
+    /// <summary>The photo as its blogger sees it in the library: a JPEG about 640 pixels wide.</summary>
+    [HttpGet(PreviewOf)]
+    [Authorize(Policy = SitePolicies.SiteAuthor)]
+    [EnableRateLimiting(ApiRateLimits.PhotoPreview)]
+    [EndpointDescription(
+        "Every member may see every photo of the site, as every member lists them. The picture is one of the files made for "
+            + "readers from the photo, as it was checked and prepared - never the file as it was uploaded - about 640 pixels "
+            + "wide, or the photo's own width when it is narrower, and the same picture whatever its focal point. It is the "
+            + "same for as long as the photo is, and its ETag says so: the browser keeps it (private, no-cache) and asks again "
+            + "with If-None-Match each time, which answers 304 with nothing more read while the caller is still a member and "
+            + "the photo still ready - and the refusals below otherwise. It is for the site's members only, never for "
+            + "readers. A photo has one only once it is ready and its files are made, a few seconds after that.")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status200OK, MediaPreview.Jpeg)]
+    [ProducesResponseType(StatusCodes.Status304NotModified)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        ApiProblems.ContentType,
+        Description = PhotoMissing + " photo-preview-not-ready: the photo is the site's, and there is nothing to show of it: "
+            + "still being checked or prepared, refused, or ready with its files not made yet or never. Read the photo "
+            + "(GET .../media/{mediaId}) to know which: ask again only while its status is staged or accepted, or ready with "
+            + "no problem.")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status503ServiceUnavailable,
+        ApiProblems.ContentType,
+        Description = "photo-preview-unavailable: the photo store could not be read just now; nothing about the photo "
+            + "changed. Try again after Retry-After.")]
+    public async Task<IActionResult> Preview([Description(PhotoIdDescription)] Guid mediaId, CancellationToken cancellationToken)
+    {
+        var result = await previews.OpenPreviewAsync(new MediaAssetId(mediaId), KnownTags(), cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return Failure(result.Error);
+        }
+
+        var preview = result.Value;
+        Response.Headers.CacheControl = PreviewCaching;
+        Response.Headers.ETag = new EntityTagHeaderValue($"\"{preview.Tag}\"").ToString();
+        return preview.Content is { } content
+            ? File(content, preview.ContentType)
+            : StatusCode(StatusCodes.Status304NotModified);
+    }
+
+    /// <summary>
+    /// The tags the request says its browser already holds, unquoted (RFC 9110: a weak tag compares as its strong one for
+    /// If-None-Match). <c>*</c> is never taken as a match, since it says nothing about which file is held.
+    /// </summary>
+    private string[] KnownTags() =>
+        EntityTagHeaderValue.TryParseList([.. Request.Headers.IfNoneMatch.OfType<string>()], out var tags)
+            ? [.. tags.Where(t => t.Tag.Length > 2 && !t.Equals(EntityTagHeaderValue.Any)).Select(t => t.Tag.Value![1..^1])]
+            : [];
 
     /// <summary>
     /// Saves the photo's words - its alt text, caption, and credit - and its focal point, if it is still the version the

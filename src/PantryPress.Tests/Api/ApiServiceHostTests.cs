@@ -139,6 +139,7 @@ public sealed class ApiServiceHostTests
                 "/api/v1/sites/{siteSlug}/media",
                 "/api/v1/sites/{siteSlug}/media/storage",
                 "/api/v1/sites/{siteSlug}/media/{mediaId}",
+                "/api/v1/sites/{siteSlug}/media/{mediaId}/preview",
                 "/api/v1/sites/{siteSlug}/members",
                 "/api/v1/sites/{siteSlug}/members/{memberId}",
                 "/api/v1/sites/{siteSlug}/members/{memberId}/role",

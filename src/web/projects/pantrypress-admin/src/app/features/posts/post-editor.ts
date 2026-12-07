@@ -42,6 +42,7 @@ import {
   POST_NOT_FOUND_CODE,
   type PostAuthor,
   type PostDetail,
+  type PostImage,
   type PostPutBackAddress,
   type PostTerm,
   type PostTermKind,
@@ -57,6 +58,7 @@ import { PostHistory, type VersionChoice } from './history/post-history';
 import { PostAutosave, RESTORE_TAKEN, type VersionRestore } from './post-autosave';
 import { EMPTY_FIELDS, type PostField, type PostFields, POST_LIMITS } from './post-form';
 import { PostPublishPanel } from './publish/post-publish-panel';
+import { PostImagePick } from './post-image-pick';
 import { isMissed, type ItemTarget, statusPill } from './publish/publish-panel-state';
 
 /** How often the screen looks at the time, so a schedule that passes while it is open is seen. */
@@ -155,6 +157,7 @@ type Writers =
     PpTextarea,
     PpTextField,
     PostHistory,
+    PostImagePick,
     PostPublishPanel,
     ReactiveFormsModule,
     RouterLink,
@@ -254,6 +257,9 @@ export class PostEditor {
     seoTitle: new FormControl('', { nonNullable: true }),
     metaDescription: new FormControl('', { nonNullable: true }),
     canonicalUrl: new FormControl('', { nonNullable: true }),
+    // A post's own images (PP6.1b, PP6.9): a photo and the post's words for it, or none.
+    featuredImage: new FormControl<PostImage | null>(null),
+    pinnableImage: new FormControl<PostImage | null>(null),
     categoryIds: new FormControl<readonly string[]>([], { nonNullable: true }),
     tagIds: new FormControl<readonly string[]>([], { nonNullable: true }),
   });
@@ -1037,9 +1043,6 @@ export class PostEditor {
       categoryIds: [...raw.categoryIds],
       tagIds: [...raw.tagIds],
       body: body ?? this.fields().body,
-      // No box holds them yet (PP6.1b): they go back as the post holds them.
-      featuredImage: this.fields().featuredImage,
-      pinnableImage: this.fields().pinnableImage,
     };
     this.fields.set(fields);
     untracked(this.autosave)?.edit(fields);
@@ -1161,6 +1164,8 @@ export class PostEditor {
         seoTitle: fields.seoTitle,
         metaDescription: fields.metaDescription,
         canonicalUrl: fields.canonicalUrl,
+        featuredImage: fields.featuredImage,
+        pinnableImage: fields.pinnableImage,
         categoryIds: [...fields.categoryIds],
         tagIds: [...fields.tagIds],
       },
@@ -1177,6 +1182,8 @@ export class PostEditor {
       this.form.controls.categoryIds,
       this.form.controls.tagIds,
       this.form.controls.authorId,
+      this.form.controls.featuredImage,
+      this.form.controls.pinnableImage,
     ]) {
       if (locked && control.enabled) {
         control.disable({ emitEvent: false });

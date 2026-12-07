@@ -147,6 +147,7 @@ internal sealed class TwoSiteHarness : IAsyncDisposable
                 ["RateLimits:PhotoReadsPerAccountPerMinute"] = "100000",
                 ["RateLimits:PhotoChangesPerAccountPerMinute"] = "100000",
                 ["RateLimits:PhotoDeletesPerAccountPerMinute"] = "100000",
+                ["RateLimits:PhotoPreviewsPerAccountPerMinute"] = "100000",
                 ["Sites:UnconfirmedAccountSiteLimit"] = "100000",
             };
             foreach (var (key, value) in apiSettings ?? new Dictionary<string, string?>())

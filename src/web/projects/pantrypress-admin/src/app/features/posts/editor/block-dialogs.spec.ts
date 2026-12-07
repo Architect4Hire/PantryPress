@@ -118,7 +118,12 @@ beforeEach(() => {
 afterEach(() => restore.forEach((undo) => undo()));
 
 async function mount(
-  options: { document?: BlockDocument | null; photos?: readonly MediaItem[] } = {},
+  options: {
+    document?: BlockDocument | null;
+    photos?: readonly MediaItem[];
+    /** Pages the library answers in turn, by the cursor asked with; `photos` is one page when not given. */
+    pages?: Readonly<Record<string, { items: readonly MediaItem[]; nextCursor: string | null }>>;
+  } = {},
 ) {
   let made: Editor | null = null;
   const real: CreateBlockEditor = (editorOptions) => {
@@ -134,7 +139,15 @@ async function mount(
       {
         provide: MEDIA_LIBRARY,
         useValue: {
-          list: () => Promise.resolve({ ok: true, status: 200, value: options.photos ?? PHOTOS }),
+          list: (_slug: string, cursor?: string | null) =>
+            Promise.resolve({
+              ok: true,
+              status: 200,
+              value: options.pages?.[cursor ?? 'first'] ?? {
+                items: options.photos ?? PHOTOS,
+                nextCursor: null,
+              },
+            }),
         },
       },
     ],
@@ -202,12 +215,64 @@ describe('photo and gallery blocks (PP5.8)', () => {
     });
   });
 
-  it('says there are no photos yet, and offers nothing to add', async () => {
+  // PP6.9: each photo is shown with its picture, a page at a time, and a photo's own words are offered when it is chosen -
+  // never over words already typed.
+  it("shows the library's pictures a page at a time and offers a photo's own words", async () => {
+    const { insert, openDialog, settle, button, last } = await mount({
+      pages: {
+        first: {
+          items: [{ ...PHOTOS[0], altText: 'A pie cooling', previewUrl: '/api/v1/p1.jpg' }],
+          nextCursor: 'page-2',
+        },
+        'page-2': {
+          items: [
+            { ...PHOTOS[0], altText: 'A pie cooling', previewUrl: '/api/v1/p1.jpg' },
+            { ...PHOTOS[1], altText: null, previewUrl: '/api/v1/p2.jpg' },
+          ],
+          nextCursor: null,
+        },
+      },
+    });
+    await insert('Photo');
+    const dialog = openDialog()!;
+    expect(
+      [...dialog.querySelectorAll('.tiles img')].map((img) => img.getAttribute('src')),
+    ).toEqual(['/api/v1/p1.jpg']);
+    expect(dialog.querySelector('.tiles img')?.getAttribute('alt')).toBe('');
+
+    button('Show more photos', dialog).click();
+    await settle();
+    // A photo the list moved onto the next page is shown once.
+    expect(dialog.querySelectorAll('.tiles li').length).toBe(2);
+    expect(() => button('Show more photos', dialog)).toThrow();
+
+    choose(dialog, 'Pie on a rack');
+    await settle();
+    expect(dialog.querySelector('textarea')!.value).toBe('A pie cooling');
+    typeInto(dialog.querySelector('textarea')!, 'My own words');
+    choose(dialog, 'Sliced apples');
+    await settle();
+    expect(dialog.querySelector('textarea')!.value).toBe('My own words');
+    expect(
+      await axe
+        .run(dialog, { rules: { 'color-contrast': { enabled: false } } })
+        .then((r) => r.violations),
+    ).toEqual([]);
+    button('Add photo', dialog).click();
+    await settle();
+
+    expect(last()[0]).toEqual({ type: 'image', attrs: { mediaId: 'p2', alt: 'My own words' } });
+  });
+
+  it('says there are no photos ready yet, offers the library, and nothing to add', async () => {
     const { insert, openDialog, button } = await mount({ photos: [] });
     await insert('Photo');
     const dialog = openDialog()!;
 
-    expect(dialog.textContent).toContain('No photos yet');
+    expect(dialog.textContent).toContain('No photos ready yet');
+    const library = dialog.querySelector<HTMLAnchorElement>('a[target="_blank"]');
+    expect(library?.textContent?.trim()).toBe('Open your photos in a new tab');
+    expect(library?.getAttribute('rel')).toBe('noopener');
     expect(() => button('Add photo', dialog)).toThrow();
     expect(
       await axe

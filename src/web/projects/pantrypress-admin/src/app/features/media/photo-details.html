@@ -1,0 +1,208 @@
+<pp-drawer [(open)]="open" [heading]="heading()">
+  @if (base(); as photo) {
+    <div class="details">
+      <div class="standing">
+        @if (state(); as state) {
+          <pp-status-pill [tone]="state.tone">{{ state.label }}</pp-status-pill>
+        }
+        @if (canChange() && locked() === null) {
+          <pp-save-status [state]="saveState()" [detail]="saveDetail()" />
+        }
+      </div>
+
+      @if (state(); as state) {
+        @if (state.message) {
+          <pp-notice
+            [tone]="
+              state.tone === 'danger' ? 'danger' : state.tone === 'warning' ? 'warning' : 'info'
+            "
+          >
+            <p class="text">{{ state.message }}</p>
+          </pp-notice>
+        }
+      }
+
+      @if (conflict()) {
+        <pp-notice tone="warning" heading="This photo was changed somewhere else" announce>
+          <p class="text">
+            Its words were saved from another tab or by someone else since you started. Keep yours,
+            or use the newer ones.
+          </p>
+          <div class="choices">
+            <button pp-button size="sm" variant="primary" (click)="keepMine()">
+              Keep my words
+            </button>
+            <button pp-button size="sm" (click)="takeNewer()">Use the newer words</button>
+          </div>
+        </pp-notice>
+      }
+
+      @if (locked(); as locked) {
+        <pp-notice tone="info" announce>
+          <p class="text">{{ locked }}</p>
+        </pp-notice>
+      } @else if (!canChange()) {
+        <p class="note">Only an editor or owner can change a photo someone else uploaded.</p>
+      }
+
+      @if (photo.status === 'ready') {
+        <section class="part" aria-labelledby="photo-subject-heading">
+          <h3 class="part-heading" id="photo-subject-heading">Subject</h3>
+          <p class="note">
+            Where the photo's subject is. When the photo is cropped - for Pinterest, for one - the
+            crop keeps it in view, so moving it changes what readers are sent.
+          </p>
+          <ppa-focal-point
+            [src]="previewUrl()"
+            [alt]="form.controls.altText.value"
+            [x]="focal().x"
+            [y]="focal().y"
+            [size]="
+              photo.width !== null && photo.height !== null
+                ? { width: photo.width, height: photo.height }
+                : null
+            "
+            [disabled]="readonly()"
+            (pointChange)="moveFocus($event)"
+            (pictureFailed)="pictureFailed.emit(photo.id)"
+          />
+          @if (canPutBack()) {
+            <div class="choices">
+              <button pp-button size="sm" variant="quiet" (click)="putSubjectBack()">
+                Put the subject back where it was
+              </button>
+            </div>
+          }
+        </section>
+      }
+
+      <section class="part" aria-labelledby="photo-words-heading">
+        <h3 class="part-heading" id="photo-words-heading">Words</h3>
+        <form class="words" [formGroup]="form" (submit)="$event.preventDefault()">
+          <pp-field
+            label="Description"
+            [hint]="altHint"
+            [error]="fieldErrors()['altText']"
+            optional
+          >
+            <textarea
+              pp-textarea
+              rows="3"
+              formControlName="altText"
+              [readonly]="readonly()"
+              [attr.maxlength]="limits.maxAltTextLength"
+            ></textarea>
+          </pp-field>
+          <pp-field
+            label="Caption"
+            hint="Words shown under the photo, where a post shows them."
+            [error]="fieldErrors()['caption']"
+            optional
+          >
+            <textarea
+              pp-textarea
+              rows="2"
+              formControlName="caption"
+              [readonly]="readonly()"
+              [attr.maxlength]="limits.maxCaptionLength"
+            ></textarea>
+          </pp-field>
+          <pp-field
+            label="Credit"
+            hint="Who took the photo, or where it's from."
+            [error]="fieldErrors()['credit']"
+            optional
+          >
+            <input
+              pp-text-field
+              formControlName="credit"
+              [readonly]="readonly()"
+              [attr.maxlength]="limits.maxCreditLength"
+            />
+          </pp-field>
+        </form>
+      </section>
+
+      <section class="part" aria-labelledby="photo-facts-heading">
+        <h3 class="part-heading" id="photo-facts-heading">About this photo</h3>
+        <dl class="facts">
+          @for (fact of facts(); track fact.term) {
+            <div class="fact">
+              <dt>{{ fact.term }}</dt>
+              <dd>{{ fact.value }}</dd>
+            </div>
+          }
+        </dl>
+      </section>
+    </div>
+  }
+
+  <div ppDialogActions class="actions">
+    @if (canChange() && base()) {
+      <button pp-button variant="danger" (click)="askDelete()">Delete photo</button>
+    }
+    <button pp-button (click)="open.set(false)">Done</button>
+  </div>
+</pp-drawer>
+
+<pp-dialog
+  [open]="confirmOpen()"
+  (openChange)="confirmOpen.set($event)"
+  [heading]="removal().kind === 'in-use' ? 'This photo is still used' : 'Delete this photo?'"
+  kind="alert"
+>
+  @switch (removal().kind) {
+    @case ('in-use') {
+      @if (removal(); as removal) {
+        @if (removal.kind === 'in-use') {
+          <p class="text">
+            Nothing was deleted. Take the photo out of each of these posts, then delete it.
+          </p>
+          <ul class="uses">
+            @for (use of removal.uses; track $index) {
+              <li class="use">
+                @if (postLink(use); as link) {
+                  <a [routerLink]="link" (click)="confirmOpen.set(false); open.set(false)">
+                    {{ use.title || 'Untitled post' }}
+                  </a>
+                } @else {
+                  <span>A post you can't open</span>
+                }
+                <span class="where">
+                  {{ placesInWords(use.places) }}{{ use.inTrash ? ' (in the trash)' : '' }}
+                </span>
+              </li>
+            }
+          </ul>
+        }
+      }
+    }
+    @default {
+      <p class="text">
+        It's deleted for good, and can't be put back. A photo a post still uses won't be deleted.
+      </p>
+    }
+  }
+  <div ppDialogActions class="actions">
+    @if (removal().kind === 'in-use') {
+      <button pp-button variant="primary" (click)="confirmOpen.set(false)">OK</button>
+    } @else {
+      <button
+        pp-button
+        ppInitialFocus
+        [disabled]="removal().kind === 'deleting'"
+        (click)="confirmOpen.set(false)"
+      >
+        Cancel
+      </button>
+      <button
+        pp-button
+        variant="danger"
+        [busy]="removal().kind === 'deleting'"
+        (click)="confirmDelete()"
+      >
+        Delete photo
+      </button>
+    }
+  </div>
+</pp-dialog>

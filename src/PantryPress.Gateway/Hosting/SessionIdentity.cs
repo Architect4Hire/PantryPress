@@ -104,6 +104,20 @@ internal static class SessionIdentity
             // Every header the gateway owns comes off here, whether it acts on it or not, so none can reach a
             // browser - including one added to the list later.
             var response = transform.HttpContext.Response;
+
+            // An answer that sets or clears a cookie is nobody else's (gateway.md, "Caching"), whatever the API said it
+            // may be kept for: the API's own answers are no-store but one (PP6.9a's photo preview, private and
+            // revalidated), and a session renewal or a sign-out is written as the answer starts, so the check is made
+            // then, as the gateway's own files make it (AdminApp).
+            response.OnStarting(() =>
+            {
+                if (response.Headers.SetCookie.Count > 0)
+                {
+                    response.Headers.CacheControl = AdminApp.PersonalCacheControl;
+                }
+
+                return Task.CompletedTask;
+            });
             var owned = SessionHeaders.Response.ToDictionary(
                 header => header,
                 header => Take(response, header),

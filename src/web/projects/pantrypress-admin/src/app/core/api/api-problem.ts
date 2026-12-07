@@ -16,7 +16,24 @@ export interface ApiProblem {
   readonly retryAfter?: number;
   /** The server's trace id, for a report to support. */
   readonly traceId?: string;
+  /**
+   * The problem's own members beyond the standard ones, as sent: a refused photo delete's `uses` (PP6.9). A caller that
+   * reads one checks its shape itself. Absent when there are none.
+   */
+  readonly extensions?: Readonly<Record<string, unknown>>;
 }
+
+// RFC 9457's members and the servers' own shared ones; anything else a problem carries is its extension.
+const STANDARD_MEMBERS = new Set([
+  'type',
+  'title',
+  'status',
+  'detail',
+  'instance',
+  'code',
+  'errors',
+  'traceId',
+]);
 
 /** What every call answers: the value, or the problem. Expected failures are values here, never exceptions. */
 export type ApiResult<T> =
@@ -61,6 +78,9 @@ export function readProblem(
 
   const errors = readErrors(body['errors']);
   const title = body['title'];
+  const extensions = Object.fromEntries(
+    Object.entries(body).filter(([name]) => !STANDARD_MEMBERS.has(name)),
+  );
   return {
     status,
     code: body['code'],
@@ -68,6 +88,7 @@ export function readProblem(
     ...(errors === undefined ? {} : { errors }),
     ...(retryAfter === undefined ? {} : { retryAfter }),
     ...(typeof traceId === 'string' ? { traceId } : {}),
+    ...(Object.keys(extensions).length === 0 ? {} : { extensions }),
   };
 }
 

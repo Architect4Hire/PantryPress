@@ -88,6 +88,16 @@ Applies to admin API, public site API, and publishing API.
   names the photo, its id and title only when the caller may open the post. That member is a facade error's extension
   (`Error.Extensions`), written into the problem document under its own camelCase name; no extension may take a member
   RFC 9457 or this API already defines.
+- **A photo's preview (PP6.9a)** is `GET .../media/{mediaId}/preview`, every member's, on an allowance of its own
+  (`media-preview`): the admin API's one answer that is not JSON and not `no-store`. Its 200 is `image/jpeg` - one of the
+  files made for readers, never the upload - declared as a binary string, with a strong `ETag` and `Cache-Control: private,
+  no-cache`: the browser keeps it and asks again with `If-None-Match` each time, so the site policy and the photo's status
+  are decided on every showing, and a copy still good is a 304 with nothing read. A day's lifetime was declined in review,
+  because a copy would outlive a sign-out, a removal, or a suspension. `photo-preview-not-ready` (404) is a photo of this
+  site with nothing to show - read the photo to know whether to ask again; `photo-preview-unavailable` (503, `Retry-After`)
+  is the store away, its own code because `photo-storage-unavailable` means an upload kept nothing. Every declared 503
+  documents `Retry-After`. An answer that sets or clears a cookie on its way through the gateway is `no-cache, no-store`
+  whatever the API said (gateway.md).
 - Dates are UTC ISO 8601; the site time zone is applied only for display and scheduling.
 - Enums serialize as kebab-case strings, by member name; a member whose name the rule would break says its own wire name
   (`MediaType.WebP` is `webp`, not `web-p`).

@@ -73,7 +73,7 @@ the same commit, and the rule file only when an invariant itself changes.
   route names a site after `sites/` by anything but a required `{siteSlug}` - another value, a literal, or an
   optional slug. Only the policy's handler asks the decision (PP2.14).
 - Every signed-in request to a `{siteSlug}` route is counted per account before the policy looks the caller up
-  (`RateLimits:SiteLookupsPerAccountPerMinute`, 600 since PP4.11), so a refused lookup - a database read whatever it answers - is
+  (`RateLimits:SiteLookupsPerAccountPerMinute`, kept above the sum of the site routes' own allowances; `ApiRateLimitOptions` says the sum), so a refused lookup - a database read whatever it answers - is
   bounded too; each route's own allowance counts only what the policy lets in (PP2.14).
 - Membership lookups are cached for one request only, keyed by account and slug, and never across requests.
 - An Editor is offered the site's active members to name on a post, and an Author themself, as ids and names alone

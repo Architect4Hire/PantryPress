@@ -78,6 +78,8 @@ async function standIn(page: Page, options: { takenOnPutBack?: boolean } = {}) {
     seoTitle: null,
     metaDescription: null,
     canonicalUrl: null,
+    featuredImage: null,
+    pinnableImage: null,
     reviewNote: null,
     categories: [],
     tags: [],

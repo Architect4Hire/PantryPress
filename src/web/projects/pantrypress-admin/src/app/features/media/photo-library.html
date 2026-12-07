@@ -1,0 +1,188 @@
+<pp-page-header
+  heading="Photos"
+  description="Every photo on this site, newest first. Photos are checked and prepared before a post can use them."
+/>
+
+<section class="upload" aria-labelledby="photo-upload-heading">
+  <h2 class="section-heading" id="photo-upload-heading">Add photos</h2>
+  <pp-uploader
+    label="Upload photos"
+    variant="primary"
+    hint="JPEG, PNG, WebP, or HEIC, up to 20 MB each."
+    acceptText="a JPEG, PNG, WebP, or HEIC photo"
+    itemsLabel="Photos being added"
+    [accept]="accept"
+    [maxBytes]="limits.maxUploadBytes"
+    [items]="uploads.items()"
+    (filesChosen)="picked($event)"
+    (retry)="uploads.retry($event)"
+    (remove)="uploads.remove($event)"
+  />
+
+  @if (uploads.items().length > 0 && !uploads.busy()) {
+    <div class="finished">
+      <button pp-button size="sm" variant="quiet" (click)="uploads.clearFinished()">
+        Clear the list
+      </button>
+    </div>
+  }
+
+  @if (refused().length > 0) {
+    <pp-notice
+      tone="warning"
+      [heading]="
+        refused().length === 1
+          ? '1 photo won’t be uploaded'
+          : refused().length + ' photos won’t be uploaded'
+      "
+      dismissible
+      (dismissed)="dismissRefused()"
+    >
+      <ul class="reasons">
+        @for (refusal of refused(); track $index) {
+          <li>{{ refusal.name }}: {{ refusal.reason }}</li>
+        }
+      </ul>
+      @if (refusedForRoom()) {
+        <p class="text">
+          Delete photos you no longer need to make room. A photo that couldn't be used takes no
+          room.
+        </p>
+      }
+    </pp-notice>
+  }
+
+  <div class="storage">
+    @switch (storage().kind) {
+      @case ('ready') {
+        <pp-progress label="Photo storage" [value]="storagePercent()" />
+        <p class="storage-words">{{ storageWords() }}</p>
+        @if (overLimit()) {
+          <pp-notice tone="warning">
+            <p class="text">
+              Your photo storage is full. Every photo you have still works; to add more, delete
+              photos you no longer need.
+            </p>
+          </pp-notice>
+        }
+      }
+      @case ('failed') {
+        <pp-notice tone="info">
+          <p class="text">
+            How much storage your photos use can't be shown right now. You can still upload.
+          </p>
+          <button pp-button size="sm" (click)="retryStorage()">Try again</button>
+        </pp-notice>
+      }
+    }
+  </div>
+</section>
+
+<pp-list
+  label="Photos"
+  [status]="status()"
+  [empty]="items().length === 0 && status() === 'ready'"
+  [resultsText]="resultsText()"
+  loadingText="Loading photos"
+  errorText="Your photos couldn't be loaded. Check your connection and try again."
+  [page]="page()"
+  [hasPrevious]="page() > 1"
+  [hasNext]="nextCursor() !== null"
+  (pageChange)="turn($event)"
+  (retry)="reload()"
+>
+  <div ppListFilters class="filters">
+    <pp-field label="Show">
+      <select pp-select (change)="chooseStatus($event)">
+        @for (choice of statusChoices; track choice.value) {
+          <option [value]="choice.value" [selected]="filters().status === choice.value">
+            {{ choice.label }}
+          </option>
+        }
+      </select>
+    </pp-field>
+    <pp-switch
+      label="Only photos I uploaded"
+      [checked]="filters().mine"
+      (checkedChange)="chooseMine($event)"
+    />
+  </div>
+
+  <ul class="grid">
+    @for (photo of items(); track photo.id) {
+      @let state = stateOf(photo);
+      <li class="photo">
+        <button type="button" class="open" (click)="openPhoto(photo)">
+          <span class="picture" aria-hidden="true">
+            @if (previewOf(photo); as src) {
+              <img
+                [src]="src"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                (error)="pictureFailed(photo.id)"
+              />
+            }
+          </span>
+          <span class="name">{{ photo.fileName }}</span>
+          <span class="standing">
+            <pp-status-pill [tone]="state.tone">{{ state.label }}</pp-status-pill>
+          </span>
+        </button>
+        @if (state.message && !state.waiting) {
+          <p class="message">{{ state.message }}</p>
+        }
+      </li>
+    }
+  </ul>
+
+  @if (narrowed()) {
+    <pp-empty-state
+      ppListEmpty
+      heading="No photos match"
+      description="Try showing all photos, or everyone's."
+      [level]="2"
+    >
+      <button pp-button (click)="clear()">Show all photos</button>
+    </pp-empty-state>
+  } @else {
+    <pp-empty-state
+      ppListEmpty
+      heading="No photos yet"
+      description="Upload photos to use them in your posts. They're checked and prepared first, which takes a moment."
+      [level]="2"
+    />
+  }
+</pp-list>
+
+@if (slug(); as slug) {
+  <ppa-photo-details
+    [open]="detailsOpen()"
+    (openChange)="detailsClosed($event)"
+    [photo]="chosenPhoto()"
+    [siteSlug]="slug"
+    [canChange]="canChange(chosenPhoto())"
+    [now]="now()"
+    [pictureMissing]="chosenMissing()"
+    [locale]="site()?.locale ?? null"
+    [timeZone]="site()?.timeZone ?? null"
+    (changed)="photoChanged($event)"
+    (deleted)="photoDeleted($event)"
+    (pictureFailed)="pictureFailed($event)"
+  />
+}
+
+<pp-dialog
+  [open]="leaving()"
+  (openChange)="leaveClosed($event)"
+  heading="Leave Photos?"
+  kind="alert"
+>
+  <p class="text">{{ leaveWords() }}</p>
+  <div ppDialogActions class="leave-actions">
+    <button pp-button variant="primary" ppInitialFocus (click)="answer(false)">
+      Stay on this page
+    </button>
+    <button pp-button (click)="answer(true)">Leave anyway</button>
+  </div>
+</pp-dialog>

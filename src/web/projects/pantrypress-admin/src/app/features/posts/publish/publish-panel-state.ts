@@ -123,6 +123,10 @@ const BOXES: readonly PostField[] = [
   'seoTitle',
   'metaDescription',
   'canonicalUrl',
+  // The post's own images (PP6.9): `featuredImage` (featured-image-missing), and `featuredImage.alt`, `…mediaId`, and the
+  // same of `pinnableImage` (photo-unavailable, placeholder-left) - each the image's box, or its choose button.
+  'featuredImage',
+  'pinnableImage',
 ];
 
 /**
@@ -165,6 +169,8 @@ const BOX_WORDS: Readonly<Partial<Record<PostField, string>>> = {
   seoTitle: 'Search title',
   metaDescription: 'Search description',
   canonicalUrl: 'Original address',
+  featuredImage: 'Featured image',
+  pinnableImage: 'Pinterest image',
 };
 
 /** A place in words, so two items that read the same are told apart. */

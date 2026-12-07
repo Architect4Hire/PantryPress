@@ -19,4 +19,5 @@ export const SITE_SECTIONS: readonly SiteSection[] = [
   { label: 'Overview', path: [], icon: 'overview' },
   { label: 'Posts', path: ['posts'], icon: 'posts' },
   { label: 'Recipes', path: ['recipes'], icon: 'recipes' },
+  { label: 'Photos', path: ['media'], icon: 'media' },
 ];

@@ -65,6 +65,28 @@ public static class MediaErrors
         "photo-not-yours",
         "Only an editor or owner can change a photo someone else uploaded.");
 
+    /// <summary>
+    /// The photo is the site's, and there is nothing to show of it yet (PP6.9a): it is still being checked or prepared, it was
+    /// refused, or it is ready and the files readers are sent were not made - not yet, or never (its <c>problem</c> says when
+    /// that is so). Told only for a photo of this site, so it says nothing the library does not already.
+    /// </summary>
+    public static readonly Error PhotoPreviewNotReady = new(
+        ErrorKind.NotFound,
+        "photo-preview-not-ready",
+        "This photo can't be shown.");
+
+    /// <summary>
+    /// The photo store could not be read just now (PP6.9a), so the photo's preview could not be shown. Nothing about the photo
+    /// changed; trying again shortly is the remedy, so the answer says when.
+    /// </summary>
+    public static readonly Error PhotoPreviewUnavailable = new(
+        ErrorKind.Unavailable,
+        "photo-preview-unavailable",
+        "We couldn't show this photo just now. Please try again in a moment.")
+    {
+        RetryAfter = TimeSpan.FromSeconds(30),
+    };
+
     /// <summary>The photo was changed since the caller read it (PP6.6): nothing was saved, never last-write-wins.</summary>
     public static readonly Error PhotoChanged = new(
         ErrorKind.Conflict,

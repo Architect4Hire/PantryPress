@@ -140,16 +140,19 @@ describe('the post form (PP5.11)', () => {
     });
   });
 
-  // PP6.1b: the images have no box yet, so a refusal of one is listed apart rather than put in a slot nothing shows.
-  it('lists a refused image apart until the images have a box', () => {
+  // PP6.9: each image has a box of its own now, so a refusal of its photo or its words goes beside it.
+  it('puts a refused image beside that image', () => {
     expect(
       placeErrors({
         'content.featuredImage.mediaId': ["This photo isn't one this blog can use."],
         'pinnableImage.alt': ['Keep the description on one line.'],
       }),
     ).toEqual({
-      slots: {},
-      elsewhere: ["This photo isn't one this blog can use.", 'Keep the description on one line.'],
+      slots: {
+        featuredImage: "This photo isn't one this blog can use.",
+        pinnableImage: 'Keep the description on one line.',
+      },
+      elsewhere: [],
     });
   });
 

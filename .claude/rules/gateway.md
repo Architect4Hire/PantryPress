@@ -16,7 +16,8 @@ hosts. Locally it is `localhost`, with a catch-all to the admin dev server.
   `SIGNED_IN_REDIRECT_PATHS` (test). Outside Development the gateway serves the build itself and refuses to start
   without it or on a document with inline script.
 - **Caching.** Every HTML answer is `no-cache`; only fingerprinted files are immutable; an answer that sets or clears a
-  cookie is `no-cache, no-store`. No price or account data in a prerendered page.
+  cookie is `no-cache, no-store` - its own files and forwarded API answers alike (PP6.9a: the preview is the API's one
+  answer a browser keeps). No price or account data in a prerendered page.
 - **Header hygiene.** `Forwarded`, every `X-Forwarded-*`, the Front Door family, and the rewriting proxies' originals
   are stripped from every inbound request. The trusted-proxy step runs ahead of that, believing only `Edge:TrustedProxies`
   peers; a deployed host refuses to start unless it names a peer or sets `TrustNobody`. The proxy sets its own with

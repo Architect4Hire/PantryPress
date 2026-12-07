@@ -68,6 +68,23 @@ internal sealed class InMemoryMediaPublic : IMediaPublic
         return Task.FromResult<IReadOnlyCollection<string>>([.. NamesIn(site, folder)]);
     }
 
+    /// <summary>How many openings from now on fail as the store's own failure does (PP6.9a).</summary>
+    public int FailOpens { get; set; }
+
+    public Task<Stream?> OpenAsync(SiteId site, string folder, string variant, CancellationToken cancellationToken)
+    {
+        if (FailOpens > 0)
+        {
+            FailOpens--;
+            throw new MediaStorageUnavailableException();
+        }
+
+        return Task.FromResult<Stream?>(
+            _files.TryGetValue(MediaDerivatives.BlobName(site, folder, variant), out var kept)
+                ? new MemoryStream(kept.Content, writable: false)
+                : null);
+    }
+
     public async Task<FileWrite> KeepAsync(
         SiteId site,
         string folder,

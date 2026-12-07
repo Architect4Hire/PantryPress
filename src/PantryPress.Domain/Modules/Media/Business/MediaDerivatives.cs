@@ -173,6 +173,27 @@ internal static class MediaDerivatives
         return variants;
     }
 
+    /// <summary>
+    /// The width the library previews a photo at (PP6.9a): a phone's row of photos at twice its size, and the focal point's
+    /// picture in the photo's details. Never a file of its own: the preview is one of the files <see cref="Plan"/> already
+    /// makes, so showing a photo to its blogger costs nothing to make and nothing to keep.
+    /// </summary>
+    public const int PreviewWidth = 640;
+
+    /// <summary>
+    /// Which of <see cref="Plan"/>'s files the library previews a photo <paramref name="width"/> pixels wide by (PP6.9a): the
+    /// JPEG, which every browser reads, at the first width of its ladder that is at least <see cref="PreviewWidth"/>, or at
+    /// its own width when it is narrower - never a width the plan does not make. Its name depends on the width alone, never
+    /// the focal point, so it is the same file for as long as the photo is the same.
+    /// </summary>
+    public static string PreviewName(int width)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        var ladder = Ladder(width);
+        var step = ladder.Find(w => w >= PreviewWidth);
+        return Name(DerivativeFormat.Jpeg, step == 0 ? ladder[^1] : step);
+    }
+
     /// <summary>The 2:3 region of a photo that a pin is cropped from: the largest there is, holding the focal point.</summary>
     public static CropBox PinCrop(int width, int height, short focalX, short focalY)
     {

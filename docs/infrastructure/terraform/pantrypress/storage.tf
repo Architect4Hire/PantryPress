@@ -106,13 +106,15 @@ resource "azurerm_storage_management_policy" "pantrypress" {
 
 locals {
   # Each app reaches only the containers it works in (PP6.2 narrowed ApiService and the Site API; PP6.3 the Worker, once its
-  # work was known): ApiService writes uploads into staging, the Site API only reads page data, and the Worker reads and
+  # work was known): ApiService writes uploads into staging and reads one file readers are sent as a photo's preview in the
+  # library (PP6.9a, read only), the Site API only reads page data, and the Worker reads and
   # tidies staging, keeps the originals (PP6.3), reads them into their normalized copies (PP6.4), makes from those copies what
 # readers are sent (PP6.5), and will write page data (PP7). The key rings are
   # assigned below. No role here can read or write a blob's tags: Storage Blob Data Contributor and Reader have no tag
   # permission, and the blob data owner role is never assigned, so Defender's scan result cannot be written by any app.
   blob_container_access = {
     apiservice-media-staging = { app = "apiservice", container = "media-staging", role = "Storage Blob Data Contributor" }
+    apiservice-media-public  = { app = "apiservice", container = "media-public", role = "Storage Blob Data Reader" }
     site-pagedata            = { app = "site", container = "pagedata", role = "Storage Blob Data Reader" }
     worker-media-staging     = { app = "worker", container = "media-staging", role = "Storage Blob Data Contributor" }
     worker-media-originals   = { app = "worker", container = "media-originals", role = "Storage Blob Data Contributor" }

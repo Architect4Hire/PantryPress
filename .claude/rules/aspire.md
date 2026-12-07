@@ -8,7 +8,7 @@
   through the host map in Redis, reading the database only on a miss. ApiService references Redis too, because creating a
   site refreshes the map. Both connect through `AddCacheConnection` (ServiceDefaults), which never waits for Redis and adds
   no readiness check for it: each host carries on without the cache. ApiService and the Worker reference `blobs` and wait
-  for it, and nothing else does: ApiService stages photo uploads in `media-staging` (PP6.2), and the Worker runs the
+  for it, and nothing else does: ApiService stages photo uploads in `media-staging` (PP6.2) and reads the library's previews from `media-public` (PP6.9a, read only), and the Worker runs the
   malware scan gate, reading staging and keeping originals in `media-originals` (PP6.3), then reads each original into its
   normalized copy in `media-normalized` (PP6.4), then makes from that copy what readers are sent in `media-public` (PP6.5).
   The AppHost declares the four containers (`AddBlobContainer`) so the

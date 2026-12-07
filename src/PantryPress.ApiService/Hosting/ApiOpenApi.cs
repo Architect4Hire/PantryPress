@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using PantryPress.ApiService.Http;
 using PantryPress.Domain.Managers.Idempotency;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Sites.Contracts;
 using PantryPress.ServiceDefaults.EdgeHardening;
@@ -173,6 +174,61 @@ internal static class ApiOpenApi
                                 Description = "Seconds to wait before trying again.",
                                 Schema = new OpenApiSchema { Type = JsonSchemaType.Integer },
                             };
+                        }
+
+                        // A store that is away says when to come back too (PP6.2, PP6.9a), as a 429 does.
+                        if (operation.Responses?.TryGetValue("503", out var away) is true && away is OpenApiResponse unavailable)
+                        {
+                            unavailable.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                            unavailable.Headers["Retry-After"] = new OpenApiHeader
+                            {
+                                Description = "Seconds to wait before trying again.",
+                                Schema = new OpenApiSchema { Type = JsonSchemaType.Integer },
+                            };
+                        }
+
+                        // A photo's preview (PP6.9a) is the one answer a browser keeps, and asks about again each time.
+                        if (metadata.OfType<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+                                .Any(a => a.PolicyName == ApiRateLimits.PhotoPreview)
+                            && operation.Responses is { } previewAnswers)
+                        {
+                            foreach (var (status, words) in new[]
+                            {
+                                ("200", "The photo's preview, a JPEG."),
+                                ("304", "The copy the browser holds, named by If-None-Match, is still the photo's preview and may still be shown."),
+                            })
+                            {
+                                if (previewAnswers.TryGetValue(status, out var found) && found is OpenApiResponse shown)
+                                {
+                                    shown.Description = words;
+
+                                    // The file's own bytes, as a binary string, which no response type can declare.
+                                    if (status == "200")
+                                    {
+                                        shown.Content = new Dictionary<string, OpenApiMediaType>
+                                        {
+                                            [MediaPreview.Jpeg] = new OpenApiMediaType
+                                            {
+                                                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
+                                            },
+                                        };
+                                    }
+
+                                    shown.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                                    shown.Headers["ETag"] = new OpenApiHeader
+                                    {
+                                        Description = "Names this preview; send it back as If-None-Match.",
+                                        Required = true,
+                                        Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                                    };
+                                    shown.Headers["Cache-Control"] = new OpenApiHeader
+                                    {
+                                        Description = "private, no-cache: kept by this browser alone, and asked about again each time.",
+                                        Required = true,
+                                        Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                                    };
+                                }
+                            }
                         }
 
                         // A created thing says where it is read (PP2.10); every one has a route to be read at (PP6.6).

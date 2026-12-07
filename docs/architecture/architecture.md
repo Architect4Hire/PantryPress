@@ -514,7 +514,7 @@ erDiagram
 | Azure Managed Redis (own) | Warm page data, `SiteHost` map, rate-limit counters | Always keyed with site ID; not the source of truth |
 | Blob `pagedata` (private) | Versioned page data `pp-pagedata/{siteId}/{version}/` | Reproducible from published revisions |
 | Blob `media-originals` (private) | Immutable uploads after scanning | Never served; every derivative is made from the normalized copy, which carries no metadata at all |
-| Blob `media-public` | Derivatives `media-public/{siteId}/{folder}/{variant}`, the folder a digest of the site, the photo's id, the original's SHA-256 and the derivative spec version (PP6.5) | Served only through Front Door (O-04); private until then |
+| Blob `media-public` | Derivatives `media-public/{siteId}/{folder}/{variant}`, the folder a digest of the site, the photo's id, the original's SHA-256 and the derivative spec version (PP6.5) | Served only through Front Door (O-04); private until then, but for the admin library's previews, which ApiService reads (PP6.9a) |
 | Key Vault (own) | Secrets, certificates | Managed identities only |
 
 Reader personal data is encrypted at rest and minimized. Analytics raw events are discarded within 48 hours.

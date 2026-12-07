@@ -67,6 +67,8 @@ function startingPost(changes: Record<string, unknown> = {}) {
     seoTitle: null,
     metaDescription: 'A pie from [[town]].',
     canonicalUrl: null,
+    featuredImage: null,
+    pinnableImage: null,
     status: 'draft',
     scheduledAt: null,
     firstPublishedAt: null,

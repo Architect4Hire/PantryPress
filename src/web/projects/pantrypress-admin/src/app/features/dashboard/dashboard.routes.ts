@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { unsavedNameGuard } from '../account/unsaved-name-guard';
+import { leavingPhotosGuard } from '../media/leaving-photos-guard';
 import { unsavedPostGuard } from '../posts/unsaved-post-guard';
 
 /**
@@ -69,6 +70,12 @@ const routes: Routes = [
             path: 'posts/:postId',
             loadComponent: () => import('../posts/post-editor').then((m) => m.PostEditor),
             canDeactivate: [unsavedPostGuard],
+          },
+          {
+            // The site's photos (PP6.9). No route title: the screen sets its own, with the site's name.
+            path: 'media',
+            loadComponent: () => import('../media/photo-library').then((m) => m.PhotoLibrary),
+            canDeactivate: [leavingPhotosGuard],
           },
           {
             path: '**',

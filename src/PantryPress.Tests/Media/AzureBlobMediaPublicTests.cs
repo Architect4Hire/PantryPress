@@ -76,6 +76,29 @@ public sealed class AzureBlobMediaPublicTests(MigratedDatabase database) : IAsyn
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             store.RemoveAsync(new SiteId(Guid.NewGuid()), "folder", name, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.OpenAsync(new SiteId(Guid.NewGuid()), "folder", name, CancellationToken.None));
+    }
+
+    // PP6.9a: a kept file opens with its own bytes, from its own site's folder alone, and one not kept is none.
+    [Fact]
+    public async Task A_kept_file_opens_with_its_bytes_and_one_not_kept_is_none()
+    {
+        var store = new AzureBlobMediaPublic(_service);
+        var (a, b) = (new SiteId(Guid.NewGuid()), new SiteId(Guid.NewGuid()));
+        var folder = MediaDerivatives.Folder(a, new MediaAssetId(Guid.NewGuid()), MediaAssetRows.Hash("opened tart"));
+        await KeepAsync(store, a, folder, "w640.jpg");
+
+        await using (var opened = await store.OpenAsync(a, folder, "w640.jpg", CancellationToken.None))
+        {
+            Assert.NotNull(opened);
+            using var read = new MemoryStream();
+            await opened.CopyToAsync(read);
+            Assert.Equal([1, 2, 3], read.ToArray());
+        }
+
+        Assert.Null(await store.OpenAsync(a, folder, "w320.jpg", CancellationToken.None));
+        Assert.Null(await store.OpenAsync(b, folder, "w640.jpg", CancellationToken.None));
     }
 
     [Fact]
@@ -88,6 +111,8 @@ public sealed class AzureBlobMediaPublicTests(MigratedDatabase database) : IAsyn
             store.ListKeptAsync(site, "folder", DateTimeOffset.MinValue, CancellationToken.None));
         await Assert.ThrowsAsync<MediaStorageUnavailableException>(() =>
             store.RemoveAsync(site, "folder", "w320.jpg", CancellationToken.None));
+        await Assert.ThrowsAsync<MediaStorageUnavailableException>(() =>
+            store.OpenAsync(site, "folder", "w320.jpg", CancellationToken.None));
     }
 
     private static Task KeepAsync(AzureBlobMediaPublic store, SiteId site, string folder, string name) =>

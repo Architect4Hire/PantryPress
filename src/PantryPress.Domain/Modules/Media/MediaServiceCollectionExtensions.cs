@@ -18,8 +18,9 @@ public static class MediaServiceCollectionExtensions
     /// <summary>
     /// Registers the Media module (PP6) for the host that serves its routes: which of a site's photos may be named
     /// (<see cref="AddMediaReferences"/>; PP6.1a), uploading one to staging (<see cref="IMediaUploadFacade"/>; PP6.2), and the
-    /// library - listing, reading, changing, and deleting one (<see cref="IMediaLibraryFacade"/>; PP6.6) - and how much of its
-    /// storage a site uses (<see cref="IMediaStorageFacade"/>; PP6.8), against an allowance bound from
+    /// library - listing, reading, changing, and deleting one (<see cref="IMediaLibraryFacade"/>; PP6.6), and showing one
+    /// (<see cref="IMediaPreviewFacade"/>; PP6.9a) - and how much of its storage a site uses
+    /// (<see cref="IMediaStorageFacade"/>; PP6.8), against an allowance bound from
     /// <see cref="MediaQuotaOptions.Section"/> of the host's configuration and checked when the host starts. ApiService calls
     /// this. Staging writes through the host's blob client, which the host registers from its <c>blobs</c> reference; a host
     /// without one can still name photos, and fails only when an upload is made. An upload's save stages its scan's message
@@ -49,6 +50,11 @@ public static class MediaServiceCollectionExtensions
         services.TryAddScoped<IValidator<UpdateMediaPhotoRequest>, UpdateMediaPhotoRequestValidator>();
         services.TryAddScoped<MediaLibraryDataLayer>();
         services.TryAddScoped<IMediaLibraryFacade, MediaLibraryFacade>();
+
+        // The library's preview (PP6.9a) reads one file readers are sent, so this host reads the public store too.
+        services.TryAddScoped<IMediaPublic, AzureBlobMediaPublic>();
+        services.TryAddScoped<MediaPreviewDataLayer>();
+        services.TryAddScoped<IMediaPreviewFacade, MediaPreviewFacade>();
         return services;
     }
 
