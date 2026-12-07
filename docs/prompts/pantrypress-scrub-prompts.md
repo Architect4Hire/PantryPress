@@ -8931,6 +8931,94 @@ BEHAVIOR: Return findings and checkpoint evidence.
 
 *Hand-off from PP6.3:* check against a real account that Defender's result tag is `Malware Scanning scan result` with the values `DefenderMediaScanVerdicts` names, that `media-staging` alone is scanned, and that no identity can write a tag. Recorded for a decision: no operator re-queue for a poisoned scan; no circuit breaker in front of the blob SDK; a 403 from the store is a store failure like any other; a waiting scan is a retried failure in the outbox's metrics; originals are never rescanned, so a late detection is an operator's, and `Reject` from `Ready` shows nothing new to readers until page data honours it (PP7.11).
 
+*PP6 audit (Template L, report only, 2026-12-07):* against MED-001 to MED-005 and PSEC-006, with `site-isolation-auditor` and
+`public-site-reviewer`, and the two hand-offs above (PP6.3's, and PP6.9's: the preview route and its caching). No blocker and
+no isolation hole: neither reviewer, nor the suites, found a way for one site to read, list, change, render, sweep, lock, or
+rate-limit another's photos, or to learn that one exists. The heading stays unmarked until the owner decides the highs.
+
+- **High.**
+  1. **Serving photos to readers has no prompt.** O-04 still says only "add a media origin group and route to PP9.2"
+     (`architecture.md:739`), which is the shape PP6.5 warned against: files are addressed by `{siteId}/{folder}`, so a blob
+     origin resolves no host, runs no `SiteStatusFilter`, and serves `immutable` for a year. PP6.5's and PP6.9's hand-offs
+     ("to be written into each prompt": `srcset`, `sizes` and the pin, what a photo with no files shows, O-04's address shape,
+     host resolution and status) are in none of PP7.6, PP7.11, PP8.7, or PP9.2. Also unowned: an edge purge on a delete or a
+     refusal (nothing in Media stages one), the CSP placeholder's `img-src 'self' data:` (`SecurityHeaders.cs:156`), and a
+     public Media contract naming a photo's files (`MediaDerivatives` is internal), which PP7.11 needs. PP7.14's checkpoint
+     needs all of it.
+  2. **PP-D06 and PP6 disagree.** ADR 0006 (line 25) and the requirements call public media derivatives published data,
+     "removable on unpublish"; PP6.5 and PP6.7 (owner-approved) make them for every photo on upload and keep them. The
+     preview's `ETag` is the photo's public folder (`MediaController.cs:225`, `MediaPreviewDataLayer.cs:32`), so every
+     member's browser holds the future address of every photo, never-published ones included, and a member removed later
+     keeps them. Both reviewers reached this on their own. Amend PP-D06, or have O-04 serve only what live page data names
+     (and make the tag opaque).
+  3. **The Terraform did not validate.** `time_sleep.rbac_propagation` (`main.tf:38`) named
+     `azurerm_role_assignment.worker_blob_access`, which PP6.2 added and PP6.3 folded into `blob_access`; and the Worker's tag
+     reader (`worker_scan_results`, `storage.tf:184`) was not waited for, so a first deploy could scan before its role was
+     honored and poison uploads with the quiet 403 PP6.3 recorded. No PP6 prompt could run `terraform validate`. Fixed after
+     the audit (below).
+- **Medium.**
+  1. **A `Ready` photo with nothing readers are sent counts as usable** (`MediaAssetRepository.cs:23`, readiness at
+     `PostReadinessCheck.cs:147`): a copy too large or unusable, one made ready before PP6.5, and the seconds after `MakeReady`.
+     The picker hides `not-prepared`; the API, readiness, and publish do not, so PP7 would write images for files that are not
+     there. Fix: Media answers "prepared", and readiness and PP7.11 ask it.
+  2. **Media's operator work has no owner.** No PP19 prompt re-drives a poisoned scan, reading, or making (the photo stays
+     `Staged` or `Accepted` for ever), takes down a `Ready` photo found unsafe while a post uses it, turns the sweep out of dry
+     run (`Media:Sweep:Remove`, so MED-004's cleanup runs nowhere yet), or alerts on a poisoned media message.
+  3. **MED-004's "shows where each image is used"** is met only by a refused delete's `photo-in-use`; no route or screen
+     answers it otherwise (PP6.9 recorded it).
+- **Low.**
+  - `IMediaPublic` checks the file name but not the folder before building a blob name (`AzureBlobMediaPublic.cs:23-82`);
+    every caller is right today.
+  - The sweep logs folder names (`MediaSweepDueHandler.cs:55-74`), the secret part of an address once O-04 serves them.
+  - No `Clear-Site-Data` at sign-out, so a preview stays in a shared device's disk cache (the same site only; every request
+    still revalidates).
+  - The instance-wide upload place is taken before the site's share (`ApiRateLimits.cs:518-539`): another site may be refused
+    for a moment, never held out.
+  - The renderer's metadata test does not assert `ProfileNames` empty per format (`MagickPhotoRendererTests.cs:103-125`), and
+    no WebP original carries EXIF or XMP in a test.
+  - Three comments say the folder follows from the bytes alone: `AppHost.cs:49-50`, `storage.tf:53`, `MediaDerivatives.cs:141-143`.
+  - No 304 is sent through the gateway in a test (`GatewayApiCachingTests` covers 200s).
+  - Caption and credit are kept per photo, but the image block holds `mediaId` and `alt` alone and no prompt says whether
+    readers see them.
+  - No test carries one photo through upload, scan, reading, making, and preview; each stage starts from the state the one
+    before leaves.
+- **PP6.3's decisions.** The re-queue and the late detection are medium 2; a 403 as a store failure was made worse by high 3,
+  now fixed; no circuit breaker and the waiting scan in the outbox's metrics stand, with no owner. `Reject` from `Ready` is
+  PP7.11's (its hand-off says only a `Ready` photo is shown).
+- **Traceability.**
+
+  | Requirement | Standing | Evidence |
+  | --- | --- | --- |
+  | MED-001 | Met | `MediaLimits.cs:16`, `GatewayRoutes.PhotoUpload`, `MediaSniffer`, `DefenderMediaScanVerdicts.cs:34`; `MediaUploadFacadeTests`, `PhotoUploadLimitTests`, `AzureBlobMediaScanTests`, `MagickPhotoNormalizerTests` (HEIC) |
+  | MED-002 | Met in storage; not served (high 1) | `storage.tf:12-14,62`, `WriteOnceBlobContainer.cs:42`, `MediaDerivatives.cs:52-61`, `MagickPhotoNormalizer.cs:204,511`; `MediaDerivativesTests`, `MediaDerivativesWorkerTests`, `MagickPhotoRendererTests`, `MediaStorageWiringTests` |
+  | MED-003 | Met; caption and credit unshown (low) | `MediaLibraryFacade`, `PostReadinessCheck.cs:128,241`; `MediaLibraryTwoSiteTests`, `PostReadinessCheckTests` |
+  | MED-004 | Partly (mediums 2 and 3) | `PostPhotoUses`, `photo-in-use`, the race tests, `MediaSweepTwoSiteTests` |
+  | MED-005 | Met to PP14.10, by design | `MediaQuota.cs:18`, `storage-full`; `MediaStorageQuotaTests`, `MediaStorageTwoSiteTests` |
+  | PSEC-006 | Met for uploads; the API's and imports' are PP18.8's and PP20.5's | the scan gate's tests above |
+
+- **Checkpoint** ("images upload, scan, get alt text and focal points, and produce public derivatives without exposing
+  originals"): each part is shown by its own suite against real SQL and Azurite, and nothing serves an original, a staged
+  file, or a copy (both reviewers: private containers, no Front Door storage origin, no blob reference on the Site host, the
+  gateway proxying `/api/v1` alone). No single run joins the parts.
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+  - `dotnet test`: 6,858 of 6,858.
+  - `npm run lint`: clean. `npm test`: ui 193, admin 1,010, site 1, all passing. Playwright `media-library.e2e.ts` in Chromium:
+    4 of 4, against the stand-in API.
+- **Not verified.** Defender against a real account (the tag's name and values, `media-staging` alone, no identity writing a
+  tag; PP9 brings the subscription); `terraform validate` (not installed); a walk-through under `aspire run` (the owner's
+  PantryPress processes date from 2026-11-27, before PP6, and were not restarted); Playwright in Firefox and WebKit; whether
+  the AVIF and WebP encoders add boxes of their own; HEAD on the preview; a real phone's HEIC. The reviewers read and ran
+  nothing.
+
+*After the audit (2026-12-07):* the owner asked for the audit to be recorded and the Terraform fixed (high 3).
+- `main.tf`: `rbac_propagation` waits for `worker_scan_results` in place of the undeclared `worker_blob_access`, and its comment
+  says why every app role is waited for.
+- New `Hosting/TerraformStackTests`: every resource and data source the stack names is declared, and every role an app's
+  identity holds is in `rbac_propagation`. On the tree as it was, both fail, naming the two; with `worker_scan_results` taken
+  out of the wait alone, the second fails. 47 of 47 with the other tests that read the stack (`ReservedSlugsTests`,
+  `MediaStorageWiringTests`); `dotnet format --verify-no-changes`: clean. `terraform validate` itself still has not run.
+- Highs 1 and 2 and the mediums wait for the owner.
+
 ## PP7 — Renderer and first theme
 
 ### PP7.1 Rendering module and page-data identity

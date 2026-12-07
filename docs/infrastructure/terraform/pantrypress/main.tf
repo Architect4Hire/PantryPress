@@ -27,7 +27,10 @@ resource "azurerm_role_assignment" "acr_pull" {
 }
 
 # Role assignments take a minute or two to be honored. Container Apps checks Key Vault references when a revision is
-# created, so the apps wait out the propagation rather than fail on the first apply.
+# created, so the apps wait out the propagation rather than fail on the first apply. Every role an app's identity holds is
+# waited for, the Worker's tag reader included: a scan that reads tags before its role is honored is a 403, which the Worker
+# treats as the store being away (PP6.3), so the first uploads would be poisoned quietly. TerraformStackTests holds that
+# every app role is listed here and that every name here is declared (PP6.10).
 resource "time_sleep" "rbac_propagation" {
   create_duration = "90s"
 
@@ -35,7 +38,7 @@ resource "time_sleep" "rbac_propagation" {
     azurerm_role_assignment.acr_pull,
     azurerm_role_assignment.secret_reader,
     azurerm_role_assignment.blob_access,
-    azurerm_role_assignment.worker_blob_access,
+    azurerm_role_assignment.worker_scan_results,
     azurerm_role_assignment.data_protection_blob,
     azurerm_role_assignment.data_protection_key,
   ]
