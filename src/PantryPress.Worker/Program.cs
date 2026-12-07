@@ -99,6 +99,11 @@ builder.Services.AddMediaNormalizing();
 // also proves this build can write all three, so a Worker that could make no file stops here rather than later.
 builder.Services.AddMediaDerivatives();
 
+// ...and what no photo's plan names any more - a pin a moved focal point left, a deleted photo's leftovers - is swept once the
+// grace period has passed (MED-004; PP6.7). In dry run everywhere until Media:Sweep:Remove is set: it reports what it would
+// remove, and removes nothing.
+builder.Services.AddMediaSweep(builder.Configuration.GetSection(MediaSweepOptions.Section));
+
 // The outbox dispatcher and the sweep that also purges expired idempotency keys and sign-outs (PP1.10, PP1.12).
 builder.Services.AddIdempotency(builder.Configuration.GetSection("Idempotency"));
 builder.Services.AddOutboxDispatcher(builder.Configuration.GetSection("Outbox"));

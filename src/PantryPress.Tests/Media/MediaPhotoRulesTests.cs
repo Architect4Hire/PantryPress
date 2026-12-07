@@ -184,8 +184,26 @@ public sealed class MediaPhotoRulesTests
         var photo = MediaAssetRows.NewReady(new SiteId(Guid.NewGuid()));
         Assert.Equal(0, photo.EditVersion);
 
-        photo.Edit("A tart", null, null, 10, 20);
+        var moved = new DateTimeOffset(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
+        photo.Edit("A tart", null, null, 10, 20, moved);
 
         Assert.Equal((1, "A tart", (short)10, (short)20), (photo.EditVersion, photo.AltText, photo.FocalX, photo.FocalY));
+        Assert.Equal(moved, photo.FocalMovedAt);
+    }
+
+    [Fact]
+    public void An_edit_dates_only_a_focal_point_that_moves()
+    {
+        var photo = MediaAssetRows.NewReady(new SiteId(Guid.NewGuid()));
+        Assert.Null(photo.FocalMovedAt);
+        var first = new DateTimeOffset(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
+
+        photo.Edit("A tart", null, null, photo.FocalX, photo.FocalY, first);
+        Assert.Null(photo.FocalMovedAt);
+
+        photo.Edit("A tart", null, null, 100, 200, first);
+        photo.Edit("A plum tart", null, null, 100, 200, first.AddDays(1));
+
+        Assert.Equal(first, photo.FocalMovedAt);
     }
 }

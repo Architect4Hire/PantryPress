@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using PantryPress.Domain.Modules.Media;
 
 namespace PantryPress.Tests.Media;
@@ -145,6 +147,41 @@ public sealed partial class MediaStorageWiringTests
         {
             Assert.DoesNotContain("AddMediaDerivatives", File.ReadAllText(Path.Combine(Source, host, "Program.cs")), StringComparison.Ordinal);
         }
+    }
+
+    // PP6.7: the Worker alone sweeps what readers are sent, bound from Media:Sweep - so the switch an operator sets is the one it
+    // reads - and no other host does.
+    [Fact]
+    public void The_worker_alone_sweeps_photos_from_its_own_section()
+    {
+        var program = File.ReadAllText(Path.Combine(Source, "PantryPress.Worker", "Program.cs"));
+        Assert.Single(Regex.Matches(program, @"\bAddMediaSweep\(builder\.Configuration\.GetSection\(MediaSweepOptions\.Section\)\)"));
+        Assert.Equal("Media:Sweep", MediaSweepOptions.Section);
+        foreach (var host in new[] { "PantryPress.ApiService", "PantryPress.Site", "PantryPress.Gateway", "PantryPress.MigrationService" })
+        {
+            Assert.DoesNotContain("AddMediaSweep", File.ReadAllText(Path.Combine(Source, host, "Program.cs")), StringComparison.Ordinal);
+        }
+    }
+
+    // ...and setting Media:Sweep:Remove is what turns its dry run off.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("false", false)]
+    [InlineData("true", true)]
+    public void Media_Sweep_Remove_is_the_switch(string? value, bool removes)
+    {
+        var settings = new Dictionary<string, string?>();
+        if (value is not null)
+        {
+            settings["Media:Sweep:Remove"] = value;
+        }
+
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        services.AddLogging();
+        services.AddMediaSweep(configuration.GetSection(MediaSweepOptions.Section));
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal(removes, provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MediaSweepOptions>>().Value.Remove);
     }
 
     // PP6.4 (external.md): the image library is one provider behind one gateway. Only MagickPhotoNormalizer names it, and only

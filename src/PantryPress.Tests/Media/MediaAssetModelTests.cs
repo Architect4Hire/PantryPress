@@ -61,7 +61,7 @@ public sealed class MediaAssetModelTests
             {
                 "SiteId", "Id", "FileName", "Type", "SizeBytes", "ContentHash", "OriginalBlob", "Width", "Height", "AltText",
                 "Caption", "Credit", "FocalX", "FocalY", "Status", "CreatedAt", "UpdatedAt", "Version", "CreatedByAccountId",
-                "Problem", "EditVersion",
+                "Problem", "EditVersion", "FocalMovedAt",
             }.Order(StringComparer.Ordinal),
             Entity(db).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
     }

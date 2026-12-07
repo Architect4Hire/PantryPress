@@ -51,8 +51,10 @@ Requirements MED-001 to MED-005, PSEC-006.
 - A site may hold the same file twice. A hash names nothing across sites, and nothing is decided from a hash alone.
 - No other module has a foreign key to a photo: it asks Media through its contract. `IMediaReferences.FindUsableAsync`
   (PP6.1a) answers which ids are the entered site's `Ready` photos, and takes no site and no account. It locks nothing, so a
-  photo refused or deleted just after is caught where it is shown: only a `Ready` one is. A post's featured and pinnable
-  images (PP6.1b) are asked about the same way, beside its body's photos. Focal points are whole thousandths.
+  photo refused just after is caught where it is shown: only a `Ready` one is. `LockUsableAsync` (PP6.7) answers the same
+  and holds each photo's row (`UPDLOCK, ROWLOCK`, one at a time in id order) to the caller's commit: a save asks it, under
+  its post's lock, for the photos it names anew, so the order is always a post's lock, then a photo's. A post's featured and
+  pinnable images (PP6.1b) are asked about the same way, beside its body's photos. Focal points are whole thousandths.
 - Originals are private and immutable. What readers are sent (PP6.5) is made from the normalized copy by the Worker, so no
   metadata reaches it: AVIF, WebP and a JPEG fallback at every rung of `MediaDerivatives.Widths` below the photo's own width
   plus its own width capped at `MaxWidth`, never stretched, and one 1000×1500 JPEG pin cropped to the largest 2:3 region
@@ -71,19 +73,38 @@ Requirements MED-001 to MED-005, PSEC-006.
   under the row's lock and the blogger's own version (`EditVersion`, `photo-changed`), which only such a change moves: the
   Worker's scan, reading, and making move the row but never it, so words written while an upload is still being checked
   are saved. One that changes nothing answers whatever version it sent. A
-  focal point moved on a `Ready` photo stages `media.derivatives-due` with the save; the old pin is PP6.7's to sweep. A
+  focal point moved on a `Ready` photo stages `media.derivatives-due` with the save, and `media.sweep-due` held the grace
+  period from the move, which the row dates (`FocalMovedAt`, PP6.7). A
   photo's words are its own: a post keeps its own for each use, so a change here changes no post.
 - What went wrong with a photo is on its row (`MediaAssets.Problem`, PP6.6): why it was refused (the scan's and the
   reading's reasons, written with `Reject`), or, while it is `Ready`, why nothing readers are sent could be made (a copy
   over `MaxNormalizedBytes` kept apart from the rest, written by the making under the row's lock and cleared when a later
   making succeeds). A blogger is told it coarsely (`MediaPhotoProblem`): malware only as `unsafe`, nothing about bytes or
   limits. A photo refused before PP6.6 has none.
-- Usage tracking: deleting an in-use image is blocked; unused derivatives are cleaned up after a grace period. Until PP6.7's
-  index, "in use" is asked of every module that names photos through `IPhotoUses`, which Media declares and Posts answers
-  (Media names no Posts type): a post whose working copy names the photo - either image or its body, the trash included -
-  or a live post whose latest published revision does. A host where nothing answers refuses every delete as a bug. The
-  answer locks nothing; taking a post's lock before a photo's, and the race tests, are PP6.7's. A refused delete is 409
-  `photo-in-use` with the uses; an Author is told a post they cannot open uses the photo, never which.
+- Usage tracking: deleting an in-use image is blocked. "In use" is asked of every module that names photos through
+  `IPhotoUses`, which Media declares and Posts answers (Media names no Posts type): a post whose working copy names the photo
+  - either image or its body, the trash included - or a live post whose latest published revision does. Posts answers from
+  its uses index (`PostPhotoUses`, PP6.7, site-owned, `(SiteId, MediaAssetId)` index), written under the post's lock in the
+  commit that changes what it names: a create, a save, and a restore write the working copy's places, a publish writes
+  `published` as what it makes live, an unpublish removes it. Recipes name no photo yet; one that does answers too (a
+  boundary test holds it). A host where nothing answers refuses every delete as a bug. The delete asks under the photo's
+  lock, which a save naming the photo anew holds to its commit, so a use committed first is found and none can be added
+  before the delete commits; race tests hold each order. A refused delete is 409 `photo-in-use` with the uses; an Author is
+  told a post they cannot open uses the photo, never which.
+- The sweep (PP6.7, MED-004; owner decision): what readers are sent that no photo's current plan names - a pin a moved
+  focal point left, a folder an earlier `MediaDerivatives.SpecVersion` made, everything of a photo gone or refused - is
+  removed once `MediaSweep.GracePeriod` (7 days, DECIDE default) has passed since it became unused, never earlier: not a
+  file younger than it, not one whose photo's point moved more recently, not an earlier specification's folder until
+  today's holds the whole plan and has for the grace. A living photo keeps its current files whether or not a post shows
+  it: they are made on upload (MED-002) and the library shows them. It runs from `media.sweep-due { assetId, contentHash }`,
+  staged by a focal move and a delete (a third look) and by itself for what was not yet due - never a scan of site data -
+  on the delivery's site alone, deciding from one listing per folder (`MediaSweepRules`, pure) with nothing of the store
+  inside a transaction. It ships in dry run everywhere (`Media:Sweep:Remove` false): it logs and counts
+  (`pantrypress.media.sweep.files`) what it would remove, removes nothing, and looks again a grace period on, so what it
+  reported goes within a week of an operator setting it. A point moved back while it looked has the pin it removed made
+  again. A refusal stages no sweep: a photo is refused before it is ever `Ready`, and only a ready photo has files readers
+  are sent. A specification bump owes a backfill that stages the making and a sweep for every ready photo; nothing stages
+  one yet. The grace guards a focal move and a specification's files; a delete removes its photo's files at once.
 - A delete (PP6.6, its own allowance) removes the row under its lock and stages `media.photo-deleted { assetId, contentHash
   }` with that save, twice - at once and held `SecondLook` (15 minutes, three leases) - the hash because the folder of what
   readers are sent cannot be named again from the id once the row is gone. The Worker removes the staged file, the

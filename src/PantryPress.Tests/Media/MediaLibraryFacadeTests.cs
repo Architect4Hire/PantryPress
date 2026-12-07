@@ -276,6 +276,22 @@ public sealed class MediaLibraryFacadeTests(MigratedDatabase database) : IAsyncL
         var row = await RowAsync(world.A.Id, ready.Id);
         Assert.Equal((100, 900), ((int)row.FocalX, (int)row.FocalY));
 
+        // The pin it leaves behind is the sweep's, held until the grace period has passed since the move (PP6.7) - and the
+        // move is dated on the row, for the sweep to judge by. A photo not ready has no pin to leave.
+        Assert.NotNull(row.FocalMovedAt);
+        var sweep = Assert.Single(await MessagesAsync(world.A.Id, MediaSweepDueMessage.OutboxType));
+        Assert.Equal(
+            (OutboxState.Pending, $"{{\"assetId\":\"{ready.Id.Value:D}\",\"contentHash\":\"{Convert.ToHexStringLower(ready.ContentHash)}\"}}"),
+            (sweep.State, sweep.Payload));
+        Assert.Equal(row.FocalMovedAt!.Value + MediaSweep.GracePeriod, sweep.AvailableAt);
+        Assert.NotNull((await RowAsync(world.A.Id, staged.Id)).FocalMovedAt);
+
+        // Words alone moved: no making, no sweep, and the move keeps its date.
+        var read = await GetPhotoAsync(world.A.Id, ready.Id);
+        Success(await UpdateAsync(world.A, world.A.Owner, ready.Id, new UpdateMediaPhotoRequest(read.Version, "Only the words", null, null, 100, 900)));
+        Assert.Single(await MessagesAsync(world.A.Id, MediaSweepDueMessage.OutboxType));
+        Assert.Equal(row.FocalMovedAt, (await RowAsync(world.A.Id, ready.Id)).FocalMovedAt);
+
         async Task MoveAsync(MediaAsset photo, int x, int y)
         {
             var read = await GetPhotoAsync(world.A.Id, photo.Id);
@@ -354,9 +370,15 @@ public sealed class MediaLibraryFacadeTests(MigratedDatabase database) : IAsyncL
         // Held by the delete's own clock, the first by the outbox's moment of staging: a second look apart, give or take.
         Assert.InRange(removals[1].AvailableAt - removals[0].AvailableAt, MediaPhotoDeletedMessage.SecondLook - TimeSpan.FromSeconds(5), MediaPhotoDeletedMessage.SecondLook + TimeSpan.FromSeconds(5));
 
+        // And a third look, past the grace period, by the sweep (PP6.7): it finds anything a failed removal left.
+        var sweep = Assert.Single(await MessagesAsync(world.A.Id, MediaSweepDueMessage.OutboxType));
+        Assert.Equal(removals[0].Payload, sweep.Payload);
+        Assert.InRange(sweep.AvailableAt - removals[0].AvailableAt, MediaSweep.GracePeriod - TimeSpan.FromSeconds(5), MediaSweep.GracePeriod + TimeSpan.FromSeconds(5));
+
         // Deleted already: there is nothing to delete, and nothing more is staged.
         Assert.Same(MediaErrors.PhotoNotFound, (await DeleteAsync(world.A, world.A.Author, row.Id)).Error);
         Assert.Equal(2, (await MessagesAsync(world.A.Id, MediaPhotoDeletedMessage.OutboxType)).Count);
+        Assert.Single(await MessagesAsync(world.A.Id, MediaSweepDueMessage.OutboxType));
     }
 
     [Theory]
@@ -469,8 +491,8 @@ public sealed class MediaLibraryFacadeTests(MigratedDatabase database) : IAsyncL
         Assert.Single(AssertInUse(await DeleteAsync(world.A, world.A.Owner, other.Id)));
     }
 
-    // The match on the body's text is only a first look: an id that appears in a post's words - in a link, or as text -
-    // names no photo there.
+    // An id that appears in a post's words - in a link, or as text - names no photo there: the index holds what the body's
+    // blocks name, never what its text spells.
     [Fact]
     public async Task Text_that_only_spells_a_photos_id_is_not_a_use()
     {
@@ -479,6 +501,7 @@ public sealed class MediaLibraryFacadeTests(MigratedDatabase database) : IAsyncL
         var id = row.Id.Value.ToString("D");
         var post = PostRows.NewDraft("text");
         post.SetBody(new BlockDocument([new ParagraphBlock([new TextRun($"See {id}", $"https://example.com/{id}", false, false)])]));
+        Assert.Empty(PostPhotoUsePlaces.WorkingCopy(post.Images(), BlockDocumentJson.Read(post.Body)));
         await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
 
         Assert.True((await DeleteAsync(world.A, world.A.Owner, row.Id)).IsSuccess);
@@ -611,7 +634,12 @@ public sealed class MediaLibraryFacadeTests(MigratedDatabase database) : IAsyncL
             post.DeletedAt = PostRows.Created.AddHours(3);
         }
 
-        await _harness.ChangeAsync(site.Id, db => db.Add(post));
+        // With the uses a save of it would have indexed (PP6.7), which PostPhotoUsesIndexTests holds the facades to.
+        await _harness.ChangeAsync(site.Id, db =>
+        {
+            db.Add(post);
+            PostRows.IndexPhotos(db, post);
+        });
         return post;
     }
 
@@ -631,6 +659,13 @@ public sealed class MediaLibraryFacadeTests(MigratedDatabase database) : IAsyncL
             var row = db.Set<Post>().Single(p => p.Id == post.Id);
             row.Status = status;
             row.FirstPublishedAt = status == PostStatus.Draft ? null : PostRows.Published;
+
+            // What a publish or a take-down would have indexed (PP6.7): this revision's photo while the post is live, else none.
+            db.RemoveRange(db.Set<PostPhotoUse>().Where(u => u.PostId == post.Id && u.Place == PostPhotoPlace.Published));
+            if (status is PostStatus.Published or PostStatus.Publishing)
+            {
+                db.Add(new PostPhotoUse { PostId = post.Id, MediaAssetId = new MediaAssetId(photo), Place = PostPhotoPlace.Published });
+            }
         });
     }
 

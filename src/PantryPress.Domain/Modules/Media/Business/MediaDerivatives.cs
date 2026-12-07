@@ -96,18 +96,41 @@ internal static class MediaDerivatives
     /// four parts, written as text so it is the same on every machine. It belongs to that one photo, so no other row's
     /// refusal can reach it, and an outsider holding the file cannot work it out.
     /// </summary>
-    public static string Folder(SiteId site, MediaAssetId asset, ReadOnlySpan<byte> contentHash)
+    public static string Folder(SiteId site, MediaAssetId asset, ReadOnlySpan<byte> contentHash) =>
+        Folder(site, asset, contentHash, SpecVersion);
+
+    /// <summary>
+    /// The folders earlier specifications kept this photo's files in, oldest first (PP6.7): a removal or a making names only
+    /// today's folder (<see cref="Folder(SiteId, MediaAssetId, ReadOnlySpan{byte})"/>), so these are found by name for the
+    /// sweep alone. None while <see cref="SpecVersion"/> is the first.
+    /// </summary>
+    public static IReadOnlyList<string> EarlierFolders(SiteId site, MediaAssetId asset, ReadOnlySpan<byte> contentHash)
+    {
+        var folders = new List<string>(SpecVersion - 1);
+        for (var version = 1; version < SpecVersion; version++)
+        {
+            folders.Add(Folder(site, asset, contentHash, version));
+        }
+
+        return folders;
+    }
+
+    /// <summary>The folder the specification numbered <paramref name="specVersion"/> keeps a photo's files in.</summary>
+    internal static string Folder(SiteId site, MediaAssetId asset, ReadOnlySpan<byte> contentHash, int specVersion)
     {
         if (contentHash.Length != SHA256.HashSizeInBytes)
         {
             throw new ArgumentOutOfRangeException(nameof(contentHash), contentHash.Length, "A photo's content hash is a SHA-256.");
         }
 
+        ArgumentOutOfRangeException.ThrowIfLessThan(specVersion, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(specVersion, SpecVersion);
+
         Span<byte> text = stackalloc byte[32 + 32 + (SHA256.HashSizeInBytes * 2) + 16];
         var at = Encoding.ASCII.GetBytes(site.Value.ToString("N", CultureInfo.InvariantCulture), text);
         at += Encoding.ASCII.GetBytes(asset.Value.ToString("N", CultureInfo.InvariantCulture), text[at..]);
         at += Encoding.ASCII.GetBytes(Convert.ToHexStringLower(contentHash), text[at..]);
-        at += Encoding.ASCII.GetBytes(SpecVersion.ToString(CultureInfo.InvariantCulture), text[at..]);
+        at += Encoding.ASCII.GetBytes(specVersion.ToString(CultureInfo.InvariantCulture), text[at..]);
 
         Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(text[..at], digest);

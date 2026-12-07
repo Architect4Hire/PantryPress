@@ -29,12 +29,25 @@ internal sealed class InMemoryMediaPublic : IMediaPublic
     /// <summary>How many listings from now on fail as the store's own failure does.</summary>
     public int FailLists { get; set; }
 
+    /// <summary>How many removals of one file from now on fail as the store's own failure does, removing nothing.</summary>
+    public int FailRemoves { get; set; }
+
+    /// <summary>When a file kept from now on is dated: the real store's own clock, which a test sets (PP6.7).</summary>
+    public Func<DateTimeOffset> Clock { get; set; } = () => new DateTimeOffset(2026, 12, 6, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Runs before each listing with times, for a test to make something happen while a sweep looks.</summary>
+    public Func<CancellationToken, Task>? AfterListKept { get; set; }
+
     /// <summary>Runs before each keep, for a test to make something happen in between.</summary>
     public Func<CancellationToken, Task>? BeforeKeep { get; set; }
 
     /// <summary>Puts a file where one would be kept, as an earlier delivery that went no further would have.</summary>
     public void Put(SiteId site, string folder, string variant, byte[] content) =>
-        _files[MediaDerivatives.BlobName(site, folder, variant)] = new Kept(content, "put");
+        _files[MediaDerivatives.BlobName(site, folder, variant)] = new Kept(content, "put", Clock());
+
+    /// <summary>Puts a file written at <paramref name="keptAt"/>, as one kept long ago would be (PP6.7).</summary>
+    public void Put(SiteId site, string folder, string variant, DateTimeOffset keptAt) =>
+        _files[MediaDerivatives.BlobName(site, folder, variant)] = new Kept([1], "put", keptAt);
 
     /// <summary>The names kept for one site's photo, as a listing would give them.</summary>
     public IReadOnlyList<string> NamesIn(SiteId site, string folder)
@@ -77,7 +90,7 @@ internal sealed class InMemoryMediaPublic : IMediaPublic
 
         return _files.TryAdd(
             MediaDerivatives.BlobName(site, folder, variant.Name),
-            new Kept(content, MediaDerivatives.ContentType(variant.Format)))
+            new Kept(content, MediaDerivatives.ContentType(variant.Format), Clock()))
             ? FileWrite.Written
             : FileWrite.AlreadyThere;
     }
@@ -94,6 +107,48 @@ internal sealed class InMemoryMediaPublic : IMediaPublic
         return Task.CompletedTask;
     }
 
-    /// <summary>A file kept, with what the store would serve it as.</summary>
-    internal sealed record Kept(byte[] Content, string ContentType);
+    public async Task<IReadOnlyList<KeptFile>> ListKeptAsync(
+        SiteId site,
+        string folder,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _lists);
+        if (FailLists > 0)
+        {
+            FailLists--;
+            throw new MediaStorageUnavailableException();
+        }
+
+        var prefix = MediaDerivatives.Prefix(site, folder);
+        List<KeptFile> kept =
+        [
+            .. _files
+                .Where(f => f.Key.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(f => new KeptFile(f.Key[prefix.Length..], f.Value.KeptAt))
+                .OrderBy(f => f.Name, StringComparer.Ordinal),
+        ];
+        if (AfterListKept is { } after)
+        {
+            await after(cancellationToken);
+        }
+
+        return kept;
+    }
+
+    public Task RemoveAsync(SiteId site, string folder, string variant, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _removals);
+        if (FailRemoves > 0)
+        {
+            FailRemoves--;
+            throw new MediaStorageUnavailableException();
+        }
+
+        _files.TryRemove(MediaDerivatives.BlobName(site, folder, variant), out _);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>A file kept, with what the store would serve it as and when it was written.</summary>
+    internal sealed record Kept(byte[] Content, string ContentType, DateTimeOffset KeptAt);
 }

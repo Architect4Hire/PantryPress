@@ -1,4 +1,5 @@
 using FluentValidation;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PantryPress.Domain.Managers.Audit;
@@ -140,6 +141,28 @@ public static class MediaServiceCollectionExtensions
         services.TryAddScoped<MediaDerivativesDataLayer>();
         services.TryAddScoped<MediaDerivativesFacade>();
         services.AddOutboxHandler<MediaDerivativesDueMessage, MediaDerivativesDueHandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// The sweep of what readers are sent (MED-004; PP6.7), for the Worker alone, from the messages a focal point's move and a
+    /// photo's delete stage, and its own for what was not yet due. Through the host's blob client. It is bound from
+    /// <see cref="MediaSweepOptions.Section"/> and runs in dry run unless that section sets <c>Remove</c>: it reports what it
+    /// would remove, and removes nothing.
+    /// </summary>
+    public static IServiceCollection AddMediaSweep(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        services.AddMediaReferences();
+        services.AddOutbox();
+        services.AddMetrics();
+        services.AddOptions<MediaSweepOptions>().Bind(configuration);
+        services.TryAddScoped<IMediaPublic, AzureBlobMediaPublic>();
+        services.TryAddScoped<MediaUnitOfWork>();
+        services.TryAddScoped<MediaSweepDataLayer>();
+        services.TryAddScoped<MediaSweepFacade>();
+        services.TryAddSingleton<MediaSweepMetrics>();
+        services.AddOutboxHandler<MediaSweepDueMessage, MediaSweepDueHandler>();
         return services;
     }
 

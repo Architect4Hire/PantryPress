@@ -82,6 +82,52 @@ public sealed class PostPhotosTwoSiteTests(MigratedDatabase database) : IAsyncLi
             });
     }
 
+    // The locking read a save asks for the photos it names anew (PP6.7) is in the floor too, inside a transaction as a save
+    // asks it: working as A, only A's photo answers.
+    [Fact]
+    public async Task The_locking_read_is_in_the_floor()
+    {
+        var world = await _harness.SeedAsync("ppt-lock-floor");
+        var made = new List<MediaAssetId>();
+        await TwoSiteChecks.AssertReadPathIsolatedAsync<MediaAsset>(
+            _harness.Services,
+            world.A.Id,
+            world.B.Id,
+            db =>
+            {
+                var photo = MediaAssetRows.NewReady(made.Count == 0 ? world.A.Id : world.B.Id);
+                made.Add(photo.Id);
+                db.Add(photo);
+                return Task.FromResult(photo);
+            },
+            async services =>
+            {
+                await using var transaction = await services.GetRequiredService<PantryPressDbContext>().Database.BeginTransactionAsync();
+                var usable = await services.GetRequiredService<IMediaReferences>().LockUsableAsync(made, CancellationToken.None);
+                return [.. usable.Select(id => new object?[] { made.IndexOf(id) == 0 ? world.A.Id : world.B.Id, id })];
+            });
+    }
+
+    // B's save naming A's photo id, holding its transaction open, locks nothing of A's: A's own delete of that photo goes ahead.
+    [Fact]
+    public async Task A_save_under_B_naming_As_photo_holds_up_nothing_of_As()
+    {
+        var world = await _harness.SeedAsync("ppt-lock-cross");
+        var photo = MediaAssetRows.NewReady(world.A.Id);
+        MediaAssetRows.Plant(photo, nameof(MediaAsset.CreatedByAccountId), world.A.Owner);
+        await _harness.ChangeAsync(world.A.Id, db => db.Add(photo));
+
+        await using var b = _harness.In(world.B.Id);
+        await using var transaction = await b.ServiceProvider.GetRequiredService<PantryPressDbContext>().Database.BeginTransactionAsync();
+        Assert.Empty(await b.ServiceProvider.GetRequiredService<IMediaReferences>().LockUsableAsync([photo.Id], CancellationToken.None));
+
+        await using var a = _harness.In(world.A.Id);
+        var delete = a.ServiceProvider.GetRequiredService<IMediaLibraryFacade>()
+            .DeleteAsync(world.A.Owner, world.A.Slug, photo.Id, CancellationToken.None);
+        Assert.Same(delete, await Task.WhenAny(delete, Task.Delay(TimeSpan.FromSeconds(20))));
+        Assert.True((await delete).IsSuccess, (await delete).Error?.Code);
+    }
+
     // With no site entered there is no answer at all, rather than an empty one that would read as "none of these".
     [Fact]
     public async Task With_no_site_entered_the_read_throws()

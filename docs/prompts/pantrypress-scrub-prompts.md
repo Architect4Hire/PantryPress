@@ -8623,7 +8623,7 @@ they uploaded, while every member lists, reads, and may name any.
   - The migrations reach the owner's local database when its migration service next starts; `aspire run` was not
     restarted, and no mutation testing was done.
 
-### PP6.7 Usage tracking and cleanup
+### PP6.7 Usage tracking and cleanup - done
 
 ```text
 SCOPE: Track asset usage from post and recipe revisions, and clean up public derivatives no published revision
@@ -8661,6 +8661,63 @@ replaces that behind the same contract. The delete takes only the photo's lock; 
 each way. A moved focal point leaves the old pin, and a removal of a making's files that failed after a delete leaves a folder
 no row names (the delete's held second look usually takes it): both are this sweep's. A deleted photo has no row, so "unused"
 for its files is "no row of that id on the site".
+
+*PP6.7 delivery note (2026-12-06):* the plan was approved with three owner decisions: **"unused" is stale files only** - a pin
+a moved focal point left, a folder an earlier `MediaDerivatives.SpecVersion` made, and what is left of a photo gone or refused -
+never a living photo's current files, whether or not a published post shows it, because MED-002 makes them on upload and the
+library shows them; **the sweep ships in dry run everywhere** until an operator sets `Media:Sweep:Remove`; and **one prompt**
+carries the index and the sweep. The grace is the DECIDE default, 7 days (`MediaSweep.GracePeriod`).
+
+- **Shipped.**
+  - The uses index `PostPhotoUses (SiteId, PostId, MediaAssetId, Place)` (migration `MediaUsageTracking`, with
+    `IX_PostPhotoUses_Photo`), site-owned and keyed by site with its post. A create, a save, and a restore write the working
+    copy's places; a publish (now, scheduled, approved) writes `published` as the revision it makes live; an unpublish removes
+    it; the trash keeps its rows. `PostPhotoUses` answers Media's `IPhotoUses` from it, replacing PP6.6's `LIKE` reads, and the
+    migration backfills it with `OPENJSON`, read the way a save and a publish read a body and a snapshot.
+  - Locks: `IMediaReferences.LockUsableAsync` holds the photos a create, a save, or a restore names anew (`UPDLOCK, ROWLOCK`,
+    one at a time in id order) to its commit, after the post's lock. The delete takes the photo's lock and only then asks where
+    it is used. A publish takes no photo lock: everything it shows is in its working copy, already indexed.
+  - The sweep: `media.sweep-due { assetId, contentHash }`, held, staged by a focal move (dated by the new
+    `MediaAssets.FocalMovedAt`), by a delete as a third look, and by itself. `MediaSweepRules` (pure) decides from one listing
+    per folder with the store's times; the Worker removes one file at a time (`IMediaPublic.ListKeptAsync`, `RemoveAsync`),
+    with nothing of the store inside a transaction. In dry run it logs each file and counts it
+    (`pantrypress.media.sweep.files`, `action=would-remove|removed`).
+- **What differs from the plan, from review.**
+  - `architecture-reviewer`: a dry run looked again only for files not yet due, so what it reported would never have been
+    removed once removing was turned on. It now looks again a grace period on whenever it reported something. A create judged
+    its photos twice, the first time locking outside any transaction; that first look is now a plain read. The grace's
+    comments claimed to protect a deleted photo's files, which its own delete removes at once; corrected.
+  - `site-isolation-auditor`: no isolation hole. The store's removal now takes only a name of a plan's own shape (lower-case
+    letters, digits, hyphens, single dots), and the locking read and B naming A's photo id have floor tests.
+  - `test-gap-analyzer`: added the real-store tests (Azurite), the Worker's wiring and its `Media:Sweep` switch, the report's
+    logs and counter, an approval's and an image-only save's index, a restore racing a delete, and the fallback to the row's
+    last change for a point with no date. Its finding that a refusal stages no sweep is by design: a photo is refused before it
+    is ever `Ready`, and only a ready photo has files readers are sent.
+  - The two-site floor check skips "a row passed off as A's is refused on update" for an entity whose every column is its key
+    (`PostPhotoUses`), since EF Core writes no statement to refuse; every other entity's floor is unchanged.
+- **Recorded, not changed.**
+  - Nothing stages a sweep for a `SpecVersion` bump. The sweep removes an earlier specification's folders once today's is whole
+    and past the grace, but the bump owes a backfill that stages every ready photo's making and a sweep held past it. Latent
+    while `SpecVersion` is 1.
+  - Focal moves made through PP6.6's route before this deploy staged no sweep and have no `FocalMovedAt`; their old pins stay
+    until that photo's point moves again. Development data only.
+  - A redelivered sweep whose commit landed stages its next look twice; each look decides from what is there.
+  - Locking is one query per photo named anew, under the post's lock: a first save of a large gallery makes that many round
+    trips.
+  - The grace guards a focal move's and a specification's files. A delete removes its photo's files at once, and an unpublish
+    or a republish that drops a photo stops it counting as used before readers' cached pages are rebuilt (as under PP6.6):
+    PP7.11 and PP9.5's.
+  - Recipes name no photo yet (step images have no owner); one that does must answer `IPhotoUses` and lock as a post's save
+    does.
+- **Hand-offs** (written into each prompt): PP7.11 (a page built before a focal move must be rebuilt and purged within the
+  grace), PP19.11a (erasure lists `PostPhotoUses` and every media container's `{siteId}/`).
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors.
+    `dotnet format --verify-no-changes` on the changed C# files: clean.
+  - `dotnet test`: 6,753 of 6,753 before review; after the review's changes the changed classes (255 of 255), then the whole
+    project on the final tree: 6,783 of 6,783.
+  - Mutation: with the photo lock removed from `LockUsableAsync`, all three race tests fail.
+  - The migration reaches the owner's local database when its migration service next starts; `aspire run` was not restarted.
 
 ### PP6.8 Storage quota
 
@@ -8912,6 +8969,12 @@ BEHAVIOR: Show the state machine, wait for approval, implement with replay, rest
 *Hand-off from PP5.19:* resolve the byline when page data is built, from the post's `AuthorAccountId` through `IAccountNames` (add the build to its declared readers in `DomainBoundaryTests`, and make `AddAccountNames` public for the Worker); no revision holds a name or an author. A rename (`PUT /api/v1/account/profile`) stages no message today: decide whether it rebuilds the author's pages, and what a post whose author has no name shows.
 
 *Hand-off from PP5.15:* a publish that moves a post writes a PostRedirect (table Redirects, Posts) in the same commit as its revision, and posts.published says nothing of it, so the build decides from what stands: the post's page now lives at its latest published revision's slug, and the page data and cached copy at every address its Redirects rows lead from (the previous published revision's slug among them) owe removal and a purge, unless another post is live there. The build may read Redirects and Posts.UpdatedOn (the dateModified, and "Updated on" when set; datePublished is FirstPublishedAt): only a publish writes them, unlike the working copy. Serving the 301s is PP8.9's.
+
+*Hand-off from PP6.7:* a page names a photo's files by today's folder (`MediaDerivatives.Folder`) and the photo's current plan,
+which the sweep never removes. A file no plan names any more - a pin a focal move left, an earlier `SpecVersion`'s folder - is
+swept seven days after it became unused (`MediaSweep.GracePeriod`), so a page built before a move must be rebuilt, and the
+edge purged, within that week, or it names a pin that is gone. A focal move today stages no page build: decide whether it
+should, here or at PP9.5.
 
 ### PP7.12 Atomic pointer switch, warm-up, and rollback
 
@@ -10531,6 +10594,11 @@ freezes the author into an append-only revision, this paragraph must say how era
 *Hand-off from PP5.19a:* erasing an account removes its `DisplayName` with its row, and `authorName` is then null wherever a post still holds its id; other callers' stored answers (`IdempotencyRecords.ResponseBody`) may hold the name until they expire, 24 hours at most. The export includes the name.
 
 *Hand-off from PP5.16:* a pending `posts.schedule-due` message carries the scheduler's account id in its payload until it is delivered (then the payload is cleared). Erasing an account owes those pending payloads too - or a decision that an id with no account behind it is harmless there, since the handler then answers the schedule as missed (`AccountNotFound` reads as unconfirmed).
+
+*Hand-off from PP6.7:* erasure lists `PostPhotoUses` (site-owned, keyed by site with its post, `Cascade` from `Posts`) and the
+site's `{siteId}/` folder in all four media containers, `media-public` included - the sweep only ever removes files a plan no
+longer names, one photo at a time, and never finds a folder no row's id and hash name. Pending `media.sweep-due` messages for an
+erased site find no photo and remove only under its prefix.
 
 ### PP19.12 Reader data requests
 

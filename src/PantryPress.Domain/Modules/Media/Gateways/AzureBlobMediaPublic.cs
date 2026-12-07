@@ -39,6 +39,33 @@ internal sealed class AzureBlobMediaPublic(BlobServiceClient service) : IMediaPu
             cancellationToken);
     }
 
+    public Task<IReadOnlyList<KeptFile>> ListKeptAsync(
+        SiteId site,
+        string folder,
+        DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        _files.ListKeptAsync(MediaDerivatives.Prefix(site, folder), now, cancellationToken);
+
+    public Task RemoveAsync(SiteId site, string folder, string variant, CancellationToken cancellationToken)
+    {
+        // A name of the shape every plan makes (`w320.avif`, `pin-333-667.jpg`): lower-case letters, digits, hyphens, and
+        // dots, never leading with a dot nor holding two together, so no name - a slash, a backslash, `.`, `..` - can reach
+        // outside its own folder.
+        if (!IsFileName(variant))
+        {
+            throw new ArgumentException("A file's name in its folder is lower-case letters, digits, hyphens, and single dots.", nameof(variant));
+        }
+
+        return _files.RemoveAsync(MediaDerivatives.BlobName(site, folder, variant), cancellationToken);
+    }
+
+    /// <summary>Whether <paramref name="name"/> is of the shape a plan names its files (PP6.7).</summary>
+    internal static bool IsFileName(string? name) =>
+        !string.IsNullOrEmpty(name)
+        && name[0] != '.'
+        && !name.Contains("..", StringComparison.Ordinal)
+        && name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.');
+
     public async Task RemoveAllAsync(SiteId site, string folder, CancellationToken cancellationToken)
     {
         var prefix = MediaDerivatives.Prefix(site, folder);

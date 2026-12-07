@@ -1,4 +1,6 @@
+using PantryPress.Domain.Managers.Persistence;
 using PantryPress.Domain.Modules.Accounts.Contracts;
+using PantryPress.Domain.Modules.Media.Contracts;
 using PantryPress.Domain.Modules.Posts;
 using PantryPress.Domain.Modules.Posts.Business;
 using PantryPress.Domain.Modules.Posts.Contracts;
@@ -35,6 +37,18 @@ internal static class PostRows
         };
         post.SetBody(Body());
         return post;
+    }
+
+    /// <summary>
+    /// Stages the uses index rows a save of <paramref name="post"/>'s working copy would have written (PP6.7), for a test that
+    /// plants a post rather than saving it. PostPhotoUsesIndexTests holds the facades to the same rows.
+    /// </summary>
+    public static void IndexPhotos(PantryPressDbContext db, Post post)
+    {
+        foreach (var use in PostPhotoUsePlaces.WorkingCopy(post.Images(), BlockDocumentJson.Read(post.Body)))
+        {
+            db.Add(new PostPhotoUse { PostId = post.Id, MediaAssetId = new MediaAssetId(use.MediaId), Place = use.Place });
+        }
     }
 
     /// <summary>The barest post the table takes: a draft with a title, a slug, and the empty body.</summary>

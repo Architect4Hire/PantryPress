@@ -16,9 +16,10 @@ namespace PantryPress.Domain.Modules.Media.Facades;
 /// <remarks>
 /// A change is decided under the photo's own lock (<c>UPDLOCK, ROWLOCK</c>), which holds until the commit, with its version
 /// checked there, so nothing read can change before what is staged is saved; a refusal or an unchanged photo stages nothing.
-/// The only lock taken is the photo's, alone, so PP6.1a's order - a post's lock before a photo's - is never at stake. Where a
-/// photo is used is asked before that, and locks nothing (<see cref="IPhotoUses"/>). Nothing is audited: a photo's words and
-/// deleting one are the blogger's own content, as a post's are.
+/// The only lock taken is the photo's, alone, so the order every save keeps - a post's lock, then a photo's (PP6.7) - is
+/// never at stake. A delete asks where the photo is used under that lock (<see cref="IPhotoUses"/>): a save naming the photo
+/// anew holds the same lock to its commit, so the delete either finds the use that save wrote or deletes before the save can
+/// name it. Nothing is audited: a photo's words and deleting one are the blogger's own content, as a post's are.
 /// </remarks>
 internal sealed class MediaLibraryFacade(
     IValidator<ListMediaQuery> listValidator,
@@ -117,15 +118,21 @@ internal sealed class MediaLibraryFacade(
                     return MediaErrors.PhotoChanged;
                 }
 
-                row.Edit(altText, caption, credit, focalX, focalY);
-                row.UpdatedAt = clock.UtcNow;
+                var now = clock.UtcNow;
+                row.Edit(altText, caption, credit, focalX, focalY, now);
+                row.UpdatedAt = now;
 
                 // A moved focal point moves the pin readers are sent, whose name carries it (PP6.5): the making is staged again
                 // with this save, and makes only what is missing. A photo not ready yet is planned from where its point is when
                 // its reading stages the making itself.
+                // The pin it leaves behind is the sweep's, once the grace period has passed since this move (PP6.7).
                 if (moved && row.Status == MediaStatus.Ready)
                 {
                     outbox.Enqueue(new MediaDerivativesDueMessage(photo.Value), SiteScope.Current);
+                    outbox.Enqueue(
+                        new MediaSweepDueMessage(photo.Value, Convert.ToHexStringLower(row.ContentHash)),
+                        SiteScope.Current,
+                        row.FocalMovedAt!.Value + MediaSweep.GracePeriod);
                 }
 
                 return row;
@@ -158,32 +165,36 @@ internal sealed class MediaLibraryFacade(
             return MediaErrors.PhotoNotYours;
         }
 
-        var used = await UsesAsync(photo, new PhotoUseViewer(account, MediaPhotoRules.SeesAll(role.Value)), cancellationToken);
-        if (used.Count > 0)
-        {
-            return MediaErrors.PhotoInUse(used);
-        }
-
-        var deleted = await data.RunAsync(
+        var viewer = new PhotoUseViewer(account, MediaPhotoRules.SeesAll(role.Value));
+        return await data.RunAsync<Result>(
             async token =>
             {
                 if (await data.FindLockedAsync(photo, token) is not { } row)
                 {
-                    return false;
+                    return MediaErrors.PhotoNotFound;
+                }
+
+                // Asked under the photo's lock (PP6.7), which a save naming it anew holds to its commit: a use committed
+                // before this lock was granted is found here, and none can be added until this commits.
+                var used = await UsesAsync(photo, viewer, token);
+                if (used.Count > 0)
+                {
+                    return MediaErrors.PhotoInUse(used);
                 }
 
                 // The files go after the save, through the outbox, if and only if the row went: named from the delivery's
                 // site, the id, and the original's hash, which the row no longer holds by then.
-                // Twice: now, and again once any making under way has finished with the photo's folder (SecondLook).
+                // Twice: now, and again once any making under way has finished with the photo's folder (SecondLook). And a
+                // third time, past the grace period, by the sweep (PP6.7), which finds anything a failed removal left.
                 data.StageRemoved(row);
-                var removal = new MediaPhotoDeletedMessage(photo.Value, Convert.ToHexStringLower(row.ContentHash));
+                var hash = Convert.ToHexStringLower(row.ContentHash);
+                var removal = new MediaPhotoDeletedMessage(photo.Value, hash);
                 outbox.Enqueue(removal, SiteScope.Current);
                 outbox.Enqueue(removal, SiteScope.Current, clock.UtcNow + MediaPhotoDeletedMessage.SecondLook);
-                return true;
+                outbox.Enqueue(new MediaSweepDueMessage(photo.Value, hash), SiteScope.Current, clock.UtcNow + MediaSweep.GracePeriod);
+                return Result.Success;
             },
             cancellationToken);
-
-        return deleted ? Result.Success : MediaErrors.PhotoNotFound;
     }
 
     /// <summary>A photo as the library answers it: never its hash, nor where any file is kept.</summary>

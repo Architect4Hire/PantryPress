@@ -47,6 +47,23 @@ internal sealed class MediaAssetRepository(PantryPressDbContext db, ISiteContext
         return found.SingleOrDefault();
     }
 
+    /// <summary>
+    /// The status of the site's photo with that id, or null when there is none, with its row locked for the rest of the
+    /// caller's transaction (<c>UPDLOCK, ROWLOCK</c>, never <c>HOLDLOCK</c>) and nothing tracked (PP6.7): how a post's save
+    /// holds a photo it names anew until it commits, so a delete - which takes the same lock - waits for the save and then
+    /// finds the use it committed, or deletes first and the save finds no photo. Keyed by the entered site as well as the filter.
+    /// </summary>
+    public async Task<MediaStatus?> LockStatusAsync(MediaAssetId id, CancellationToken cancellationToken)
+    {
+        var site = siteContext.Required.Value;
+        var found = await db.Set<MediaAsset>()
+            .FromSql($"SELECT * FROM [MediaAssets] WITH (UPDLOCK, ROWLOCK) WHERE [SiteId] = {site} AND [Id] = {id.Value}")
+            .AsNoTracking()
+            .Select(m => (MediaStatus?)m.Status)
+            .ToListAsync(cancellationToken);
+        return found.SingleOrDefault();
+    }
+
     /// <summary>Stages a new photo's row, saved by <see cref="MediaUnitOfWork"/>; its site is stamped by the save.</summary>
     public void StageAdded(MediaAsset asset) => db.Add(asset);
 

@@ -76,7 +76,12 @@ Requirements POST-001 to POST-011, SITE-007, SITE-011, PP-D04, PP-D18.
   alone; unknown, another site's, not ready, and refused are one sentence at the photo's own path. A save and a restore
   judge only a photo the working copy does not already name, so one refused later never stops an autosave; a stale save is
   `post-changed` before its photos are judged. Anything that would show a post judges every photo it names
-  (`photo-unavailable`). Photo rows are not locked.
+  (`photo-unavailable`). A save, a create, and a restore lock the photos they name anew, after the post's lock, to their
+  commit (`IMediaReferences.LockUsableAsync`, PP6.7), so a photo's delete never comes between a save's check and its commit;
+  nothing else locks a photo row, and a publish shows only what its working copy - already indexed - names.
+- Where a post names photos is the uses index (`PostPhotoUses`, PP6.7), staged in the commit that changes it under the post's
+  lock: the working copy's places (featured, pinnable, body) by a create, a save, and a restore, and `published` - what the
+  latest published revision shows - by a publish, and removed by an unpublish. The trash keeps its rows.
 - A post's featured and pinnable images (PP6.1b, POST-004) are each a photo id and the post's words for it (`{ mediaId,
   alt }`, the alt held to a body photo's rules), on the row (`FeaturedImageId`/`Alt`, `PinnableImageId`/`Alt`, together or
   neither, no foreign key). A save sends them back as read, since one left out is cleared. They are checked with the body's

@@ -24,6 +24,7 @@ internal sealed class PostRevisionsFacade(
     PostCaller caller,
     PostRecipeCards cards,
     PostPhotos photos,
+    PostPhotoUsesDataLayer photoUses,
     PostDetailReader details,
     IClock clock) : IPostRevisionsFacade
 {
@@ -294,6 +295,9 @@ internal sealed class PostRevisionsFacade(
                 // belongs with the restored revision (PostRevisionRules.BelongsWith).
                 PostRevisionRules.Apply(restored, row, now);
                 data.StageChangedPost(row);
+
+                // The restored body names its own photos, and the images stand as they were (PP6.7's index, with the row).
+                await photoUses.StageWorkingCopyAsync(post, row.Images(), restored.Body, token);
                 data.StageRevision(
                     PostRevisionRules.NewRevision(id, post, number, PostRevisionKind.Draft, restoredDocument, now));
                 return new Restore(row, Changed: true, id, number, now, keeps);

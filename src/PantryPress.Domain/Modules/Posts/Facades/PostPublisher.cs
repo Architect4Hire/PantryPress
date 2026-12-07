@@ -43,6 +43,7 @@ namespace PantryPress.Domain.Modules.Posts.Facades;
 /// </summary>
 internal sealed class PostPublisher(
     PostsDataLayer data,
+    PostPhotoUsesDataLayer photoUses,
     PostChecklist checklist,
     PostPhotos photos,
     IRecipeRevisionsFacade recipeRevisions,
@@ -227,7 +228,9 @@ internal sealed class PostPublisher(
 
                 // Again, from the recipes exactly as they were frozen and the photos as they now stand: a recipe archived or
                 // emptied, or a photo refused, since the first look is caught here, never published. The photos are not
-                // locked (PP6.1a): one refused after this is never shown, because only a ready photo is (PP7.11).
+                // locked: every one a publish shows is one the working copy names, which the uses index already holds, so no
+                // photo can be deleted from under it (PP6.7); one refused after this is never shown, because only a ready
+                // photo is (PP7.11).
                 var usable = await photos.UsableAsync(row.Images(), body, token);
                 var items = PostReadinessCheck.Check(
                     PostReadinessInput.Of(row, body, emailConfirmed: true, [.. frozen.Select(f => f.Readiness)], usable));
@@ -256,6 +259,10 @@ internal sealed class PostPublisher(
 
                 PostPublishing.Publish(row, now, material);
                 data.StageChangedPost(row);
+
+                // What readers are shown now names these photos, in the uses index a delete reads (PP6.7): the snapshot
+                // made live, which a repeat's is the same as.
+                await photoUses.StagePublishedAsync(post, snapshot, token);
                 outbox.Enqueue(new PostPublishedMessage(post.Value, answer.Revision.Value), SiteScope.Current);
                 staged = true;
                 return answer;

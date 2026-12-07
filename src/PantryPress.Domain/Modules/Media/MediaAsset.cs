@@ -112,9 +112,24 @@ public sealed class MediaAsset : ISiteOwned
     /// </summary>
     public int EditVersion { get; private set; }
 
-    /// <summary>Keeps the blogger's words and focal point as given, and moves <see cref="EditVersion"/> (PP6.6).</summary>
-    public void Edit(string? altText, string? caption, string? credit, short focalX, short focalY)
+    /// <summary>
+    /// When its focal point last moved (PP6.7), or none when it never has: a move leaves the pin made for the old point behind,
+    /// and the sweep removes it only once the grace period has passed since the last move, so a page built just before a move
+    /// keeps its pin as long as any other file (<see cref="MediaSweep.GracePeriod"/>).
+    /// </summary>
+    public DateTimeOffset? FocalMovedAt { get; private set; }
+
+    /// <summary>
+    /// Keeps the blogger's words and focal point as given, and moves <see cref="EditVersion"/> (PP6.6); a focal point that moves
+    /// is dated <paramref name="now"/> (<see cref="FocalMovedAt"/>, PP6.7).
+    /// </summary>
+    public void Edit(string? altText, string? caption, string? credit, short focalX, short focalY, DateTimeOffset now)
     {
+        if (focalX != FocalX || focalY != FocalY)
+        {
+            FocalMovedAt = now;
+        }
+
         (AltText, Caption, Credit, FocalX, FocalY) = (altText, caption, credit, focalX, focalY);
         EditVersion = checked(EditVersion + 1);
     }

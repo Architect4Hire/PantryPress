@@ -721,5 +721,13 @@ public sealed class PostImagesFacadeTests(MigratedDatabase database) : IAsyncLif
             await after();
             return usable;
         }
+
+        public async Task<IReadOnlySet<MediaAssetId>> LockUsableAsync(IReadOnlyCollection<MediaAssetId> photos, CancellationToken cancellationToken)
+        {
+            await before();
+            var usable = await inner.LockUsableAsync(photos, cancellationToken);
+            await after();
+            return usable;
+        }
     }
 }

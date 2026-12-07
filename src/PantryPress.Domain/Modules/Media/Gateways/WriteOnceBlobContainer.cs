@@ -1,6 +1,7 @@
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using PantryPress.Domain.Modules.Media.Business;
 
 namespace PantryPress.Domain.Modules.Media.Gateways;
 
@@ -140,6 +141,39 @@ internal sealed class WriteOnceBlobContainer(BlobServiceClient service, string c
         }
 
         return names;
+    }
+
+    /// <summary>
+    /// The files kept under <paramref name="prefix"/>, each with that prefix taken off and when it was written (PP6.7), in one
+    /// listing. A file is written once, so when it was made and when it was last changed are the same moment; one the store
+    /// gives no time for is dated <paramref name="now"/>, so nothing is ever thought older than it is.
+    /// </summary>
+    public async Task<IReadOnlyList<KeptFile>> ListKeptAsync(string prefix, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(prefix);
+        var files = new List<KeptFile>();
+        try
+        {
+            await foreach (var blob in service.GetBlobContainerClient(container)
+                .GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, cancellationToken))
+            {
+                files.Add(new KeptFile(blob.Name[prefix.Length..], blob.Properties.CreatedOn ?? blob.Properties.LastModified ?? now));
+            }
+        }
+        catch (RequestFailedException)
+        {
+            throw new MediaStorageUnavailableException();
+        }
+        catch (AggregateException failure) when (BlobStoreFailures.AreAll(failure))
+        {
+            throw new MediaStorageUnavailableException();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new MediaStorageUnavailableException();
+        }
+
+        return files;
     }
 
     private BlobClient Blob(string name) => service.GetBlobContainerClient(container).GetBlobClient(name);

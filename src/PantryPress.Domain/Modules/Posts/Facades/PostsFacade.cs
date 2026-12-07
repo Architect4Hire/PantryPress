@@ -26,6 +26,7 @@ internal sealed class PostsFacade(
     PostsDataLayer data,
     PostRecipeCards cards,
     PostPhotos photos,
+    PostPhotoUsesDataLayer photoUses,
     ISiteMembershipFacade memberships,
     PostCaller caller,
     PostDetailReader details,
@@ -77,6 +78,13 @@ internal sealed class PostsFacade(
                     return new PostSaved(landed, await LandedRevisionAsync(revisionId, id, token));
                 }
 
+                // The photos were judged above, with nothing locked; judged again here, inside the save's transaction, so each
+                // stays locked to the commit and a delete cannot come between the check and the save (PP6.7).
+                if (await photos.UnknownAsync(edit.Body, edit.Images, current: null, string.Empty, token) is { Count: > 0 } gone)
+                {
+                    return Error.Validation(gone);
+                }
+
                 var post = new Post { Id = id, CreatedAt = now, UpdatedAt = now, Status = PostStatus.Draft };
                 PostEditor.Apply(post, edit, slug, now);
                 data.StageNewPost(post);
@@ -84,6 +92,9 @@ internal sealed class PostsFacade(
                 {
                     data.StageFiling(row);
                 }
+
+                // Where it names photos, in the uses index a delete reads (PP6.7), committed with the post itself.
+                await photoUses.StageWorkingCopyAsync(id, edit.Images, edit.Body, token);
 
                 // A new post's first draft revision, so its history starts with the words it was made with (POST-003).
                 var revision = PostRevisionRules.NewRevision(
@@ -255,6 +266,7 @@ internal sealed class PostsFacade(
                 PostEditor.Apply(row, edit, slug, now);
                 data.StageChangedPost(row);
                 Refile(filing, wanted);
+                await photoUses.StageWorkingCopyAsync(post, edit.Images, edit.Body, token);
 
                 // One revision per save, coalesced the way autosave's own call is (POST-003; PP5.4): the words are always
                 // in the working copy, and history is spared a row for a save that belongs with the last one.
@@ -546,12 +558,14 @@ internal sealed class PostsFacade(
         {
             if (!stale)
             {
+                // A new post's first look is outside any transaction, so it locks nothing; its attempt judges again, locked.
                 foreach (var (path, message) in await photos.UnknownAsync(
                     body,
                     edit.Images,
                     current,
                     prefix,
-                    cancellationToken))
+                    cancellationToken,
+                    locking: current is not null))
                 {
                     failures[path] = message;
                 }

@@ -495,6 +495,9 @@ namespace PantryPress.MigrationService.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<DateTimeOffset?>("FocalMovedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<short>("FocalX")
                         .HasColumnType("smallint");
 
@@ -703,6 +706,32 @@ namespace PantryPress.MigrationService.Migrations
                             t.HasCheckConstraint("CK_Posts_UpdatedAt", "[UpdatedAt] >= [CreatedAt]");
 
                             t.HasCheckConstraint("CK_Posts_UpdatedOn", "[UpdatedOn] IS NULL OR ([FirstPublishedAt] IS NOT NULL AND [UpdatedOn] >= [FirstPublishedAt])");
+                        });
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostPhotoUse", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MediaAssetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Place")
+                        .HasColumnType("int");
+
+                    b.HasKey("SiteId", "PostId", "MediaAssetId", "Place");
+
+                    b.HasIndex("SiteId", "MediaAssetId")
+                        .HasDatabaseName("IX_PostPhotoUses_Photo");
+
+                    b.ToTable("PostPhotoUses", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PostPhotoUses_Place", "[Place] IN (1, 2, 3, 4)");
                         });
                 });
 
@@ -4437,6 +4466,15 @@ namespace PantryPress.MigrationService.Migrations
                     b.HasOne("PantryPress.Domain.Modules.Accounts.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PantryPress.Domain.Modules.Posts.PostPhotoUse", b =>
+                {
+                    b.HasOne("PantryPress.Domain.Modules.Posts.Post", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId", "PostId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

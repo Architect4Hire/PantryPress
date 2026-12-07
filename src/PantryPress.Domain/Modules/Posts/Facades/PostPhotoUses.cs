@@ -6,17 +6,22 @@ using PantryPress.Domain.Modules.Posts.DataLayer;
 namespace PantryPress.Domain.Modules.Posts.Facades;
 
 /// <summary>
-/// Where the entered site's posts use a photo (MED-004; PP6.6), answering Media's question (<see cref="IPhotoUses"/>) so Media
-/// never names Posts. A post uses a photo when its working copy names it - as its featured or pinnable image, or in its body,
-/// the trash included, since putting a post back wants its photos - or when it is live and the published revision readers
-/// see names it, whatever its working copy has become since.
+/// Where the entered site's posts use a photo (MED-004; PP6.6, PP6.7), answering Media's question (<see cref="IPhotoUses"/>)
+/// so Media never names Posts. A post uses a photo when its working copy names it - as its featured or pinnable image, or in
+/// its body, the trash included, since putting a post back wants its photos - or when it is live and the published revision
+/// readers see names it, whatever its working copy has become since.
+/// <para>
+/// Read from the uses index (<c>PostPhotoUses</c>, PP6.7), which every save, restore, publish, and unpublish keeps under the
+/// post's lock, so a delete reads a few rows rather than the site's posts. It locks nothing itself: a delete asks under the
+/// photo's lock, and a save that names a photo anew takes that same lock after its post's (<see cref="IMediaReferences"/>), so
+/// the two take turns in one order and a delete never misses a save that has committed.
+/// </para>
 /// <para>
 /// Who is told what follows who may reach a post (SITE-010): an Owner or Editor is told every post, and an Author only the
-/// posts they are the author of by id and title; anyone else's is told as a post, with neither. Nothing is locked, so
-/// PP6.1a's order - a post's lock before a photo's - is never at stake here.
+/// posts they are the author of by id and title; anyone else's is told as a post, with neither.
 /// </para>
 /// </summary>
-internal sealed class PostPhotoUses(PostsDataLayer data) : IPhotoUses
+internal sealed class PostPhotoUses(PostPhotoUsesDataLayer data) : IPhotoUses
 {
     public async Task<IReadOnlyList<PhotoUse>> FindAsync(
         MediaAssetId photo,
@@ -25,23 +30,11 @@ internal sealed class PostPhotoUses(PostsDataLayer data) : IPhotoUses
     {
         ArgumentNullException.ThrowIfNull(viewer);
         var found = new Dictionary<PostId, Use>();
-        foreach (var candidate in await data.PostsNamingPhotoAsync(photo, cancellationToken))
+        foreach (var row in await data.NamingAsync(photo, cancellationToken))
         {
-            if (PostPhotoUsePlaces.InWorkingCopy(photo, candidate) is { Count: > 0 } places)
-            {
-                var use = Use.Of(found, candidate.Id, candidate.Title, candidate.Author?.Value, candidate.UpdatedAt);
-                use.InTrash = candidate.DeletedAt is not null;
-                use.Places.UnionWith(places);
-            }
-        }
-
-        foreach (var candidate in await data.PublishedNamingPhotoAsync(photo, cancellationToken))
-        {
-            if (PostPhotoUsePlaces.InPublished(photo, candidate))
-            {
-                Use.Of(found, candidate.Id, candidate.Title, candidate.Author?.Value, candidate.UpdatedAt)
-                    .Places.Add(PhotoUsePlace.Published);
-            }
+            var use = Use.Of(found, row.PostId, row.Title, row.Author?.Value, row.UpdatedAt);
+            use.InTrash = row.DeletedAt is not null;
+            use.Places.Add(PostPhotoUsePlaces.Told(row.Place));
         }
 
         // The posts most recently saved first, as the post list is ordered, so the blogger meets them in a familiar order.

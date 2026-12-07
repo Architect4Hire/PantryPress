@@ -4,77 +4,114 @@ using PantryPress.Domain.Modules.Posts.Contracts;
 
 namespace PantryPress.Domain.Modules.Posts.Business;
 
-/// <summary>
-/// A post whose working copy may name a photo (PP6.6): found by a cheap match on its columns and its body's text, and judged
-/// here by reading what it really names, so text that only looks like the id - in a link, say - names nothing.
-/// </summary>
-internal sealed record PostPhotoCandidate(
-    PostId Id,
+/// <summary>One place a post names a photo, as the uses index holds it (PP6.7).</summary>
+internal readonly record struct PostPhotoPlacement(Guid MediaId, PostPhotoPlace Place);
+
+/// <summary>One row of the uses index naming a photo, with what a photo's uses tell of its post (PP6.7).</summary>
+internal sealed record PostPhotoUseFound(
+    PostId PostId,
+    PostPhotoPlace Place,
     string Title,
     AccountId? Author,
-    string Body,
-    MediaAssetId? FeaturedImageId,
-    MediaAssetId? PinnableImageId,
     DateTimeOffset? DeletedAt,
     DateTimeOffset UpdatedAt);
 
-/// <summary>A post's latest published revision that may name a photo (PP6.6), read before which posts are live is asked.</summary>
-internal sealed record PublishedSnapshot(PostId PostId, int SnapshotVersion, string Snapshot);
+/// <summary>What one write of a post's uses index adds and removes (PP6.7).</summary>
+internal sealed record PostPhotoUsePlan(IReadOnlyList<PostPhotoPlacement> Add, IReadOnlyList<PostPhotoPlacement> Remove);
 
-/// <summary>A live post, with what a photo's uses tell of it (PP6.6).</summary>
-internal sealed record LivePost(PostId Id, string Title, AccountId? Author, DateTimeOffset UpdatedAt);
-
-/// <summary>A live post whose latest published revision may name a photo (PP6.6), judged as <see cref="PostPhotoCandidate"/> is.</summary>
-internal sealed record PublishedPhotoCandidate(
-    PostId Id,
-    string Title,
-    AccountId? Author,
-    int SnapshotVersion,
-    string Snapshot,
-    DateTimeOffset UpdatedAt);
-
-/// <summary>Where a post names a photo (MED-004; PP6.6), pure: its own images, its body, and what readers see of it.</summary>
+/// <summary>
+/// Where a post names a photo (MED-004; PP6.6, PP6.7), pure: its own images, its body, and what readers see of it - read the
+/// way a save and a publish read them, from the canonical body and the published snapshot, so the index holds exactly what
+/// they name and nothing that only looks like an id.
+/// </summary>
 internal static class PostPhotoUsePlaces
 {
-    /// <summary>
-    /// How a photo's id is matched in a body's or a snapshot's text: byte for byte, which skips the server's case-insensitive
-    /// Unicode comparison over every character - the canonical writers spell an id in lower case.
-    /// </summary>
-    public const string BinaryCollation = "Latin1_General_100_BIN2";
+    /// <summary>The places a working copy is indexed under: its two images and its body.</summary>
+    public static readonly IReadOnlySet<PostPhotoPlace> WorkingCopyPlaces =
+        new HashSet<PostPhotoPlace> { PostPhotoPlace.FeaturedImage, PostPhotoPlace.PinnableImage, PostPhotoPlace.Body };
+
+    /// <summary>The place a live post's published revision is indexed under.</summary>
+    public static readonly IReadOnlySet<PostPhotoPlace> PublishedPlaces = new HashSet<PostPhotoPlace> { PostPhotoPlace.Published };
 
     /// <summary>
-    /// The places <paramref name="candidate"/>'s working copy names <paramref name="photo"/>: its featured image, its pinnable
-    /// image, and its body, each once, in that order. None when it names it nowhere.
+    /// Every place a working copy with <paramref name="images"/> and <paramref name="body"/> names a photo: its featured image,
+    /// its pinnable image, and each photo of its body once - a photo named twice in one place is one use there.
     /// </summary>
-    public static IReadOnlyList<PhotoUsePlace> InWorkingCopy(MediaAssetId photo, PostPhotoCandidate candidate)
+    public static IReadOnlySet<PostPhotoPlacement> WorkingCopy(PostImages images, BlockDocument body)
     {
-        ArgumentNullException.ThrowIfNull(candidate);
-        var places = new List<PhotoUsePlace>();
-        if (candidate.FeaturedImageId == photo)
+        ArgumentNullException.ThrowIfNull(images);
+        ArgumentNullException.ThrowIfNull(body);
+        var placed = new HashSet<PostPhotoPlacement>();
+        if (images.Featured is { } featured)
         {
-            places.Add(PhotoUsePlace.FeaturedImage);
+            placed.Add(new PostPhotoPlacement(featured.MediaId, PostPhotoPlace.FeaturedImage));
         }
 
-        if (candidate.PinnableImageId == photo)
+        if (images.Pinnable is { } pinnable)
         {
-            places.Add(PhotoUsePlace.PinnableImage);
+            placed.Add(new PostPhotoPlacement(pinnable.MediaId, PostPhotoPlace.PinnableImage));
         }
 
-        if (BlockReferences.Media(BlockDocumentJson.Read(candidate.Body)).Contains(photo.Value))
+        foreach (var photo in BlockReferences.Media(body))
         {
-            places.Add(PhotoUsePlace.Body);
+            placed.Add(new PostPhotoPlacement(photo, PostPhotoPlace.Body));
         }
 
-        return places;
+        return placed;
     }
 
-    /// <summary>Whether a published revision's snapshot names <paramref name="photo"/> anywhere readers are shown it.</summary>
-    public static bool InPublished(MediaAssetId photo, PublishedPhotoCandidate candidate)
+    /// <summary>
+    /// Every photo a published revision shows readers - its body's, its featured image, and its pinnable image - each once, as
+    /// <see cref="PostPhotoPlace.Published"/>. A format 2 revision has no images (PP6.1b), which reads as neither.
+    /// </summary>
+    public static IReadOnlySet<PostPhotoPlacement> Published(PublishedPostSnapshot snapshot)
     {
-        ArgumentNullException.ThrowIfNull(candidate);
-        var snapshot = PostSnapshotJson.ReadPublished(candidate.SnapshotVersion, candidate.Snapshot);
-        return snapshot.Media.Contains(photo.Value)
-            || snapshot.Images.Featured?.MediaId == photo.Value
-            || snapshot.Images.Pinnable?.MediaId == photo.Value;
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var shown = snapshot.Media.AsEnumerable();
+        if (snapshot.Images.Featured is { } featured)
+        {
+            shown = shown.Append(featured.MediaId);
+        }
+
+        if (snapshot.Images.Pinnable is { } pinnable)
+        {
+            shown = shown.Append(pinnable.MediaId);
+        }
+
+        return shown.Select(photo => new PostPhotoPlacement(photo, PostPhotoPlace.Published)).ToHashSet();
     }
+
+    /// <summary>
+    /// What brings a post's rows in <paramref name="scope"/> from <paramref name="existing"/> to <paramref name="wanted"/>:
+    /// rows of other places are never touched, so a save leaves the published rows alone and a publish the working copy's.
+    /// Both lists are in a fixed order (photo, then place), so the same change always stages the same statements.
+    /// </summary>
+    public static PostPhotoUsePlan Plan(
+        IEnumerable<PostPhotoPlacement> existing,
+        IReadOnlySet<PostPhotoPlacement> wanted,
+        IReadOnlySet<PostPhotoPlace> scope)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        ArgumentNullException.ThrowIfNull(wanted);
+        ArgumentNullException.ThrowIfNull(scope);
+        if (wanted.Any(use => !scope.Contains(use.Place)))
+        {
+            throw new ArgumentException("A use outside the places being written.", nameof(wanted));
+        }
+
+        var held = existing.Where(use => scope.Contains(use.Place)).ToHashSet();
+        return new PostPhotoUsePlan(
+            [.. wanted.Except(held).OrderBy(use => use.MediaId).ThenBy(use => use.Place)],
+            [.. held.Except(wanted).OrderBy(use => use.MediaId).ThenBy(use => use.Place)]);
+    }
+
+    /// <summary>Where Media's answer says a post names a photo, for a place the index holds.</summary>
+    public static PhotoUsePlace Told(PostPhotoPlace place) => place switch
+    {
+        PostPhotoPlace.FeaturedImage => PhotoUsePlace.FeaturedImage,
+        PostPhotoPlace.PinnableImage => PhotoUsePlace.PinnableImage,
+        PostPhotoPlace.Body => PhotoUsePlace.Body,
+        PostPhotoPlace.Published => PhotoUsePlace.Published,
+        _ => throw new ArgumentOutOfRangeException(nameof(place), place, null),
+    };
 }

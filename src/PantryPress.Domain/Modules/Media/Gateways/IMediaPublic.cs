@@ -41,4 +41,17 @@ internal interface IMediaPublic
     /// <see cref="MediaStorageUnavailableException"/>.
     /// </summary>
     Task RemoveAllAsync(SiteId site, string folder, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What is kept in <paramref name="folder"/> on <paramref name="site"/>, with when each file was written, in one listing:
+    /// what the sweep decides by (PP6.7). A file the store gives no time for is dated <paramref name="now"/>. The store's own
+    /// failure is <see cref="MediaStorageUnavailableException"/>.
+    /// </summary>
+    Task<IReadOnlyList<KeptFile>> ListKeptAsync(SiteId site, string folder, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes the one file <paramref name="variant"/> in <paramref name="folder"/> on <paramref name="site"/>, if it is there
+    /// (PP6.7). Safe to repeat. The store's own failure is <see cref="MediaStorageUnavailableException"/>.
+    /// </summary>
+    Task RemoveAsync(SiteId site, string folder, string variant, CancellationToken cancellationToken);
 }

@@ -71,6 +71,7 @@ public sealed class IdentityModelTests
         typeof(PantryPress.Domain.Modules.Posts.PostRevision),
         typeof(PantryPress.Domain.Modules.Posts.PostTerm),
         typeof(PantryPress.Domain.Modules.Posts.PostTermLink),
+        typeof(PantryPress.Domain.Modules.Posts.PostPhotoUse),
         typeof(PantryPress.Domain.Modules.Posts.PostRedirect),
         typeof(PantryPress.Domain.Modules.Media.MediaAsset),
     ];

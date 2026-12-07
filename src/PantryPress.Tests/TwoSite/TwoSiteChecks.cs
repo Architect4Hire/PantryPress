@@ -132,7 +132,19 @@ internal static class TwoSiteChecks
         notOurs = await AssertRefusedAsync<InvalidOperationException>(services, a, db => db.Remove(Copy(b)));
         Assert.Contains("not this site's row", notOurs.Message, StringComparison.Ordinal);
 
-        await AssertRefusedAsync<DbUpdateConcurrencyException>(services, a, db => db.Update(Copy(a)));
+        // A row whose every column is its key (PP6.7's uses index) has nothing an update could change, so EF Core writes no
+        // statement for one: passed off as A's, only its removal is a write to refuse.
+        bool updatable;
+        await using (var scope = In(services, a))
+        {
+            updatable = Db(scope).Model.FindEntityType(typeof(T))!.GetProperties().Any(p => !p.IsPrimaryKey());
+        }
+
+        if (updatable)
+        {
+            await AssertRefusedAsync<DbUpdateConcurrencyException>(services, a, db => db.Update(Copy(a)));
+        }
+
         await AssertRefusedAsync<DbUpdateConcurrencyException>(services, a, db => db.Remove(Copy(a)));
 
         // Refused by the save ("never changes"), or by EF Core as it is staged when the site is part of a key.

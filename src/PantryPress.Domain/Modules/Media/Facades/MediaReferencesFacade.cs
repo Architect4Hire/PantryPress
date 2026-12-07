@@ -13,4 +13,12 @@ internal sealed class MediaReferencesFacade(MediaDataLayer data) : IMediaReferen
         ArgumentNullException.ThrowIfNull(photos);
         return data.ReadyIdsAsync(photos, cancellationToken);
     }
+
+    public Task<IReadOnlySet<MediaAssetId>> LockUsableAsync(
+        IReadOnlyCollection<MediaAssetId> photos,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(photos);
+        return data.LockReadyIdsAsync(photos, cancellationToken);
+    }
 }

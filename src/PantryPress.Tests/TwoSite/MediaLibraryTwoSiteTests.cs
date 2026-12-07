@@ -93,16 +93,16 @@ public sealed class MediaLibraryTwoSiteTests(MigratedDatabase database) : IAsync
             });
     }
 
-    // The two reads a delete asks where a photo is used, each in the floor: a post's working copy naming the photo - in both
-    // images and its body - and a live post's published revision naming it, the same id on both sites. Working as A, only A's
-    // post answers.
+    // The read a delete asks where a photo is used, in the floor: the uses index (PP6.7) naming the photo from a post's working
+    // copy - in both images and its body - and from a live post's published revision, the same id on both sites. Working as
+    // A, only A's post answers.
     [Fact]
     public async Task Where_a_photo_is_used_in_a_working_copy_is_in_the_floor()
     {
         var world = await _harness.SeedAsync("mlt-uses-copy");
         var photo = Guid.NewGuid();
         var made = new List<PostId>();
-        await TwoSiteChecks.AssertReadPathIsolatedAsync<Post>(
+        await TwoSiteChecks.AssertReadPathIsolatedAsync<PostPhotoUse>(
             _harness.Services,
             world.A.Id,
             world.B.Id,
@@ -114,9 +114,12 @@ public sealed class MediaLibraryTwoSiteTests(MigratedDatabase database) : IAsync
                 post.SetImages(new PostImages(new PostImage(photo, "A lemon tart"), new PostImage(photo, "Pin it")));
                 made.Add(post.Id);
                 db.Add(post);
-                return Task.FromResult(post);
+                PostRows.IndexPhotos(db, post);
+                return Task.FromResult(db.ChangeTracker.Entries<PostPhotoUse>()
+                    .Select(e => e.Entity)
+                    .Single(u => u.PostId == post.Id && u.Place == PostPhotoPlace.Body));
             },
-            services => UsesAsync(services, photo, made, world));
+            async services => Keys(await UsesAsync(services, photo, made, world), photo, PostPhotoPlace.Body));
     }
 
     [Fact]
@@ -126,7 +129,7 @@ public sealed class MediaLibraryTwoSiteTests(MigratedDatabase database) : IAsync
         var photo = Guid.NewGuid();
         var made = new List<PostId>();
         var revisions = new List<PostRevisionId>();
-        await TwoSiteChecks.AssertReadPathIsolatedAsync<PostRevision>(
+        await TwoSiteChecks.AssertReadPathIsolatedAsync<PostPhotoUse>(
             _harness.Services,
             world.A.Id,
             world.B.Id,
@@ -145,13 +148,11 @@ public sealed class MediaLibraryTwoSiteTests(MigratedDatabase database) : IAsync
                 revisions.Add(revision.Id);
                 db.Add(post);
                 db.Add(revision);
-                return Task.FromResult(revision);
+                var use = new PostPhotoUse { PostId = post.Id, MediaAssetId = new MediaAssetId(photo), Place = PostPhotoPlace.Published };
+                db.Add(use);
+                return Task.FromResult(use);
             },
-            async services =>
-            {
-                var keys = await UsesAsync(services, photo, made, world);
-                return [.. keys.Select(k => new object?[] { k[0], revisions[made.IndexOf((PostId)k[1]!)] })];
-            });
+            async services => Keys(await UsesAsync(services, photo, made, world), photo, PostPhotoPlace.Published));
     }
 
     // B's members, on B's own slug, name A's real photo by every route: each hears exactly what an id nobody holds hears, and
@@ -243,7 +244,11 @@ public sealed class MediaLibraryTwoSiteTests(MigratedDatabase database) : IAsync
         var post = PostRows.NewPost(slug: "lemon-tart");
         (post.Status, post.FirstPublishedAt, post.AuthorAccountId) = (PostStatus.Draft, null, world.A.Owner);
         post.SetBody(new BlockDocument([new ImageBlock(new BlockImage(id.Value, "A lemon tart"))]));
-        await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
+        await _harness.ChangeAsync(world.A.Id, db =>
+        {
+            db.Add(post);
+            PostRows.IndexPhotos(db, post);
+        });
 
         using var bOwner = _harness.ClientFor(world.B.Owner);
         var read = await (await bOwner.GetAsync(One(world.B.Slug, id.Value))).Content.ReadFromJsonAsync<MediaPhoto>(Web);
@@ -288,7 +293,11 @@ public sealed class MediaLibraryTwoSiteTests(MigratedDatabase database) : IAsync
         (post.Status, post.FirstPublishedAt, post.AuthorAccountId) = (PostStatus.Draft, null, world.A.Editor);
         post.SetBody(new BlockDocument([new ImageBlock(new BlockImage(a.Id.Value, "A lemon tart"))]));
         post.DeletedAt = PostRows.Created.AddHours(3);
-        await _harness.ChangeAsync(world.A.Id, db => db.Add(post));
+        await _harness.ChangeAsync(world.A.Id, db =>
+        {
+            db.Add(post);
+            PostRows.IndexPhotos(db, post);
+        });
 
         using var client = _harness.ClientFor(world.A.Owner);
         using var refused = await client.DeleteAsync(One(world.A.Slug, a.Id.Value));
@@ -366,6 +375,10 @@ public sealed class MediaLibraryTwoSiteTests(MigratedDatabase database) : IAsync
 
         return [.. uses.Select(u => new PostId(u.Id!.Value)).Select(id => new object?[] { made.IndexOf(id) == 0 ? world.A.Id : world.B.Id, id })];
     }
+
+    /// <summary>The uses index's keys for the posts <paramref name="uses"/> found, at <paramref name="place"/>.</summary>
+    private static IReadOnlyCollection<object?[]> Keys(IReadOnlyCollection<object?[]> uses, Guid photo, PostPhotoPlace place) =>
+        [.. uses.Select(u => new object?[] { u[0], u[1], new MediaAssetId(photo), place })];
 
     private static string One(string slug, Guid photo) => $"/api/v1/sites/{slug}/media/{photo:D}";
 

@@ -759,6 +759,9 @@ public sealed class PostPhotosFacadeTests(MigratedDatabase database) : IAsyncLif
             Calls.Add(photos);
             return Task.FromResult<IReadOnlySet<MediaAssetId>>(new HashSet<MediaAssetId>());
         }
+
+        public Task<IReadOnlySet<MediaAssetId>> LockUsableAsync(IReadOnlyCollection<MediaAssetId> photos, CancellationToken cancellationToken) =>
+            FindUsableAsync(photos, cancellationToken);
     }
 
     private sealed class HookedMedia(IMediaReferences inner, Func<Task> before, Func<Task> after) : IMediaReferences
@@ -767,6 +770,14 @@ public sealed class PostPhotosFacadeTests(MigratedDatabase database) : IAsyncLif
         {
             await before();
             var usable = await inner.FindUsableAsync(photos, cancellationToken);
+            await after();
+            return usable;
+        }
+
+        public async Task<IReadOnlySet<MediaAssetId>> LockUsableAsync(IReadOnlyCollection<MediaAssetId> photos, CancellationToken cancellationToken)
+        {
+            await before();
+            var usable = await inner.LockUsableAsync(photos, cancellationToken);
             await after();
             return usable;
         }

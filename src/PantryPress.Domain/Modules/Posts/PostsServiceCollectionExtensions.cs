@@ -49,6 +49,8 @@ public static class PostsServiceCollectionExtensions
         services.AddScoped<PostCaller>();
         services.AddScoped<PostRecipeCards>();
         services.AddScoped<PostPhotos>();
+        services.AddScoped<PostPhotoUseRepository>();
+        services.AddScoped<PostPhotoUsesDataLayer>();
         services.AddScoped<PostRevisionsDataLayer>();
         services.AddScoped<IValidator<SaveDraftRevisionRequest>, SaveDraftRevisionRequestValidator>();
         services.AddScoped<IValidator<ListPostRevisionsRequest>, ListPostRevisionsRequestValidator>();
@@ -104,6 +106,8 @@ public static class PostsServiceCollectionExtensions
         services.TryAddScoped<PostRedirectRepository>();
         services.TryAddScoped<PostsUnitOfWork>();
         services.TryAddScoped<PostsDataLayer>();
+        services.TryAddScoped<PostPhotoUseRepository>();
+        services.TryAddScoped<PostPhotoUsesDataLayer>();
         services.TryAddScoped<PostPhotos>();
         services.TryAddScoped<PostChecklist>();
         services.TryAddScoped<PostPublisher>();

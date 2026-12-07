@@ -21,6 +21,7 @@ namespace PantryPress.Domain.Modules.Posts.Facades;
 internal sealed class PostPublishingFacade(
     IValidator<PostPublishingRequest> validator,
     PostsDataLayer data,
+    PostPhotoUsesDataLayer photoUses,
     PostCaller caller,
     PostPublisher publisher,
     PostDetailReader details,
@@ -116,6 +117,9 @@ internal sealed class PostPublishingFacade(
 
                 PostPublishing.Unpublish(row);
                 data.StageChangedPost(row);
+
+                // Readers are shown nothing of it now, so its published revision uses no photo (PP6.7's index).
+                await photoUses.StageTakenDownAsync(post, token);
                 outbox.Enqueue(new PostUnpublishedMessage(post.Value), SiteScope.Current);
                 staged = true;
                 return (row, true);
