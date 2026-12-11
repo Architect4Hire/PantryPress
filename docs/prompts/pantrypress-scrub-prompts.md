@@ -9021,7 +9021,7 @@ rate-limit another's photos, or to learn that one exists. The heading stays unma
 
 ## PP7 — Renderer and first theme
 
-### PP7.1 Rendering module and page-data identity
+### PP7.1 Rendering module and page-data identity - done
 
 ```text
 SCOPE: Create Modules/Rendering/ in PantryPress.Domain with a PageDataVersion identity (published revision IDs, settings version,
@@ -9030,6 +9030,65 @@ CONSTRAINT: ARCH-005, ARCH-006; rendering.md.
 RESTRICTION: No builder or templates yet.
 BEHAVIOR: Plan, wait for approval, implement with hash stability tests.
 ```
+
+*PP7.1 delivery note (2026-12-11):* the plan was approved as shown, with one addition to the prompt's list (the site's id is
+part of the identity) and the settings version `none` until a setting reaches page data.
+
+- **Shipped.**
+  - `Modules/Rendering/` with `RenderingServiceCollectionExtensions.AddRendering()`, which registers nothing yet: the identity
+    is pure, and PP7.11 to PP7.13 register here.
+  - `PageDataSchema.Version = 1` (Business): part of every version, so a bump moves every site's at once, as
+    `MediaDerivatives.SpecVersion` moves every photo's folder.
+  - `SiteSettingsVersion` (Business): `None` (the default), or `FromSettingsHash` of a SHA-256, written as lower-case hex.
+  - `PageDataVersion` (Business, pure): the schema version, the site, the settings, and the set of published `PostRevisionId`s,
+    one per live post (a post's published revision pins its recipe revisions, so they have no part of their own). Its
+    canonical text is UTF-8 with one tagged line per part, each ending in a line feed - `pantrypress-page-data-version`,
+    `schema {n}`, `site {32 hex}`, `settings {none | 64 hex}`, then `post-revision {32 hex}` in ordinal order - and its name
+    is that text's SHA-256. The order revisions are given in never matters; one named twice and an empty id are refused as
+    bugs; an empty set is a version.
+  - `PageDataVersionId` (Contracts, public): the name as 64 lower-case hex characters. `TryParse` takes that spelling alone,
+    so one version has one spelling in every path, key, and pointer that holds it (PP7.11 to PP7.13); a `default` id throws
+    rather than print, so no path is built with an empty segment.
+  - `ModuleBoundaryTests`: the edge `Rendering -> Posts`, for `PostRevisionId`, with its reason.
+- **Why the site is in it.** Two sites with nothing published and no settings would otherwise share a name, and a name copied
+  from one site's pointer to another's would name something there. With it, a version is one site's alone, as a photo's
+  folder is (`MediaDerivatives.Folder`).
+- **Tests.** `Rendering/PageDataVersionTests` (12): the canonical text and hash of a fixed identity, and of an empty one, pinned
+  to values worked out apart from this code; the name is the text's SHA-256; every order of the same revisions names the same
+  version; each part moves the name; two sites with the same inputs differ; the schema is today's; the refusals; settings are
+  content-addressed; a name reads back only in its own spelling (upper case, a prefix, a non-hex digit, and every wrong length
+  refused); and Rendering's Business names no clock, chance, machine, or current culture.
+- **Verification.**
+  - `dotnet build PantryPress.slnx` (artifacts path, beside the owner's `aspire run`): 0 warnings, 0 errors - with
+    `-p:NuGetAudit=false`, because restore now fails on advisories published against packages this prompt did not touch
+    (`Microsoft.Bcl.Cryptography` 10.0.14, high, GHSA-jhxf-6qff-p2jg; `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and
+    `Microsoft.Extensions.Identity.Core` 10.0.14, moderate, GHSA-47j5-f64q-w7xc). The owner then had them raised the same day,
+    in a change of their own: every 10.0.14 reference and the `dotnet-ef` tool to 10.0.16, Identity's patch needing EF Core's
+    and Extensions' too, and `Microsoft.Bcl.Cryptography` 10.0.16 pinned beside `System.Security.Cryptography.Pkcs` wherever
+    Aspire's SQL Server packages (13.6.5) bring 10.0.14; restore then passes with the audit on.
+  - `dotnet test --filter "Category!=Integration"`: 4,771 of 4,771. No entity, column, or migration changed, so the integration
+    suites were not run.
+  - `dotnet format --verify-no-changes --no-restore`: clean.
+- **Not in it.** No builder, page-data contract, blob, pointer, or template (the restriction). No two-site test: nothing reads
+  or writes site-owned data; that the site keys the name is tested.
+- **Review.** `architecture-reviewer`: no blocker; layering, purity, the edge, and the encoding hold. Its major finding (the
+  name does not hold every input a build reads) is the PP7.11 hand-off below. Fixed: a constructor taking an older schema
+  number was removed (it wrote today's layout under an older number, a name no build ever made); a `default` id no longer
+  prints as empty; the sort works each id's hex out once; the id's comment no longer promises the prefix before PP7.11
+  decides. Recorded: settings named by input `settingsHash` alone (PP11.4 hand-off), and the two guarantees the build owes
+  (PP7.11 hand-off). Kept: the text's layout is versioned by `PageDataSchema.Version` alone, since any bump moves every
+  name anyway.
+
+*Hand-off to PP7.11 (from PP7.1):* the identity holds what the prompt named, and that does not settle every byte a build
+writes. A byline's name (`IAccountNames`), whether each photo is still `Ready` (and its folder), `Posts.UpdatedOn` and
+`FirstPublishedAt`, the redirects, and the canonical host (a custom domain becoming canonical moves every canonical URL) are
+read at build time and are not in it, so two deliveries naming one version could write different bytes - against "duplicate
+delivery writes identical bytes" and a version written once. Decide before writing a blob: **(a)** add a tagged part for each
+such input (nothing has been written under a version yet, so moving every name costs nothing), or **(b)** name a version by
+a digest of what the build actually read. Decide too whether one prefix holds the whole site's routes or only those a build
+touched, since the pointer (PP7.12) names one version per site. The identity cannot tell a draft revision from a published
+one, nor two revisions of one post (`PostRevisionId` carries neither its kind nor its post): the build guarantees that it
+passes only published revisions, the latest of each live post, and a test there holds it.
 
 ### PP7.2 Angular SSR site application and budget spike
 
@@ -9710,6 +9769,11 @@ RESTRICTION: One endpoint per settings section; no generic patch-anything endpoi
 BEHAVIOR: Plan, wait for approval, implement with tests.
 ```
 
+*Hand-off from PP7.1:* a page-data version names the settings it was built from as `SiteSettingsVersion`, a SHA-256 of the
+settings that reach page data, `None` until one does. A render-relevant setting saved here must move it, or a rebuild names
+the version already live and changes nothing; decide whether these settings join the theme snapshot's `settingsHash` (PP11.4)
+or have a digest of their own beside it, which would be a new tagged part of `PageDataVersion`.
+
 ### PP10.5 Navigation and homepage sections screen
 
 ```text
@@ -9817,6 +9881,13 @@ CONSTRAINT: PP-D17, THM-004, THM-005, THM-007; Template B.
 RESTRICTION: Snapshots are immutable. Apply and restore go through the outbox and trigger the existing edge purge.
 BEHAVIOR: Plan, wait for approval, implement with tests and a two-site test.
 ```
+
+*Hand-off from PP7.1:* the applied snapshot's `settingsHash` is what page data names its settings by
+(`SiteSettingsVersion.FromSettingsHash`, a SHA-256), so a restore that brings back a snapshot exactly names the same page-data
+version again (CUS-T12). Keep it a SHA-256 of a canonical writing of the settings. But the renderer reads the snapshot, which
+also holds what the server derives - contrast-corrected colors, fonts, defaults an entitlement falls back to (THM-012) - so
+one `settingsHash` can render differently after a downgrade or a change in how tokens are derived. Decide whether page data
+names the snapshot's own content hash instead; `SiteSettingsVersion` takes any SHA-256, so no Rendering code changes.
 
 ### PP11.5 SSR snapshot injection
 

@@ -10,6 +10,10 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
 - Derived artifacts (home, archives, categories, sitemaps, feeds, search index) rebuild by job after publish
   (ARCH-014), incrementally where possible.
 - Use `add-render-artifact` for any new page-data shape.
+- A version is named by `PageDataVersion` (PP7.1): the SHA-256 of a canonical text holding the page-data schema
+  version, the site's id, the settings version, and the set of published revisions. The same inputs in any order name
+  the same version; a name is 64 lower-case hex (`PageDataVersionId`). Changing what it holds or how it is written moves
+  every name, so it comes with a `PageDataSchema.Version` bump and its golden test edited by hand.
 
 ## SSR (`projects/pantrypress-site`)
 
