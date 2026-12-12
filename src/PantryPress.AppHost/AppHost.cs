@@ -1,3 +1,4 @@
+using Aspire.Hosting.JavaScript;
 using Microsoft.Extensions.Hosting;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -97,7 +98,8 @@ var apiService = builder.AddProject<Projects.PantryPress_ApiService>("apiservice
 
 // The anonymous public site API (ARCH-003; PP2.12). It resolves each request's site from its Host through the host map in
 // Redis, reading the database only on a miss, so it needs both. Browsers resolve every name under localhost to loopback, so a
-// site created locally answers at {slug}.localhost on this resource's port (SITE-009).
+// site created locally answers its public API at {slug}.localhost on this resource's port, and its pages on site-ssr's
+// (SITE-009; PP7.2a).
 var site = builder.AddProject<Projects.PantryPress_Site>("site")
     .WithReference(db)
     .WithReference(redis)
@@ -210,6 +212,39 @@ if (isLocalDevelopment)
 
     gateway.WithReference(admin);
 
+    // The public site's Node SSR server (PP-D08; PP7.2a), the presentation tier readers reach: {slug}.localhost on this
+    // resource's port, since browsers resolve every name under localhost to loopback (SITE-009). It runs the built
+    // server.mjs, the server that ships, never ng serve, so its health route and telemetry are the deployed code's; only
+    // the configuration is the development one (hosts localhost and *.localhost). The script builds into a folder of its
+    // own, so a second run or a test's AppHost never replaces the files a running server reads, then serves it with
+    // OpenTelemetry loaded first. It listens on loopback alone, as the .NET projects do, so a developer's blogs are not
+    // served to their network.
+    // It references the public API alone (PP7.13 adds its page-data call and the internal service token with it): no
+    // database, Redis, blob, or PantryPress secret reaches Node - only Aspire's own key for the local dashboard's telemetry,
+    // which every resource gets. It does not wait for the Site, as the gateway does not wait for the API: a Site restart
+    // must not keep readers' pages from starting, and PP7.13a answers the Site being away.
+    // Its packages are admin's: both apps live in ../web, and two installs at once would race over one node_modules.
+    var siteSsr = builder.AddJavaScriptApp("site-ssr", "../web", "serve:site:local")
+        .WithNpm(install: false)
+        .WithHttpEndpoint(env: "PORT")
+        .WithEnvironment("HOST", "127.0.0.1")
+        .WithEnvironment("NG_CLI_ANALYTICS", "false")
+        .WithHttpHealthCheck(PublicSiteServer.HealthPath)
+        .WithReference(site)
+        .WaitForCompletion(migrations)
+        .WithUrls(context =>
+        {
+            foreach (var url in context.Urls.Where(u => u.Endpoint is not null))
+            {
+                url.DisplayText = $"Sites answer at {{slug}}.localhost ({url.Endpoint!.EndpointName})";
+            }
+        });
+
+    foreach (var installer in admin.Resource.Annotations.OfType<JavaScriptPackageInstallerAnnotation>())
+    {
+        siteSsr.WaitForCompletion(builder.CreateResourceBuilder(installer.Resource));
+    }
+
     // The API's own documentation, from the Aspire dashboard (PP1.5): every API address opens the Scalar reference, since
     // the API's root answers nothing a browser can use. The path comes from ApiService's launchUrl ("scalar/v1", the admin
     // surface's document), which Aspire already appends to each address, so this only names the links.
@@ -249,15 +284,28 @@ if (isLocalDevelopment)
     sql.WithDbGate(dbgate => dbgate.WithParentRelationship(sql));
     redis.WithRedisInsight(insight => insight.WithParentRelationship(redis));
 
-    // The public site has no address of its own: every request names a site by its Host, and a bare localhost names none,
-    // so its own address answers the neutral 404. The dashboard says where a site answers instead (SITE-009).
+    // The public API has no address of its own: every request names a site by its Host, and a bare localhost names none,
+    // so its own address answers the neutral 404. Readers' pages are site-ssr's (PP7.2a); this one answers the API's
+    // public routes at {slug}.localhost on its own port (SITE-009).
     site.WithUrls(context =>
     {
         foreach (var url in context.Urls.Where(u => u.Endpoint is not null))
         {
-            url.DisplayText = $"Sites answer at {{slug}}.localhost ({url.Endpoint!.EndpointName})";
+            url.DisplayText = $"Public API at {{slug}}.localhost ({url.Endpoint!.EndpointName})";
         }
     });
 }
 
 builder.Build().Run();
+
+/// <summary>What the AppHost knows of the public site's Node SSR server (PP7.2a).</summary>
+internal static class PublicSiteServer
+{
+    /// <summary>
+    /// The server's health route, answered by <c>server.ts</c> before static files, Angular, and the host check, in
+    /// Development only. Under <c>/_pp/</c> because no post or page address can hold an underscore (their slugs are
+    /// <c>[a-z0-9-]</c>), so the probe never takes a blogger's address, as <c>/health</c> would. The telemetry leaves this
+    /// exact path untraced (<c>telemetry/reader-privacy.mjs</c>).
+    /// </summary>
+    public const string HealthPath = "/_pp/health";
+}

@@ -85,7 +85,8 @@ public sealed class ModuleBoundaryTests
     /// the request's site, so an Author changes and deletes only the photos they uploaded (SITE-010; PP6.6). Where a photo is
     /// used is a contract Media declares and Posts answers (<c>IPhotoUses</c>), so Media still names no Posts type. Rendering
     /// names the published post revisions a version of page data is built from by their <c>PostRevisionId</c> (ARCH-004;
-    /// PP7.1). Nothing goes the other way, so the graph stays acyclic. Add an edge here only with a reason.
+    /// PP7.1), and its recipe card carries Recipes' <c>Nutrient</c> and <c>UnscaledReason</c>, whose kebab-case names are
+    /// already wire contracts, so page data and the recipe preview never spell them two ways (PP7.2b). Nothing goes the other way, so the graph stays acyclic. Add an edge here only with a reason.
     /// </summary>
     private static readonly Dictionary<string, string[]> AllowedModuleEdges = new(StringComparer.Ordinal)
     {
@@ -94,7 +95,7 @@ public sealed class ModuleBoundaryTests
         ["Recipes"] = ["Accounts", "Sites"],
         ["Posts"] = ["Accounts", "Media", "Recipes", "Sites"],
         ["Media"] = ["Accounts", "Sites"],
-        ["Rendering"] = ["Posts"],
+        ["Rendering"] = ["Posts", "Recipes"],
     };
 
     /// <summary>

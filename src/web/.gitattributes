@@ -1,0 +1,3 @@
+# The page-data types are written by PantryPress.ContractTypes with LF line endings and compared byte for byte by
+# PantryPress.Tests (PP7.2b), so a checkout keeps them as written.
+projects/pantrypress-site/src/app/page-data/generated/** text eol=lf

@@ -5,13 +5,15 @@ using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Rendering.Business;
 using PantryPress.Domain.Modules.Rendering.Contracts;
+using PantryPress.Domain.Modules.Rendering.Contracts.PageData;
 
 namespace PantryPress.Tests.Rendering;
 
 // PP7.1 (ARCH-005, ARCH-006): a version of a site's page data is named by what it is built from - the page-data schema, the
 // site, its settings, and the published revisions - and the same inputs always name the same version. The golden hashes
 // below were worked out apart from this code (SHA-256 of the canonical text, written by hand); they are edited by hand, only
-// with a reviewed PageDataSchema.Version bump, and never re-approved in bulk.
+// with a reviewed PageDataSchema.Version bump, and never re-approved in bulk: PP7.2b's bump to 2 (the page-data contracts)
+// edited the two below, each recomputed from its text alone.
 public sealed class PageDataVersionTests
 {
     private static readonly SiteId SiteA = new(Guid.Parse("11111111-1111-1111-1111-111111111111"));
@@ -30,14 +32,14 @@ public sealed class PageDataVersionTests
 
         Assert.Equal(
             "pantrypress-page-data-version\n"
-            + "schema 1\n"
+            + "schema 2\n"
             + "site 11111111111111111111111111111111\n"
             + "settings 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n"
             + "post-revision 0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\n"
             + "post-revision bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
             + "post-revision cccccccccccccccccccccccccccccccc\n",
             version.CanonicalText);
-        Assert.Equal("1f1ccddf7d3c72acca8b8081f86901704d74a8f6b20bb1d363776d704d770ba0", version.Id.Value);
+        Assert.Equal("54a459a856ec81178ba282389c4c8eb080d16285bb0a0bd382a9078d6f95c38a", version.Id.Value);
         Assert.Equal(Convert.FromHexString(version.Id.Value!), version.Hash.ToArray());
     }
 
@@ -48,9 +50,9 @@ public sealed class PageDataVersionTests
         var version = new PageDataVersion(SiteA, SiteSettingsVersion.None, []);
 
         Assert.Equal(
-            "pantrypress-page-data-version\nschema 1\nsite 11111111111111111111111111111111\nsettings none\n",
+            "pantrypress-page-data-version\nschema 2\nsite 11111111111111111111111111111111\nsettings none\n",
             version.CanonicalText);
-        Assert.Equal("fefe9b25ede88a98aec1d64ad864789c36449f74b907b2793ce146ca58c7ada3", version.Id.Value);
+        Assert.Equal("54da5375daef4f9537665d7bb693961a31e005ad637aaf559897bd568d45610d", version.Id.Value);
         Assert.Empty(version.PublishedRevisions);
     }
 
@@ -116,7 +118,7 @@ public sealed class PageDataVersionTests
     [Fact]
     public void The_schema_version_is_todays()
     {
-        Assert.Equal(1, PageDataSchema.Version);
+        Assert.Equal(2, PageDataSchema.Version);
         Assert.Contains(
             $"\nschema {PageDataSchema.Version}\n",
             new PageDataVersion(SiteA, Settings, [RevisionA]).CanonicalText,

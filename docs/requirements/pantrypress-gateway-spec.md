@@ -12,7 +12,7 @@ gateway hosts: the gateway answers either with its neutral 404 (PPL.1). **Deploy
 `app.<zone>` until PP9.1a and PP9.2 move the records, the Front Door route, and the gateway's settings to the apex.**
 
 - In local Development the gateway is the browser's entry point at `localhost` (the local zone's apex, on the
-  gateway's own port; sites are `{slug}.localhost` on the Site resource's); a catch-all route in
+  gateway's own port; sites are `{slug}.localhost` on `site-ssr`'s, their public API on the Site resource's); a catch-all route in
   `appsettings.Development.json` forwards the SPA to the Aspire-hosted admin dev server (PP0.7). Dev is
   `dev.pantrypress.app`.
 - **A signed-in visitor never sees marketing (PPL.3).** A `GET` or `HEAD` of `/` or `/pricing` carrying a complete

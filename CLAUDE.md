@@ -50,6 +50,7 @@ Standard, Stripe, Azure Communication Services Email.
 ```text
 src/
 ├── PantryPress.AppHost/          # Aspire application model
+├── PantryPress.ContractTypes/    # build tool: the site's page-data TypeScript, never deployed (PP7.2b)
 ├── PantryPress.ServiceDefaults/  # telemetry, health, resilience, edge hardening
 ├── PantryPress.Gateway/          # YARP BFF on pantrypress.app: landing, sign-in, /dashboard (PP-D19)
 ├── PantryPress.ApiService/       # authenticated admin API and the publishing API
@@ -130,6 +131,7 @@ dotnet user-secrets set DevSeed:Password <password> --project src/PantryPress.Ap
 cd src/web && npm ci
 npm run lint && npm test
 npm run build:site && npm run budget        # SSR build plus the RND-007 first-party budget check
+npm run generate:page-data                  # rewrite the site's page-data types after a contract change (PP7.2b)
 ```
 
 Local hosts: the platform home (landing, sign-in, `/dashboard`) at `localhost` through the gateway, sites at

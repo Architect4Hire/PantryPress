@@ -16,8 +16,20 @@
   readiness check - storage being away fails an upload or delays a scan, never every admin route or the Worker's other
   work - and each sets its own retries and timeout, because ServiceDefaults' HTTP resilience never reaches the Azure SDK's
   pipeline. Azurite has no lifecycle rules, so a local staging container is never emptied, and no Defender, so the Worker
-  uses its Development-only stand-in scanner (EICAR) locally. Locally a site answers at `{slug}.localhost` on the Site
-  resource's port (SITE-009).
+  uses its Development-only stand-in scanner (EICAR) locally. Locally a site's pages answer at `{slug}.localhost` on
+  `site-ssr`'s port and its public API on the Site resource's (SITE-009).
+- `site-ssr` (PP7.2a; the Terraform's name) is the `pantrypress-site` Node SSR server, local Development only like the
+  admin app (its container is PP19.2's). It runs the built `server.mjs`, never `ng serve`: `npm run serve:site:local`
+  builds the development configuration into a temporary folder of its own (an owner file beside it; a later start clears
+  one whose processes are gone) and runs it with `telemetry/telemetry.mjs` loaded first, on `HOST=127.0.0.1`. It
+  references `site` alone and holds no connection string or PantryPress secret - only Aspire's own local dashboard key, as
+  every resource does (the internal service token arrives with PP7.13, the edge secret with PP9.3); a test allow-lists its
+  variables. It waits for the migrations and for `admin-installer`, the one `npm install` in `src/web`, never for `site`.
+  Its probe is exactly `GET /_pp/health`, Development only and answered before the host check: `/_pp/` because no post or
+  page slug can hold an underscore. `server.ts` pins `trustProxyHeaders: false`, so no `NG_*` variable widens it. Its
+  traces keep the method, path, status, and timing alone - no reader address, User-Agent, host, query, header, `baggage`,
+  or reader `traceparent` (`telemetry/reader-privacy.mjs`) - and it refuses to start with `OTEL_CONFIG_FILE`, which would
+  bypass that. Integration tests drop it unless `EphemeralAppHost` is asked for it.
 - The development seed (PP3.9a) is local Development only, three ways: the AppHost declares the `dev-seed-password`
   parameter inside its local-Development branch alone, so it is in no manifest and no IaC; the migration job registers
   the seeder that does nothing - and none of what seeding needs - outside Development; and that job refuses to start

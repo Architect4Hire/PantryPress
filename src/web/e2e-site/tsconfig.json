@@ -1,0 +1,11 @@
+/* Type-checks the site's Playwright runs and their config (PP7.2): `npx tsc -p e2e-site`. Playwright compiles them. */
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", "../playwright.site.config.ts"]
+}

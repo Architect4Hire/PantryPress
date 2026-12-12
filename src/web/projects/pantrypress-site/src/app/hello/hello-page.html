@@ -1,0 +1,11 @@
+<main>
+  @if (post(); as post) {
+    <h1>{{ post.title }}</h1>
+    @defer (hydrate never) {
+      <pps-hello-body [paragraphs]="paragraphs()" />
+    }
+    @defer (on idle; hydrate on interaction) {
+      <pps-serving-switch [variants]="sizes().variants" [start]="sizes().start" />
+    }
+  }
+</main>

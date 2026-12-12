@@ -34,7 +34,7 @@ prompt built one.
   - the admin API at `/api/v1/…`, exactly as before.
 - **`PantryPress.Gateway` serves the apex.** `Gateway:Hosts` names the apex of each environment: `pantrypress.app`
   in production, `dev.pantrypress.app` in dev, and `localhost` in local Development (its own port; sites stay at
-  `{slug}.localhost` on the Site resource's port, SITE-009). Account and invitation emails link to that origin
+  `{slug}.localhost`, on `site-ssr`'s port since PP7.2a, SITE-009). Account and invitation emails link to that origin
   (`Accounts:AppBaseUrl`).
 - **`app.pantrypress.app` and `www.pantrypress.app` permanently redirect (301) to the apex** at Front Door, path and
   query kept. Both stay reserved slugs. Admin v1 has no client outside this repository yet (`api-contract.md`), so no

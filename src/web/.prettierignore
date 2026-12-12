@@ -5,3 +5,5 @@ coverage/
 package-lock.json
 playwright-report/
 test-results/
+# Written by PantryPress.ContractTypes and compared byte for byte by PantryPress.Tests (PP7.2b): never reformatted.
+projects/pantrypress-site/src/app/page-data/generated/

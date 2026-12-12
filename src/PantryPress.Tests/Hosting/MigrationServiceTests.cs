@@ -1,5 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.JavaScript;
 using Aspire.Hosting.Testing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +20,6 @@ using PantryPress.Domain.Modules.Sites;
 [Collection(OneAppHostAtATime.Name)]
 public sealed class MigrationServiceTests
 {
-    private static readonly string[] Dependents = ["apiservice", "site", "worker", "gateway", "admin"];
-
     private const string DevelopmentSeedPassword = "Not-a-real-password-PP39a-job";
 
     [Fact]
@@ -38,19 +37,37 @@ public sealed class MigrationServiceTests
             w => w.WaitType == WaitType.WaitUntilHealthy && w.Resource.Name == "pantrypress");
     }
 
+    // A rule rather than a list (PP0.8's note, settled at PP7.2a): every project and every app the AppHost runs waits for
+    // the job, so a resource added later cannot skip the wait unnoticed. The job itself is not a dependent, and neither is
+    // the tooling Aspire hangs beneath an application - the installer that runs npm, the rebuilder beside each project.
     [Fact]
-    public async Task Every_project_waits_for_migrations_to_complete_successfully()
+    public async Task Every_project_and_app_waits_for_migrations_to_complete_successfully()
     {
         await using var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Projects.PantryPress_AppHost>();
 
-        foreach (var name in Dependents)
+        var dependents = appHost.Resources
+            .Where(r => r is ProjectResource or ExecutableResource)
+            .Where(r => r.Name != "migrationservice")
+            .Where(r => !IsTooling(r))
+            .ToList();
+
+        // Not vacuous: the rule reaches the projects and both Node apps.
+        Assert.Superset(
+            new HashSet<string>(["apiservice", "site", "worker", "gateway", "admin", "site-ssr"], StringComparer.Ordinal),
+            dependents.Select(r => r.Name).ToHashSet(StringComparer.Ordinal));
+
+        foreach (var resource in dependents)
         {
-            var resource = appHost.Resources.Single(r => r.Name == name);
-            Assert.Contains(
-                resource.Annotations.OfType<WaitAnnotation>(),
-                w => w.WaitType == WaitType.WaitForCompletion && w.Resource.Name == "migrationservice" && w.ExitCode == 0);
+            Assert.True(
+                resource.Annotations.OfType<WaitAnnotation>().Any(
+                    w => w.WaitType == WaitType.WaitForCompletion && w.Resource.Name == "migrationservice" && w.ExitCode == 0),
+                $"{resource.Name} does not wait for the migrations to finish cleanly.");
         }
     }
+
+    private static bool IsTooling(IResource resource) =>
+        resource is JavaScriptInstallerResource or IResourceWithParent
+        || resource.Annotations.OfType<ResourceRelationshipAnnotation>().Any(r => r.Type == "Parent");
 
     // The development seed runs here too (PP3.9a), rather than in a class of its own: it needs the job to have run in a
     // real AppHost, and starting a second one beside this and the shared fixture's outruns a developer machine. What the

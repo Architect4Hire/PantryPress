@@ -4,6 +4,7 @@ using System.Text;
 using PantryPress.Domain.Managers.Tenancy;
 using PantryPress.Domain.Modules.Posts.Contracts;
 using PantryPress.Domain.Modules.Rendering.Contracts;
+using PantryPress.Domain.Modules.Rendering.Contracts.PageData;
 
 namespace PantryPress.Domain.Modules.Rendering.Business;
 

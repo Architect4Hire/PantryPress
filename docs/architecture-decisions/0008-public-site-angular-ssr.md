@@ -1,6 +1,6 @@
 # 0008 — Public themes are an Angular 22 SSR application
 
-- **Status:** Accepted, with one open item
+- **Status:** Accepted (its open item, D-08, closed at PP7.2)
 - **Date:** 2026-10-23
 - **Decided by:** Confirmed at PP0.1, including the admin rendering choice
 - **Decision ID:** PP-D08
@@ -50,5 +50,8 @@ added to the AppHost as a JavaScript app and exposed only through Front Door.
 ## Open items
 
 - **D-08:** if PP7.2 measures the Angular runtime over budget, hydration is disabled on public pages and the
-  islands become small vanilla scripts. Default assumed: incremental hydration. Closes at PP7.2. See the
+  islands become small vanilla scripts. Default assumed: incremental hydration. **Closed at PP7.2 (2026-12-11):** the
+  spike's page, every island woken, is 82,802 bytes gzip of 100,000, so the default stands; the client router is
+  about 23 KB of that, and the owner keeps it (2026-12-11), with the budget tested again at the end of PP7 (PP7.2
+  delivery note). See the
   [register](pantrypress.md#3-open-decide-items).

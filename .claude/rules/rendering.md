@@ -10,6 +10,12 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
 - Derived artifacts (home, archives, categories, sitemaps, feeds, search index) rebuild by job after publish
   (ARCH-014), incrementally where possible.
 - Use `add-render-artifact` for any new page-data shape.
+- The contracts (PP7.2b) are records in Rendering's `Contracts/PageData/`: one `PageDataDocument` per route, `{ schemaVersion,
+  site, page }`, the page a union by `kind`. Presentation-ready: dates written in the site's locale and zone, every recipe
+  variant made, HTML already sanitized, no internal id, person, or draft. `PageDataJson` alone writes and reads them:
+  every property written, enums kebab-case and read exactly, unknown or missing properties refused. The site's TypeScript is
+  generated (`npm run generate:page-data`, `PantryPress.ContractTypes`), never edited; a test fails when it is stale. A
+  contract change bumps `PageDataSchema.Version`.
 - A version is named by `PageDataVersion` (PP7.1): the SHA-256 of a canonical text holding the page-data schema
   version, the site's id, the settings version, and the set of published revisions. The same inputs in any order name
   the same version; a name is 64 lower-case hex (`PageDataVersionId`). Changing what it holds or how it is written moves
@@ -29,8 +35,9 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
 - Output is deterministic: same page data and build produce byte-identical HTML (ARCH-005). Golden files
   prove it; update them deliberately, never in bulk.
 - Pages are complete without JavaScript (ARCH-008). Interactivity uses `@defer (hydrate on …)` islands:
-  scaling and units, cook mode, ratings, comments, signup, search, and the minimal-header menu (D-08
-  default; small vanilla island scripts instead if PP7.2 measures a budget breach).
+  scaling and units, cook mode, ratings, comments, signup, search, and the minimal-header menu (D-08, closed at
+  PP7.2: the measured page fit, so no vanilla fallback). Links are plain `href`s: the browser never fetches page data,
+  and reads what the server rendered with from `ng-state`.
 - Design comes from the theme snapshot: tokens on the site root and `data-*` attributes. Components read
   nothing else and use container queries on the site root.
 

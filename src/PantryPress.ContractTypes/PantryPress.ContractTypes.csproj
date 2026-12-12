@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    PP7.2b: writes the public site's TypeScript from the page-data contracts, so no type is copied by hand. A build tool, never
+    deployed or started by the AppHost: `npm run generate:page-data` runs it, and PantryPress.Tests fails when what it writes
+    differs from the files in the site app.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PantryPress.Domain\PantryPress.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

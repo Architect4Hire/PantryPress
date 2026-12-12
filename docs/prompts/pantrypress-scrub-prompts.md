@@ -9090,7 +9090,7 @@ touched, since the pointer (PP7.12) names one version per site. The identity can
 one, nor two revisions of one post (`PostRevisionId` carries neither its kind nor its post): the build guarantees that it
 passes only published revisions, the latest of each live post, and a test there holds it.
 
-### PP7.2 Angular SSR site application and budget spike
+### PP7.2 Angular SSR site application and budget spike - done
 
 ```text
 SCOPE: Build out projects/pantrypress-site (scaffolded in PP0.7) as a zoneless Angular 22 application served
@@ -9105,7 +9105,100 @@ approval, implement, and report the measured budget against RND-007 with a recom
 fallback. Stop for the owner's decision if the budget does not fit.
 ```
 
-### PP7.2a SSR server in the AppHost
+*PP7.2 delivery note (2026-12-11):* the plan was approved as shown. Angular 22's APIs were checked against the installed
+packages (`@angular/core` 22.2.3, `@angular/ssr` 22.2.4): zoneless is the default (no zone.js in the workspace), and
+incremental hydration is on by default - `withIncrementalHydration()` is deprecated, to be removed in v24, so the site
+now calls `provideClientHydration()` alone, which also turns on event replay.
+
+- **Shipped.**
+  - `pantrypress-site`: one route (`''`, lazy `HelloPage`, `resolve: { page }`), `withComponentInputBinding({
+    queryParams: false })` so a reader's query string binds nothing. The page's `h1` hydrates with the page; its words are
+    `@defer (hydrate never)` (`HelloBody`, whose code is never sent); its one island is `ServingSwitch` in `@defer (on
+    idle; hydrate on interaction)`, switching between amounts precomputed in page data with `aria-pressed` buttons, 1× with
+    JavaScript off.
+  - `page-data/`: spike types (`HelloPageData`, `ServingVariant`; PP7.2b replaces them), `PageDataSource` (abstract,
+    provided only in the server config, so the browser cannot fetch), `FakePageDataSource` (one page at `/`), and
+    `pageDataResolver`, the one data access. On the server it loads the path (query and fragment cut) and leaves `{ path,
+    data }` in `TransferState` (`ng-state`); in the browser it reads that back and never fetches. When the page arrived
+    without it, or for another path, it logs and **leaves the navigation unfinished**: a failed navigation let hydration
+    clear the server's page in all three browsers (the review's finding, proven by e2e and by putting the `throw` back),
+    while an unfinished one never claims or removes the server's view, so the reader keeps the page as rendered.
+  - `angular.json`: the site's production build turns critical-CSS inlining off (`inlineCritical: false`, as the admin's
+    does), which removes Beasties' inline script and `media="print"` swap.
+  - `scripts/check-site-budget.mjs` (`npm run budget`, now also the last step of `npm run build`): starts the built server
+    (`scripts/site-server.mjs`, `NG_ALLOWED_HOSTS=localhost` for the run alone) and, per page, counts the inline scripts and
+    styles, every script and stylesheet named (module preloads, preloads, prefetches), their static and CSS imports, and
+    every chunk reachable by dynamic import (the islands, all woken). Each file is counted as the edge sends it: gzip, or
+    raw under 1 KB, which Front Door does not compress. It fails over 100,000 bytes gzip, on any absolute script or style
+    address (no third-party script before PP-D11's allow-list, and a first-party file named that way would drop out of the
+    count), and when the cold render, the next, and one with a query string are not byte-identical. It reports brotli,
+    `ng-state`'s bytes, and the `sha256-` hash of each inline block.
+  - `scripts/measure-site-render.mjs` (`npm run measure:site`): loads the built request handler in-process behind a timer,
+    so the loopback's delays are not counted, and reports the cold render, 500 renders' mean and percentiles, throughput at
+    10 at once, and CPU per page. A measurement, not a gate.
+  - Tests: Vitest 12 (the resolver both sides, including never fetching and the unfinished navigation; the fake; the page's
+    two deferred blocks; the island's switching, labels, and empty list). `playwright.site.config.ts` with `e2e-site/`
+    (`npm run e2e:site`, the production build, Chromium, Firefox, WebKit, 12): complete with JavaScript off; axe on the
+    server HTML with every script refused and on the hydrated page; the island's chunk requested only on the first click,
+    which is replayed, and `HelloBody`'s never; no console error; the page kept when its page data is missing.
+- **Measured (RND-007).** The spike's page, every island woken: **82,802 bytes gzip, 73,264 brotli** (initial 81,559 /
+  72,084), 82.8% of the budget: `main` 80,170, the route chunk 983 and the two deferred chunks 502 and 741 (sent raw or
+  compressed as above), the event-replay contract 318 and its bootstrap call 88 inline. `ng-state` carried 849 bytes.
+  Where `main` goes, measured on the empty app: the client router alone is about 24.5 KB gzip (72,243 with it, 47,697
+  without); the HTTP transfer cache costs nothing (already tree-shaken). The same hello page built without the router -
+  the page chosen by its page data's `kind`, the data loaded by an app initializer - measured 58,761 gzip with every chunk
+  counted.
+- **Measured (render).** On this machine (Windows, Node 24.18.0): about 1.5 ms of CPU per page (server and client
+  together, an upper bound), 865 to 942 pages a second at 10 at once; a lone render answers in 22.6 ms mean (p50 25.3,
+  p95 31.9, p99 33.4), the cold one 65 ms. The lone render's time is waiting, not work: Angular renders once the app is
+  stable, after its scheduler's timers, and Windows' event loop wakes on a ~15.6 ms clock. Measure again on the Linux
+  runtime image (PP19).
+- **Recommendation (PP-D08).** It fits, so D-08 closes on its default: keep Angular incremental hydration, no vanilla
+  fallback. The headroom is about 17 KB gzip for the theme's CSS (PP7.4 to PP7.7, PP11) and seven islands, which is thin.
+  Before any fallback, the cheaper lever is the client router: the Site API must resolve a path to its page anyway
+  (redirects, PP8.9; not found, PP7.13a), so the app could render by page-data kind with no router at all, about 23 KB
+  back with one framework. That departs from ADR 0008's "a route resolver fetches", so it was the owner's decision.
+  **Owner (2026-12-11): keep the client router**; the budget is tested again at the end of PP7, with every page the phase
+  builds. A second lever is the review's: precomputed variants could switch with native radio inputs and CSS and need no
+  island (PP7.8).
+- **Review.** `public-site-reviewer`: no blocker. Fixed: query parameters bound to page inputs; a failed browser resolver
+  blanked the page (above); absolute addresses skipped by the gate, files under 1 KB counted compressed, preloads and CSS
+  `@import` not followed, the cold render never compared (the start-up probe now asks for `favicon.ico`); an empty list of
+  amounts broke the island; the resolver's comment about not-found answers; `ng-state` and inline hashes now reported; the
+  port check now on every interface. Recorded below.
+- **Verification.** `npm run build` (all three, then the admin check and the budget: pass), `npm run budget` (82.8%),
+  `ng test pantrypress-site` 12/12, `npm run e2e:site` 12/12, `npm run lint` (all three clean), `npx tsc -p e2e-site`,
+  Prettier on every file touched, `npm run measure:site`. `npm run format:check` still fails on 64 files in the admin app,
+  the library, and `e2e/`, none touched here. The admin CSS budget warning (`block-editor.css`) is pre-existing. No .NET
+  change, so no `dotnet` run.
+- **Not in it.** The AppHost resource (PP7.2a), contracts (PP7.2b), the real page-data fetch and host forwarding (PP7.13),
+  tokens (PP7.4), `server.ts` (PP7.13a), CSP (PP9.6). No two-site test: nothing reads site data; the fake has one page.
+
+*Hand-offs from PP7.2:*
+
+- **End of PP7:** the router stays (owner, 2026-12-11); `npm run budget` is run again over every page PP7 builds, and the
+  router comes back to the owner only if a page no longer fits.
+- **PP9.6 (a conflict to reconcile):** the event-replay contract's hash moves with the Angular version, and the bootstrap
+  call's with the events a page listens to; neither comes from settings, so `public-endpoints.md`'s "generated per site in
+  the theme snapshot" cannot hold them alone. Likely: the build and the render supply script and style hashes, the snapshot
+  only the integrations' origins. Components with styles will add `<style ng-app-id>` blocks needing `style-src` hashes.
+  The budget prints every hash; make it fail on an inline block not on a known list once the list exists.
+- **PP7.13a:** a missing page is a failed navigation, which `server.ts` passes to Express's plain 404 (no `Cache-Control`,
+  `X-Powered-By`); a page-data source that fails must answer a 5xx with `no-store`, never that path, or the edge could
+  cache an outage as "not found".
+- **PP7.2b, PP7.6:** `ng-state` carries the whole page data, so a post would send its body and every recipe variant twice.
+  Keep everything not interactive in `hydrate never` and transfer only what hydrating components bind; watch the
+  reported bytes.
+- **PP7.8:** without JavaScript the amount buttons do nothing yet announce `aria-pressed`; say what a reader without
+  JavaScript gets (or use radio inputs and CSS, no island). Give each amount a spoken label from page data ("1×" can be
+  read as "1 multiplied by"), derive the heading's id from a page-data key (several cards on a page), and style the pressed
+  state from tokens (PP7.4a).
+- **PP7.4:** check the four-font rule (rendering.md) beside the budget. **PP8:** attribute chunks per route, or the budget
+  counts every lazy route's chunk once there are several. **PP7.5/PP7.14:** golden HTML files (ARCH-005); the budget's
+  byte comparison is not one. **PP7.5/PP11:** `index.html`'s fixed `<title>` and `lang` come from page data. **PP19:** no
+  CI exists; `npm run build` is the gate until it does.
+
+### PP7.2a SSR server in the AppHost - done
 
 ```text
 SCOPE: Add pantrypress-site (the Node SSR server built from projects/pantrypress-site) to the AppHost as a
@@ -9121,7 +9214,77 @@ BEHAVIOR: Verify the current Aspire JavaScript hosting API, plan, wait for appro
 healthy in the dashboard.
 ```
 
-### PP7.2b Page-data contracts
+*Delivery note (2026-12-12):*
+
+- **The API, verified.** Aspire 13.6.5's `Aspire.Hosting.JavaScript` (`AddJavaScriptApp`) gives a Node app the OTLP
+  variables (gRPC to the dashboard, with its key), `NODE_ENV=development`, and trust of the development certificate. A
+  newer Aspire (17.0) exists; upgrading is not this prompt's.
+- **Shipped.** `site-ssr` (the Terraform's name), in local Development only like `admin`, so publishing has none (a test).
+  - It runs `npm run serve:site:local`, which builds the development configuration into a temporary folder of its own
+    and runs the built `server.mjs` with `telemetry/telemetry.mjs` loaded first. That is the server that ships, never
+    `ng serve`; only the configuration differs (no optimization, development mode, hosts `localhost` and `*.localhost`).
+    A folder per run means a test's AppHost never replaces a running server's files and `npm run budget` never measures
+    a development build. An owner file beside each folder names the wrapper and the server; a graceful stop removes the
+    folder, and a later start clears one whose processes are gone. **No live reload under Aspire:** restart the resource,
+    or use `npm run start:site` outside it.
+  - It references `site` alone (`services__site__http__0`, as the Terraform sets), listens on `HOST=127.0.0.1`, waits
+    for the migrations and for `admin-installer` - the one `npm install` in `src/web`; Aspire's own `site-ssr-installer`
+    starts only by hand - and never for `site`, as the gateway never waits for the API.
+  - Its environment is allow-listed by a test: `PORT`, `HOST`, `NODE_ENV`, `NG_CLI_ANALYTICS`, the Site's address, and
+    `OTEL_*`. No connection string or PantryPress secret, including inside an expression; Aspire's local dashboard key
+    reaches it as it reaches every resource.
+  - **Probe:** `GET /_pp/health`, `200 Healthy`, `no-store`, before static files, Angular, and its host check, mapped only
+    when `NODE_ENV` is `development` (as ServiceDefaults maps its own). No post or page slug can hold `_`, which settles
+    PP0.7's worry that `/health` would shadow a blogger's address. One route, not `/health` and `/alive`.
+  - `server.ts` pins `trustProxyHeaders: false`, so `NG_TRUST_PROXY_HEADERS` can never widen it.
+  - **OpenTelemetry** (`@opentelemetry/sdk-node` 0.302.0, HTTP and undici instrumentation, OTLP gRPC or protobuf as the
+    environment says) is loaded with `node --import`, and does nothing without an endpoint. `reader-privacy.mjs` runs
+    first among the span processors and removes the reader's address, User-Agent, the host a client claims (the
+    instrumentation reads `X-Forwarded-Host` first), any query or fragment in a URL or an error's text, and any captured
+    header. A span keeps the method, path, status, and timing. The server roots its own traces: a reader's `traceparent`
+    and `baggage` are never believed, and only W3C trace context goes onward. The exact probe path is not traced. The
+    server refuses to start with `OTEL_CONFIG_FILE`, which would replace all of that. ESM loader hooks are not needed and
+    not registered.
+  - `MigrationServiceTests` holds every project and app to the migration wait as a rule, apart from the tooling Aspire
+    hangs beneath them (PP0.8's note). `EphemeralAppHost` drops `site-ssr` unless a test asks for it.
+  - `npm run check:site-server` (also at the end of `npm run build`) starts the production server with
+    `NG_TRUST_PROXY_HEADERS` set and proves `/_pp/health` is not answered there and a forwarded host changes nothing.
+- **Shown healthy.** `aspire start`: every resource healthy, `migrationservice` finished with exit 0, `site-ssr` healthy
+  in 24 seconds at `http://localhost:{port}` ("Sites answer at {slug}.localhost"), `site-ssr-installer` not started.
+  `apple-pie.localhost` on its port answered 200, and `aspire otel spans site-ssr` showed that request's server span with
+  only `http.request.method`, `url.scheme`, `network.protocol.version`, `url.path`, and `http.response.status_code`;
+  the health probes left no span. The run was then stopped and its folder removed.
+- **Review.** `architecture-reviewer` and `public-site-reviewer`: no blocker. Fixed: `OTEL_CONFIG_FILE` bypassing the
+  privacy step; reader trace context and baggage believed and forwarded; User-Agent, claimed host, headers, and error text
+  exported; the probe matched by prefix (`/_pp/../pie` went untraced); `NG_TRUST_PROXY_HEADERS` able to trust forwarding
+  headers; the server listening on every interface; the owner file naming the wrong process and written after the build;
+  the gateway's localhost cookies untested here (the integration test now proves cookies and forwarding headers change no
+  byte); the secret test blind to expressions; nothing proving the probe absent in production; stale `PP7.2a` pointers in
+  PP7.2's scripts; comments that claimed more than was true. Mutation checks: each privacy rule, the propagator, the exact
+  probe path, event scrubbing, the migration-wait rule, and both production checks fail when broken.
+- **Verification.** `dotnet build` (0 warnings), `dotnet format --verify-no-changes`, `dotnet test` (6,877 passed;
+  one earlier run had a Kestrel reset in `PhotoUploadLimitTests`, untouched here, that passed on the rerun),
+  `npm run lint`, `npm test` (with `npm run test:telemetry`, 5), `npm run build` (budget 82.8%, server check), `npm run
+  e2e:site` 12/12, `aspire start` as above. `npm audit` reports advisories in `eslint` (cross-spawn) and `@angular/build`
+  (css-what, minimatch), none from the new packages; not this prompt's.
+- **Not in it.** The page-data call and the internal service token (PP7.13), the neutral 404 and caching (PP7.13a), the
+  edge secret (PP9.3), the container (PP19.2).
+
+*Hand-offs from PP7.2a:*
+
+- **PP7.13:** forward the reader's host and the token alone - never `Cookie` (the gateway's localhost cookies reach this
+  port), `Forwarded`, `X-Forwarded-*`, `X-PP-Edge`, or `baggage`. Keep the page-data call's errors free of the token.
+- **PP7.13a / PP9.3:** edge middleware (the edge-secret check, PSEC-002 headers) goes after `/_pp/health`. Angular logs a
+  refused host's whole URL, query included, to stdout - outside the span processor; PP7.13a's `allowedHosts: ['*']` and
+  neutral 404 end that path, so check the console then.
+- **PP19.2:** the image needs `telemetry/` and the `@opentelemetry/*` packages (they are not bundled into `server.mjs`)
+  and must start `node --import ./telemetry/telemetry.mjs`; decide HTTP probes against the Development-only route; leave
+  `HOST` unset so the container listens on every address.
+- **ServiceDefaults (PP19.2 or its own prompt):** the .NET hosts' ASP.NET Core instrumentation has no matching privacy
+  step, so the Site API, which readers reach directly, would export `client.address`, User-Agent, and queries.
+- **Lint:** ESLint covers `*.ts` only; the `.mjs` scripts and `telemetry/` are checked by Prettier and tests alone.
+
+### PP7.2b Page-data contracts - done
 
 ```text
 SCOPE: Define versioned page-data contracts per route type (post, print, home, category, tag, archive, page,
@@ -9133,6 +9296,84 @@ UTILIZATION: api-contract-checker.
 BEHAVIOR: Show the contracts with full examples, wait for approval, implement with round-trip tests and a
 CI check that the generated types are current.
 ```
+
+*Delivery note (2026-12-12):* the owner approved the contracts as shown, with the tool project. The review changed a few
+shapes before anything stored one, listed under **Review**.
+
+- **Shipped.** Records in `Modules/Rendering/Contracts/PageData/`: `PageDataDocument { schemaVersion, site, page }`, the page
+  a union by `kind` - `post`, `print`, `home`, `category`, `tag`, `archive`, `page`, `search`, `error` - with `Head`, `Link`,
+  `DateText`, `Duration`, `Image` (one `srcset` per format; the component chooses `sizes`), `PostSummary`, `Pagination`,
+  `SiteData`/`ThemeData` (the snapshot's renderer half: attributes, classes, light, dark, and shared tokens, fonts), and the
+  `RecipeCard` with every size in every unit system made (½×, 1×, 2×, 3×, then any custom servings the build makes), steps
+  per unit system, times, nutrition as entered, and a video by host and id. A post's body is sanitized `html` segments
+  between `recipe-card` segments; a site page's has its own union (`html` now; sections and page blocks from PP8.4a/b); the
+  home page's sections are `Section` (`post-list` now; PP8.1a adds the library). Nothing carries an internal id, a person,
+  a draft, or a provider id. Two C# names differ from the wire's because a contract may not use another module's root type
+  names: `SiteData` is written `site`, `CardNutritionFact.UnitText` is written `unit`.
+- **`PageDataJson`** writes and reads them, and nothing else does: every property written (null, never left out), each
+  union's `kind` first, enums kebab-case or a member's declared name, maps in ordinal key order whatever order they were
+  filled in, sanitized HTML and the blogger's characters unescaped. Reading refuses a missing, unknown, repeated, or
+  differently cased property, a null where none is allowed (in a list or a map too), an enum spelled any other way, and an
+  unknown kind. Both hold what no type can: theme names `data-…` and `--L-`/`--D-`/`--` words, values with none of
+  `< > { } ; \` or a control character (they are written into the site root's attributes and a style block), classes as
+  words, a card's default variant a real one, a video id of `A-Z a-z 0-9 _ -`.
+- **`PageDataSchema`** moved to `Contracts/PageData/`, public, and went to **2**; PP7.1's two pinned names were recomputed by
+  hand from their text (the schema-1 values reproduced first as a check).
+- **`PantryPress.ContractTypes`** (new project, a build tool, never deployed): `npm run generate:page-data` writes
+  `pantrypress-site/src/app/page-data/generated/page-data.ts` - read-only interfaces, literal unions, no TypeScript enum, and
+  `PAGE_DATA_SCHEMA_VERSION` - from the serializer's own contract model, and `page-data.examples.ts`, ten whole documents
+  exactly as .NET writes them, `as const satisfies` the types. Unsupported shapes are refused (an instant, `object`, a map
+  of numbers, a union's member named directly). The folder is outside Prettier and kept LF by `src/web/.gitattributes`.
+- **The site** reads the generated types: `PageDataSource` returns a `PageDataDocument`, the fake source serves the post
+  example at `/`, the route resolves `document`, and the PP7.2 spike page shows the post's title, excerpt, date, and its
+  card's sizes in the default unit system from 1× (no-JS default). PP7.2's `HelloPageData` and `ServingVariant` are gone.
+- **Tests.** `Rendering/PageDataContractTests`: every example round-trips to the same bytes, indented or not; its kind is
+  first and its schema today's; 18 refusals on reading; refusals on writing (a style-block escape, a null title, a null in a
+  list); maps written in ordinal order from any filling; no example holds a GUID or 32-hex value; every union member
+  registered, told apart by a kebab kind, and present in an example; every contract type reachable; no property named for
+  an id, a person, or a secret; enums spelled as the admin API spells them, `CardUnits` as `RecipePreviewUnits`; the
+  generated files current (lines compared alike, so a CRLF checkout never fails it) and generated twice the same; the
+  generator's refusals. The site's `page-data.examples.spec.ts` compiles every example against the types. Mutation checks:
+  a stale or hand-edited file, an unregistered union member, a stray field and a bad enum in an example (TypeScript), and
+  each strict converter removed all fail.
+- **Review.** `api-contract-checker`: no blocker. Fixed: custom servings (RCP-004) had no place (`offersServings`,
+  `servings`); CRLF checkouts would fail the currency test; theme names and values were unchecked though written into
+  attributes and a style block, map order was the builder's alone, and `dropcap` had nowhere to go (`classes`); reading
+  allowed other cases and nulls in lists and maps; a declared enum member name was ignored; the card dropped the yield's
+  rounding and a step's conversion flag; the default variant and the video id were unchecked; `ErrorPage.Status` was a free
+  number (now `reason: 'not-found'`: a failure without page data is never page data); `HomeSection` became `Section`;
+  `FontFace` (a DOM name) became `ThemeFont`; `Duration` writes `iso` first like `DateText`; the examples lacked the null
+  branches, a logo, `other-amounts`, and a custom size; no value scan. Recorded below.
+- **Verification.** `dotnet build` (0 warnings), `dotnet format --verify-no-changes`, `dotnet test` (whole suite), `npm run
+  generate:page-data` (no change), `npm run lint`, `npm test`, `npm run build` (budget 83.0%, was 82.8%: the island reads
+  the contract), `npm run check:site-server`, `npm run e2e:site` 12/12, Prettier on every file touched.
+- **Not in it.** The builder that fills these (PP7.11), the endpoint and storage (PP7.11, PP7.13), the sanitizer (PP7.3),
+  JSON-LD (PP7.10), Open Graph beyond its shape (PP8.7).
+
+*Hand-offs from PP7.2b:*
+
+- **Owner, before PP7.8 and PP7.11 - the size of a card.** Every variant carries every line in full: 4 fixed sizes x 3 unit
+  systems is 12 copies of the ingredient list, and each custom serving adds 3 more (PP4.7 suggested servings 1 to the larger
+  of 12 and three times the yield: up to about 120 variants, thousands of lines on a long recipe). The example post's
+  page data is already 16,757 bytes in `ng-state`. Decide how many custom servings to make, and whether a later schema
+  factors lines (one line, a text per variant).
+- **PP7.6 / PP7.8 (`ng-state`):** the resolver still transfers the whole document. Transfer only what a hydrating island
+  binds - a card's variants and steps, keyed by its anchor - and leave the rest to `hydrate never`.
+- **PP7.11:** a schema bump reaches a site only when it is rebuilt, so a bump owes a backfill that rebuilds every live
+  site (as `MediaDerivatives.SpecVersion` owes one). The version identity must also hold `madeWithPantryPress` (an
+  entitlement), `origin`, `navigation`, and the logo, beside PP7.1's list. Extract a video's id from its stored address
+  (watch, `youtu.be`, `/shorts/`, Vimeo) and leave a card with none when none is found. Choose the custom servings (above).
+  The default variant is 1x as written until PP11 adds a unit-system setting.
+- **PP7.13 / PP7.13a:** generate the endpoint's own answers (redirect, coming soon, not found) with this tool rather than by
+  hand. The SSR server compares `schemaVersion` with `PAGE_DATA_SCHEMA_VERSION` and answers a mismatch with a 5xx and
+  `no-store`, never an empty page; decide the deploy order (Worker and SSR) so neither meets a kind it lacks. A failure to
+  get page data is the SSR server's own neutral page, never `ErrorPage`.
+- **PP7.3 / PP7.6:** body photos and videos are inside `html`, so their `srcset`, `sizes`, lazy loading, and
+  `fetchpriority` (RND-006) are written by the .NET block renderer, not the image component.
+- **Fields later prompts add, each with a schema bump:** the snapshot's text and section settings (`jumpLabel`, monogram,
+  announcement, sign-off, newsletter words, post modules; PP7.6, PP11), spoken size and unit labels (PP7.8), the pinnable
+  image and Open Graph details (PP8.7), nested menus (PP8.6), favicon, feed links, and verification tags (PP8.8, PP8.12,
+  PP11), numbered page links (PP8.3), step images (RCP-001), and the search and 404 pages' helpful links (PP8.11, PP8.13).
 
 ### PP7.3 HTML sanitizer
 

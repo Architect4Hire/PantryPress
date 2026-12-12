@@ -283,7 +283,8 @@ exposed only through Front Door.
   hydration (`@defer` with `hydrate on` triggers). The rest stays server HTML. Pages work without
   JavaScript.
 - **Budget check first:** PP7.2 measures the Angular runtime against RND-007. If it cannot fit, hydration is
-  disabled on public pages and islands become tiny vanilla scripts (**DECIDE** at PP7.2).
+  disabled on public pages and islands become tiny vanilla scripts (**DECIDE** at PP7.2; closed there: it fits, so
+  incremental hydration stands).
 - **Admin app:** client-rendered Angular SPA behind the BFF. *Owner to confirm*; SSR adds little behind a
   sign-in.
 
