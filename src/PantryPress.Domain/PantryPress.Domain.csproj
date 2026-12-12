@@ -17,6 +17,9 @@
     <!-- PP6.4: reading photos (HEIC included) - Apache-2.0, no license key; its native libraries are bundled per platform. Only
          Media's MagickPhotoNormalizer may name it (MediaStorageWiringTests), and only the Worker registers it. -->
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
+    <!-- PP7.3: the allow-list HTML sanitizer (RND-002) - MIT, maintained (11.0.88, 2026-12-09), parsing with AngleSharp as a
+         browser does. Only Rendering's BodyHtmlSanitizer may name it (BodyHtmlSanitizerTests). -->
+    <PackageReference Include="HtmlSanitizer" Version="11.0.88" />
   </ItemGroup>
 
   <ItemGroup>

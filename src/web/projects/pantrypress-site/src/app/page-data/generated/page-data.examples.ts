@@ -1085,7 +1085,7 @@ export const pageDataExamples = {
         },
         {
           "kind": "html",
-          "html": "<aside class=\"tip\"><p>Make the shell a day ahead and keep it wrapped.</p></aside>"
+          "html": "<aside class=\"tip\"><p><strong>Tip</strong></p><p>Make the shell a day ahead and keep it wrapped.</p></aside>"
         }
       ]
     }

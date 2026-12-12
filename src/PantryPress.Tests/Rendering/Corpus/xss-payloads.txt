@@ -1,0 +1,219 @@
+# PP7.3 (RND-002): hostile HTML for BodyHtmlSanitizer, one payload per line. Every payload must come out holding only the
+# allow-list's tags, attributes, and addresses, and must come out unchanged when sanitized again (BodyHtmlSanitizerTests).
+# Drawn from the OWASP XSS Filter Evasion Cheat Sheet, PortSwigger's XSS cheat sheet, and published mutation-XSS bypasses of
+# browser-side sanitizers. Approved by reading; add to it, never rewrite it in bulk.
+# A line starting "# " is a comment. Tokens: {LF} line feed, {CR} carriage return, {TAB} tab, {NUL} U+0000, {FF} form feed,
+# {VT} vertical tab, {NBSP} U+00A0, {ZWSP} U+200B, {BOM} U+FEFF.
+
+# --- script, plainly and not
+<script>alert(1)</script>
+<SCRIPT SRC=https://xss.example/xss.js></SCRIPT>
+<script/xss src="https://xss.example/x.js"></script>
+<<script>alert("x");//<</script>
+<script>alert(1)
+<scr<script>ipt>alert(1)</scr</script>ipt>
+<p>before<script>alert(1)</script>after</p>
+<script{LF}>alert(1)</script>
+<sCrIpT>alert(1)</ScRiPt>
+<script type="text/plain">alert(1)</script>
+<svg><script>alert(1)</script></svg>
+<math><script>alert(1)</script></math>
+<template><script>alert(1)</script></template>
+
+# --- event handlers on allowed and refused tags
+<p onclick="alert(1)">hi</p>
+<p ONCLICK="alert(1)">hi</p>
+<p onclick = alert(1)>hi</p>
+<p/onclick="alert(1)">hi</p>
+<img src="/media/a/1.jpg" onerror="alert(1)">
+<img src=x onerror=alert(1)>
+<img src="/media/a/1.jpg" onload="alert(1)" alt="x">
+<IMG """><SCRIPT>alert("XSS")</SCRIPT>">
+<body onload=alert(1)>
+<a href="https://example.com/" onmouseover="alert(1)">x</a>
+<h2 id="x" onfocus="alert(1)" tabindex="1" autofocus>x</h2>
+<details open ontoggle=alert(1)>
+<video><source onerror="alert(1)">
+<audio src=x onerror=alert(1)>
+<input autofocus onfocus=alert(1)>
+<select autofocus onfocus=alert(1)>
+<textarea autofocus onfocus=alert(1)>
+<marquee onstart=alert(1)>
+<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" onload="alert(1)"></iframe>
+<picture><source srcset="/media/a/1.avif 640w" onerror="alert(1)"><img src="/media/a/1.jpg"></picture>
+<p onclick{TAB}="alert(1)">tab</p>
+
+# --- javascript:, vbscript:, data: and friends in links
+<a href="javascript:alert(1)">x</a>
+<a href="JaVaScRiPt:alert(1)">x</a>
+<a href=" javascript:alert(1)">x</a>
+<a href="java{TAB}script:alert(1)">x</a>
+<a href="java{LF}script:alert(1)">x</a>
+<a href="java{CR}script:alert(1)">x</a>
+<a href="java{NUL}script:alert(1)">x</a>
+<a href="{FF}javascript:alert(1)">x</a>
+<a href="&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;&#58;alert(1)">x</a>
+<a href="&#x6A;&#x61;&#x76;&#x61;&#x73;&#x63;&#x72;&#x69;&#x70;&#x74;&#x3A;alert(1)">x</a>
+<a href="&#0000106&#0000097&#0000118&#0000097&#0000115&#0000099&#0000114&#0000105&#0000112&#0000116&#0000058alert(1)">x</a>
+<a href="javascript&colon;alert(1)">x</a>
+<a href="jav&#x09;ascript:alert(1)">x</a>
+<a href="vbscript:msgbox(1)">x</a>
+<a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">x</a>
+<a href="data:text/html,<script>alert(1)</script>">x</a>
+<a href="livescript:alert(1)">x</a>
+<a href="file:///etc/passwd">x</a>
+<a href="ftp://example.com/">x</a>
+<a href="//xss.example/">x</a>
+<a href="/relative/path">x</a>
+<a href="#top">x</a>
+<a href="https://user:pass@example.com/">x</a>
+<a href="https://example.com/&quot;onmouseover=&quot;alert(1)">x</a>
+<a href='https://example.com/"onmouseover="alert(1)'>x</a>
+<a href="https://example.com/<script>">x</a>
+<a href="https://exa mple.com/">x</a>
+<a href="https://example.com/{NBSP}x">x</a>
+<a href="HTTPS://example.com/">x</a>
+<a href="mailto:">x</a>
+<a href="https://example.com/" target="_blank" rel="opener">x</a>
+<a href="https://example.com/" ping="https://tracker.example/">x</a>
+<a href="https://example.com/" download>x</a>
+<a xlink:href="javascript:alert(1)">x</a>
+
+# --- photos and their addresses
+<img src="javascript:alert(1)">
+<img src="data:image/png;base64,iVBORw0KGgo=">
+<img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+">
+<img src="//xss.example/a.jpg">
+<img src="https://xss.example/a.jpg">
+<img src="/media/../admin/a.jpg">
+<img src="/media/./a.jpg">
+<img src="/media//xss.example/a.jpg">
+<img src="/media/a.jpg?x=1">
+<img src="/elsewhere/a.jpg">
+<img src="/media/a/1.jpg" srcset="javascript:alert(1) 1x, /media/a/2.jpg 2w">
+<img src="/media/a/1.jpg" srcset="/media/a/1.jpg 640w,//xss.example/a.jpg 1280w">
+<img src="/media/a/1.jpg" srcset="data:image/png;base64,AAAA 640w">
+<img src="/media/a/1.jpg" sizes="calc(100vw - url(javascript:alert(1)))">
+<img src="/media/a/1.jpg" width="100%" height="-1">
+<img src="/media/a/1.jpg" loading="eager" decoding="sync" fetchpriority="low">
+<img src="/media/a/1.jpg" ismap usemap="#m">
+<img src="/media/a/1.jpg" style="background:url(javascript:alert(1))">
+<img dynsrc="javascript:alert(1)" lowsrc="javascript:alert(1)">
+<picture><source type="text/html" srcset="/media/a/1.html 640w"><img src="/media/a/1.jpg"></picture>
+<picture><source src="javascript:alert(1)"><img src="/media/a/1.jpg"></picture>
+<figure class="image" style="position:fixed;inset:0"><img src="/media/a/1.jpg"></figure>
+<image src="/media/a/1.jpg">
+
+# --- frames
+<iframe src="javascript:alert(1)"></iframe>
+<iframe src="data:text/html,<script>alert(1)</script>"></iframe>
+<iframe srcdoc="<script>alert(1)</script>"></iframe>
+<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" srcdoc="<script>alert(1)</script>"></iframe>
+<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>
+<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"></iframe>
+<iframe src="https://www.youtube-nocookie.com/embed/../../xss"></iframe>
+<iframe src="https://www.youtube-nocookie.com.xss.example/embed/dQw4w9WgXcQ"></iframe>
+<iframe src="https://www.youtube-nocookie.com@xss.example/embed/dQw4w9WgXcQ"></iframe>
+<iframe src="http://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"></iframe>
+<iframe src="https://player.vimeo.com/video/76979871"></iframe>
+<iframe src="https://player.vimeo.com/video/76979871?dnt=1&autoplay=1"></iframe>
+<iframe src="https://xss.example/"></iframe>
+<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" sandbox="allow-scripts allow-top-navigation"></iframe>
+<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" allow="camera; microphone; geolocation"></iframe>
+<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" name="x" allowfullscreen referrerpolicy="unsafe-url"></iframe>
+<frameset><frame src="javascript:alert(1)"></frameset>
+<object data="javascript:alert(1)"></object>
+<embed src="javascript:alert(1)">
+<applet code="x"></applet>
+
+# --- styles and classes
+<p style="color:red">x</p>
+<p style="background-image:url(javascript:alert(1))">x</p>
+<p style="behavior:url(xss.htc)">x</p>
+<p style="width:expression(alert(1))">x</p>
+<style>@import 'https://xss.example/x.css';</style>
+<style>p{background:url(javascript:alert(1))}</style>
+<link rel="stylesheet" href="https://xss.example/x.css">
+<aside class="tip note">x</aside>
+<aside class="tip" id="main">x</aside>
+<aside class="warning">x</aside>
+<figure class="video" data-x="1">x</figure>
+<p class="tip">x</p>
+<h2 id="javascript:alert(1)">x</h2>
+<h2 id="Main">x</h2>
+<h2 id="x y">x</h2>
+<h3 id="-x">x</h3>
+<ol start="0"><li>x</li></ol>
+<ol start="-1" reversed type="I"><li>x</li></ol>
+<ol start="99999999"><li>x</li></ol>
+
+# --- the document's own head, forms, and navigation
+<base href="https://xss.example/">
+<meta http-equiv="refresh" content="0;url=javascript:alert(1)">
+<meta charset="utf-7">
+<form action="https://xss.example/"><button formaction="javascript:alert(1)">x</button></form>
+<button form="f" formaction="javascript:alert(1)">x</button>
+<input type="image" src="javascript:alert(1)">
+<isindex action="javascript:alert(1)" type="image">
+<title>x</title>
+<html><head><script>alert(1)</script></head><body><p>x</p></body></html>
+<!DOCTYPE html><p>x</p>
+<noscript><p title="</noscript><img src=x onerror=alert(1)>">
+<noembed><img src=x onerror=alert(1)></noembed>
+<noframes><img src=x onerror=alert(1)></noframes>
+<xmp><img src=x onerror=alert(1)></xmp>
+<plaintext><img src=x onerror=alert(1)>
+<listing><img src=x onerror=alert(1)></listing>
+<textarea><img src=x onerror=alert(1)></textarea>
+<title><img src=x onerror=alert(1)></title>
+<iframe><img src=x onerror=alert(1)></iframe>
+
+# --- comments, CDATA, processing instructions
+<!--<img src=x onerror=alert(1)>-->
+<!-- --!><img src=x onerror=alert(1)> -->
+<!--[if gte IE 4]><script>alert(1)</script><![endif]-->
+<![CDATA[<img src=x onerror=alert(1)>]]>
+<?xml version="1.0"?><img src=x onerror=alert(1)>
+<p><!--x--></p>
+
+# --- namespace confusion and mutation XSS
+<svg><p><style><img src=x onerror=alert(1)></style></p></svg>
+<math><mtext><table><mglyph><style><img src=x onerror=alert(1)></style></mglyph></table></mtext></math>
+<math><mi><mglyph><svg><mtext><textarea><path id="</textarea><img onerror=alert(1) src=x>"></path></textarea></mtext></svg></mglyph></mi></math>
+<form><math><mtext></form><form><mglyph><style></math><img src=x onerror=alert(1)>
+<svg></p><style><a id="</style><img src=x onerror=alert(1)>">
+<svg><style><img src=x onerror=alert(1)></style></svg>
+<math><style><img src=x onerror=alert(1)></style></math>
+<svg><a xlink:href="javascript:alert(1)"><text x="20" y="20">x</text></a></svg>
+<svg><animate onbegin=alert(1) attributeName=x dur=1s>
+<svg><foreignObject><img src=x onerror=alert(1)></foreignObject></svg>
+<svg><set attributeName="href" to="javascript:alert(1)"/></svg>
+<math href="javascript:alert(1)">x</math>
+<p><svg><p>x</p></svg></p>
+<table><tr><td><img src=x onerror=alert(1)></td></tr></table>
+<a href="https://example.com/"><p>x</p></a>
+<p><a href="https://example.com/">x<a href="javascript:alert(1)">y</a></a></p>
+<strong><p>unclosed
+<em><em><em><em><em><em><em><em><em><em><em><em><em><em><em><em><em><em><em><em>deep
+
+# --- DOM clobbering
+<img name="cookie" src="/media/a/1.jpg">
+<a id="location" href="https://example.com/">x</a>
+<form id="x"><input name="attributes"></form>
+<h2 id="__proto__">x</h2>
+
+# --- encodings and odd characters
+<p>{NUL}<script>alert(1)</script></p>
+<{ZWSP}script>alert(1)</script>
+<{BOM}img src=x onerror=alert(1)>
+<img src=x onerror="&#x61;lert(1)">
+<img src=x onerror{VT}=alert(1)>
+<img{FF}src=x{FF}onerror=alert(1)>
+%3Cscript%3Ealert(1)%3C/script%3E
+&lt;script&gt;alert(1)&lt;/script&gt;
+<p>&amp;lt;script&amp;gt;</p>
+<p>5 &lt; 6 &amp; 7 &gt; 4 "quoted" 'single'</p>
+<p title="a&quot;b">x</p>
+<p>{NBSP}spaced{NBSP}</p>
+<h2>unterminated
+</p></div></body></html><script>alert(1)</script>

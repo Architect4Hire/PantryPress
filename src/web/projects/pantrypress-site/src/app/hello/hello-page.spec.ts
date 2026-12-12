@@ -25,10 +25,15 @@ describe('HelloPage', () => {
     for (const block of blocks) {
       await block.render(DeferBlockState.Complete);
     }
-    expect([...element.querySelectorAll('pps-hello-body p')].map((p) => p.textContent)).toEqual([
+    expect([...element.querySelectorAll('pps-hello-body > p')].map((p) => p.textContent)).toEqual([
       'A sharp, silky tart with a crisp shell.',
       'Published December 1, 2026.',
     ]);
+    // The body's sanitized HTML, inserted as page data holds it (PP7.3).
+    expect(element.querySelector('pps-hello-body > div h2#the-shell')?.textContent).toBe(
+      'The shell',
+    );
+    expect(element.querySelector('pps-hello-body > div strong')?.textContent).toBe('contrast');
     // The card's own default: 1× in the unit system it shows first, as without JavaScript.
     const pressed = element.querySelector('pps-serving-switch [aria-pressed="true"]');
     expect(pressed?.textContent?.trim()).toBe('1×');

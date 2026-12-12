@@ -1,5 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { BodySegment, PageDataDocument, RecipeCardSegment } from '../page-data/generated/page-data';
+import {
+  BodySegment,
+  HtmlSegment,
+  PageDataDocument,
+  RecipeCardSegment,
+} from '../page-data/generated/page-data';
 import { HelloBody } from './hello-body';
 import { ServingSwitch } from './serving-switch';
 
@@ -29,6 +34,12 @@ export class HelloPage {
       ? []
       : [post.excerpt, `Published ${post.published.text}.`].filter((p): p is string => p !== null);
   });
+
+  /** The body's sanitized HTML, in order (PP7.3). */
+  protected readonly html = computed(
+    () =>
+      this.post()?.body.filter((segment): segment is HtmlSegment => segment.kind === 'html') ?? [],
+  );
 
   protected readonly card = computed(
     () =>

@@ -21,6 +21,43 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
   the same version; a name is 64 lower-case hex (`PageDataVersionId`). Changing what it holds or how it is written moves
   every name, so it comes with a `PageDataSchema.Version` bump and its golden test edited by hand.
 
+## Sanitizer (RND-002, PP7.3)
+
+- A body's blocks become HTML in Rendering's `BlockHtmlRenderer` when page data is built, and every piece passes
+  `BodyHtmlSanitizer` (HtmlSanitizer 11.0.88, AngleSharp; only that file names it). What it returns is what ships:
+  `SanitizedHtml` has only a private constructor and one maker, which runs the library, and a page-data HTML segment is
+  made only from one (PP7.11's builder is the one file that may; a test finds no other). The renderer's every block passes
+  it byte for byte, and the XSS corpus
+  (`PantryPress.Tests/Rendering/Corpus/xss-payloads.txt`) comes out holding nothing else; add to the corpus, never
+  rewrite it.
+- The allow-list (`BodyHtmlAllowList`; a change here is a change there, to the renderer, and to the test's copy):
+
+  | Tag | Attributes and the values they may hold |
+  | --- | --- |
+  | `p`, `strong`, `em`, `ul`, `li`, `blockquote`, `hr`, `picture` | none |
+  | `a` | `href`: absolute `https:`, `http:`, or `mailto:`, printable ASCII, no user name before the host |
+  | `h2`, `h3` | `id`: `[a-z0-9]` words joined by single hyphens |
+  | `ol` | `start`: a whole number from 1 |
+  | `aside` | `class`: `tip` or `note` |
+  | `figure` | `class`: `image`, `gallery`, or `video` |
+  | `source` | `type` (`image/avif`, `image/webp`), `srcset`, `sizes` |
+  | `img` | `src`, `srcset`, `sizes`, `width`, `height`, `alt`, `loading` (`lazy`), `fetchpriority` (`high`) |
+  | `iframe` | `src`, `title`, `loading` (`lazy`), and the exact `allow`, `referrerpolicy`, and `sandbox` the renderer writes |
+
+- Photo addresses are paths under `/media/` on the site's own host (no scheme, host, `//`, `/.`, or query); a `srcset` is
+  such paths with widths. No `data:` address of any kind. A frame is `https://www.youtube-nocookie.com/embed/{id}` or
+  `https://player.vimeo.com/video/{id}?dnt=1` (owner-approved, PP7.3), built by `VideoEmbeds` from a host and an id. Anything
+  else - `style`, `on*`, comments, other tags with what they hold - is removed; a photo left with no `src` goes, and so
+  does a frame without every one of `src`, `title`, `loading`, `allow`, `referrerpolicy`, and `sandbox` as the renderer writes them.
+- What the renderer or sanitizer writes is part of what page data holds, so any change to its bytes - the allow-list, the
+  renderer, or a new HtmlSanitizer or AngleSharp version - comes with a `PageDataSchema.Version` bump and its rebuild.
+- Heading ids come from their words (`BodyAnchors`); recipe cards are `recipe-1`, `recipe-2`, … The page around a body takes
+  its ids from `BodyAnchors.ShellIds`, which no heading ever gets.
+- The SSR server inserts HTML only through `ppsBodyHtml` (`page-data/body-html.ts`), and only a page-data HTML segment:
+  it sets `innerHTML` through `Renderer2`, because an `[innerHTML]` binding would strip the allow-list's frame and photo
+  attributes and add Angular's sanitizer (about 4 KB) to every page. `innerHTML` and `bypassSecurityTrust*` are lint
+  errors in every other file.
+
 ## SSR (`projects/pantrypress-site`)
 
 - Angular SSR renders every request; Front Door caches it with a long TTL and explicit purge.

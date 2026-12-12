@@ -74,10 +74,23 @@ test.describe('without JavaScript', () => {
   test('the page is complete and shows the default size of its card', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
-    await expect(page.getByRole('main').locator('p')).toHaveCount(2);
+    await expect(page.locator('main pps-hello-body > p')).toHaveCount(2);
+    // The body's sanitized HTML is in the page the server sent (PP7.3).
+    await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toHaveAttribute(
+      'id',
+      'the-shell',
+    );
     await expect(page.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('listitem')).toHaveText(ONE);
   });
+});
+
+// RND-002, PP7.3: the server's response holds the page data's HTML segment exactly as the sanitizer wrote it.
+test('the server sends the body HTML as page data holds it', async ({ request }) => {
+  const html = await (await request.get('/')).text();
+  expect(html).toContain(
+    '<p>This tart is all about <strong>contrast</strong>: a crisp, buttery shell and a filling sharp enough to make you blink.</p><h2 id="the-shell">The shell</h2><p>Keep everything cold.</p>',
+  );
 });
 
 // axe runs in the page, so it cannot run with JavaScript off: the server's HTML is checked with every script file
@@ -140,7 +153,8 @@ test('a page that arrives without its page data keeps what the server rendered',
   await page.goto('/');
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
-  await expect(page.getByRole('main').locator('p')).toHaveCount(2);
+  await expect(page.locator('main pps-hello-body > p')).toHaveCount(2);
+  await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveText(ONE);
   expect(errors).toEqual(['Page data missing.']);
 });

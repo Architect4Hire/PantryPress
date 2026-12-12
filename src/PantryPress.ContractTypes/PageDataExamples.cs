@@ -95,7 +95,7 @@ public static class PageDataExamples
                 "<p>This tart is all about <strong>contrast</strong>: a crisp, buttery shell and a filling sharp enough to "
                 + "make you blink.</p><h2 id=\"the-shell\">The shell</h2><p>Keep everything cold.</p>"),
             new RecipeCardSegment(TartCard()),
-            new HtmlSegment("<aside class=\"tip\"><p>Make the shell a day ahead and keep it wrapped.</p></aside>"),
+            new HtmlSegment("<aside class=\"tip\"><p><strong>Tip</strong></p><p>Make the shell a day ahead and keep it wrapped.</p></aside>"),
         ]);
 
     // A post with no card, no image, no byline, never updated, and no head extras.
