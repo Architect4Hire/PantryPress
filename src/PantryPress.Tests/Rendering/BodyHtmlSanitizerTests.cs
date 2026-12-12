@@ -101,6 +101,8 @@ public sealed partial class BodyHtmlSanitizerTests
         "<iframe srcdoc=\"&lt;script&gt;\" " + FullFrameAttributes + "></iframe>",
         "<iframe " + FullFrameAttributes + "></iframe>")]
     [InlineData("<aside class=\"tip note\">x</aside>", "<aside>x</aside>")]
+    [InlineData("<img src=\"/media/a/1.jpg\" alt=\"Salt &amp;{pepper};\">", "<img src=\"/media/a/1.jpg\" alt=\"Salt &amp;{pepper};\">")]
+    [InlineData("<p title=\"x\" lang=\"&amp;{alert(1)};\">x</p>", "<p>x</p>")]
     [InlineData("<p class=\"tip\" style=\"color:red\">x</p>", "<p>x</p>")]
     [InlineData("<h2 id=\"x y\">x</h2>", "<h2>x</h2>")]
     [InlineData("<h2 id=\"main\">x</h2>", "<h2>x</h2>")]

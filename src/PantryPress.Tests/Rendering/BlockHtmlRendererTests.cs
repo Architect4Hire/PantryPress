@@ -107,6 +107,8 @@ public sealed class BlockHtmlRendererTests
     [InlineData("Tom & Jerry's \"best\" pie <3")]
     [InlineData("javascript:alert(1)")]
     [InlineData("tab\there")]
+    [InlineData("Salt &{pepper};")]
+    [InlineData("&{alert(1)};")]
     public void Words_that_look_like_markup_stay_words(string words)
     {
         var document = new BlockDocument(
@@ -145,14 +147,14 @@ public sealed class BlockHtmlRendererTests
     {
         var character = Gen.Frequency(
             (4, Gen.Char[(char)0x20, (char)0x7E]),
-            (2, Gen.Char["<>&\"'\t"]),
+            (2, Gen.Char["<>&\"'\t{};"]),
             (1, Gen.Char[(char)0x00A0, (char)0x02FF]),
             (1, Gen.Char[(char)0x4E00, (char)0x4E20]));
         var words = Gen.String[character, 1, 40].Where(w => !string.IsNullOrWhiteSpace(w));
         var run = Gen.Select(words, Gen.Bool, Gen.Bool, Gen.Bool, (text, link, bold, italic) =>
             new TextRun(text, link ? "https://example.com/?a=1&b=2" : null, bold, italic));
 
-        Gen.Select(run.Array[1, 4], words).Sample((runs, heading) =>
+        Gen.Select(run.Array[1, 4], words).Sample(iter: 2_000, assert: (runs, heading) =>
         {
             var document = new BlockDocument(
             [

@@ -9375,7 +9375,7 @@ shapes before anything stored one, listed under **Review**.
   image and Open Graph details (PP8.7), nested menus (PP8.6), favicon, feed links, and verification tags (PP8.8, PP8.12,
   PP11), numbered page links (PP8.3), step images (RCP-001), and the search and 404 pages' helpful links (PP8.11, PP8.13).
 
-### PP7.3 HTML sanitizer
+### PP7.3 HTML sanitizer - done
 
 ```text
 SCOPE: Add an allow-list block-to-HTML renderer and sanitizer in .NET per RND-002, applied when page data is built, with a
@@ -9385,6 +9385,125 @@ RESTRICTION: Use a maintained library; verify its current version. No inline han
 URLs except data:image in an allow-list, no iframes except allow-listed video hosts (DECIDE).
 BEHAVIOR: Plan, wait for approval, implement with an XSS corpus test suite.
 ```
+
+*Delivery note (2026-12-12):* the owner approved the plan as shown and closed the DECIDE on the default: YouTube and Vimeo,
+through `https://www.youtube-nocookie.com/embed/{id}` and `https://player.vimeo.com/video/{id}?dnt=1`, and no `data:`
+address at all. The two reviews changed a few details before anything shipped, listed under **Review**.
+
+- **Shipped.** In Rendering's `Business/`, all `internal` (PP7.11 reaches them from inside Domain):
+  - `BlockHtmlRenderer` turns a post's `BlockDocument` into HTML parts split at its recipe cards
+    (`RenderedHtml`, `RenderedRecipeCard` with `recipe-1`, `recipe-2`, …) and reports photos it had no files for.
+    - Words are encoded exactly as the sanitizer's writer encodes them.
+    - Marks nest `a` > `strong` > `em`, and runs that share one address are one link.
+    - Empty paragraphs, headings, quotes, callouts and galleries are left out.
+    - A callout opens with its label as text (`<p><strong>Tip</strong></p>`), in the site's words (`CalloutLabels`, English
+      by default).
+    - Photos are `figure` > `picture` with AVIF and WebP sources and a JPEG `srcset`, width, height and the post's alt
+      text. All are lazy, except that with no featured image the body's first photo, if it is among the first three
+      blocks shown, loads first (`fetchpriority="high"`).
+    - A video is a lazy, sandboxed frame from `VideoEmbeds`; an id no embed can take is thrown as a bug.
+  - `BodyHtmlSanitizer` wraps HtmlSanitizer 11.0.88 (mganss, MIT, AngleSharp 1.11.1; no advisories). It starts from
+    `HtmlSanitizerOptions.Empty()` and adds a pass of its own that holds each attribute to its tag's rule (`BodyHtmlAllowList`,
+    documented in `rendering.md`). It removes a frame that lacks any of its restrictions and any id the page or a card keeps
+    (`BodyAnchors.IsReserved`).
+  - `SanitizedHtml` has only a private constructor, and its one maker runs the library.
+  - `BodyAnchors` makes heading ids from a fixed Latin table, never the operating system's normalization. It never gives a
+    heading `ShellIds` (the page's ids and the allow-listed scripts' globals) or the `recipe-N…` family.
+- **The site.** `page-data/body-html.ts` (`ppsBodyHtml`) is the one place HTML is inserted, and only a page-data segment.
+  - It sets `innerHTML` through `Renderer2`. Binding `[innerHTML]` would strip the frame and the photo attributes, and
+    would put Angular's sanitizer into every page's bundle: 87.3% of the budget, against 83.9% this way (83.0% before).
+  - When it hydrates, it keeps what the server rendered.
+  - ESLint refuses `bypassSecurityTrust*`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`,
+    `parseHTMLUnsafe`, `createContextualFragment`, `DOMParser` and `srcdoc` anywhere else.
+  - The PP7.2 test page renders the example post's segments, and the example's tip now carries its label (regenerated).
+- **Tests.**
+  - `Rendering/BlockHtmlRendererTests`:
+    - every block written exactly;
+    - the sanitizer changes no byte of what the renderer writes, over seven bodies;
+    - words that look like markup stay words;
+    - a CsCheck property (2,000 samples) that any words come back exactly;
+    - heading ids, reserved ids and card anchors;
+    - the opening-photo rule, merged links, callout labels, missing photos;
+    - builder bugs throw.
+  - `Rendering/BodyHtmlSanitizerTests`:
+    - the XSS corpus (`Corpus/xss-payloads.txt`, 192 payloads from OWASP, PortSwigger and published mutation-XSS bypasses)
+      comes out holding only the documented tags, attributes and addresses, and unchanged when sanitized again;
+    - known payloads come out as expected;
+    - every value rule is tested at its edges;
+    - the thread-safety and boundary checks:
+      - many threads give the same output;
+      - the code matches the documented table;
+      - only the sanitizer names the library;
+      - `SanitizedHtml`'s constructor is private;
+      - nothing makes an HTML segment yet;
+      - the examples' HTML could ship.
+  - On the site:
+    - the directive's spec, the hydration case included;
+    - e2e checks that the server's response holds the segment's bytes.
+  - Mutation checks. Each of these was made deliberately, and the tests caught each one:
+    - turning off the per-tag pass (56 failures);
+    - leaving `<` unencoded (4);
+    - each of four lint leaks.
+- **Review.** `architecture-reviewer` and `public-site-reviewer`: no blocker and no working bypass. Fixed:
+  - Holes in the `SanitizedHtml` guarantee: the source scan is now a private constructor.
+  - The public surface, now `internal`.
+  - A frame stripped of its sandbox but kept: it is now removed.
+  - The video address, which was not encoded or checked.
+  - `<aside>` labelled only by a class (WCAG 1.3.1).
+  - Two links to one address side by side.
+  - A lazy opening photo after a short intro or in an opening gallery.
+  - Reserved ids that the sanitizer did not hold.
+  - Script globals an id could stand in for (`adsbygoogle` and others).
+  - A heading "Recipe" looping until the counter overflowed (found by the tests).
+  - Alt text holding `&{` lost whole: the library refuses that value as an old Netscape script entity. Found by the property
+    test in the full run. `alt` and `title` now keep their words.
+  - Normalization that differed between operating systems.
+  - The directive rewriting server HTML on hydration.
+  - Lint gaps.
+  - `decoding="async"`, dropped: the Business purity scan reads the word, and the hint is minor.
+- **Verification.**
+  - `dotnet build`: 0 warnings.
+  - `dotnet format --verify-no-changes`: clean.
+  - `dotnet test`: 7,274 of 7,274 (an earlier full run timed out once in `AdminAppTests` under load, untouched here; it passes alone and in the rerun).
+  - `npm run lint`: clean.
+  - `npm test`: 193, 1,010, 19 and telemetry 5.
+  - `npm run build`: budget 83.9% and the server check.
+  - `npm run e2e:site`: 15 of 15.
+  - `npm run generate:page-data`: the example regenerated.
+  - `dotnet list package --vulnerable`: none.
+- **Not in it.**
+  - The builder that calls it (PP7.11).
+  - Site pages' section and page blocks (PP10).
+  - The feed's version (PP8.12).
+  - The CSP's `frame-src` (PP9).
+  - Affiliate `rel` (MON-003).
+
+*Hand-offs from PP7.3:*
+
+- **PP7.11:**
+  - Make each `HtmlSegment` only from `RenderedHtml.Html.Value`, in one file. Add that file to
+    `Nothing_makes_an_html_segment_of_page_data_yet`, renamed to say it is the one.
+  - Pass `BodyPhoto` paths under `/media/`, and `CalloutLabels` in the site's language.
+  - Log `MissingPhotos`.
+  - Any change to the renderer's or sanitizer's bytes (the allow-list, the renderer, an HtmlSanitizer or AngleSharp update)
+    comes with a `PageDataSchema.Version` bump and its rebuild of every site.
+  - The two-site test for the build belongs here.
+- **PP7.5 / PP7.6:**
+  - The shell and the post page take their ids from `BodyAnchors.ShellIds`; mirror the list into TypeScript (generated, or
+    tested against the templates).
+  - Replace `PhotoSizes` and `GalleryPhotoSizes` with the layout's column.
+  - Size `figure.video iframe` in CSS (no width or height is written).
+  - Style `aside > p:first-child strong` as the label.
+  - Put the body in an `article` inside `hydrate never`.
+- **PP7.7:** a card may name anchors under its own (`recipe-1-steps`); headings never take them.
+- **PP9:** the per-site CSP needs `frame-src https://www.youtube-nocookie.com https://player.vimeo.com` and `img-src 'self'`
+  for `/media/`.
+- **PP15 (MON-003):** affiliate links need `rel="sponsored nofollow"`. Add `rel` to `a` with exactly that value, here and in
+  `rendering.md`, with a schema bump.
+- **PP17 / PP18:**
+  - Imported HTML maps into blocks. `BodyHtmlSanitizer.Sanitize` is the gate for anything kept as HTML, and it drops
+    everything inside a refused tag (`div` included).
+  - A template `[innerHTML]` binding is not linted. Angular would sanitize it, and the budget check would see its cost.
 
 ### PP7.4 Theme token sets
 

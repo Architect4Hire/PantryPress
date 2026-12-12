@@ -48,7 +48,7 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
   such paths with widths. No `data:` address of any kind. A frame is `https://www.youtube-nocookie.com/embed/{id}` or
   `https://player.vimeo.com/video/{id}?dnt=1` (owner-approved, PP7.3), built by `VideoEmbeds` from a host and an id. Anything
   else - `style`, `on*`, comments, other tags with what they hold - is removed; a photo left with no `src` goes, and so
-  does a frame without every one of `src`, `title`, `loading`, `allow`, `referrerpolicy`, and `sandbox` as the renderer writes them.
+  does a frame without every one of `src`, `title`, `loading`, `allow`, `referrerpolicy`, and `sandbox` as the renderer writes them. `alt` and `title` are words, never run, so they keep a value the library alone would refuse (`&{`).
 - What the renderer or sanitizer writes is part of what page data holds, so any change to its bytes - the allow-list, the
   renderer, or a new HtmlSanitizer or AngleSharp version - comes with a `PageDataSchema.Version` bump and its rebuild.
 - Heading ids come from their words (`BodyAnchors`); recipe cards are `recipe-1`, `recipe-2`, … The page around a body takes

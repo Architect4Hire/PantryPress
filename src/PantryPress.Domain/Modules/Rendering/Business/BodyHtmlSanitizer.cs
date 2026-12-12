@@ -46,9 +46,16 @@ internal static class BodyHtmlSanitizer
         options.AllowCssCustomProperties = false;
 
         var sanitizer = new HtmlSanitizer(options) { KeepChildNodes = false };
+        sanitizer.RemovingAttribute += (_, e) => e.Cancel = IsPlainWords(e);
         sanitizer.PostProcessDom += (_, e) => HoldToTheAllowList(e.Document.Body);
         return sanitizer;
     }
+
+    // The library refuses any attribute value holding "&{" (Netscape 4's script entities). In alt and title - words a
+    // browser shows and never runs - that refusal would only lose the blogger's words (a description "Salt &{pepper}"), so
+    // those two keep their value; the allow-list's own pass still holds them to its rule.
+    private static bool IsPlainWords(RemovingAttributeEventArgs e) =>
+        e.Reason == RemoveReason.NotAllowedValue && e.Attribute.NamespaceUri is null && e.Attribute.Name is "alt" or "title";
 
     private static readonly string[] FrameAttributes = ["src", "title", "loading", "allow", "referrerpolicy", "sandbox"];
 

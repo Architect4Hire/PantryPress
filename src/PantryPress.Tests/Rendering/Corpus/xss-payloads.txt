@@ -217,3 +217,4 @@
 <p>{NBSP}spaced{NBSP}</p>
 <h2>unterminated
 </p></div></body></html><script>alert(1)</script>
+<img src="/media/a/1.jpg" alt="&{alert(1)};" title="&{alert(1)};">
