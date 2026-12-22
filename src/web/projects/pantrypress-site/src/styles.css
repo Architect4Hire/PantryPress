@@ -1,1 +1,4 @@
-/* Global styles. Colors come only from design tokens (design-system.md); none are defined yet. */
+/*
+ * Global styles. Colors come only from design tokens (design-system.md): @pantrypress/ui/themes' token sheet, which the
+ * build loads before this file (PP7.4).
+ */

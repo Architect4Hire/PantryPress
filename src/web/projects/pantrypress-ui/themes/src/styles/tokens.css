@@ -1,0 +1,103 @@
+/*
+ * @pantrypress/ui/themes tokens (PP7.4): the public site's token contract, customization spec section 4 (PP-D17,
+ * THM-007). Colors live here and in a site's theme snapshot, nowhere else.
+ *
+ * Defaults. The values below are the Market preset's (spec 7.3: brand #2f6b3a, highlight #f2c94c, the white tone, run
+ * through spec 5.4 as amended at PP7.4, which measures dark accent and accent-text against the surface as well as the
+ * page). They sit in :where(), which counts for nothing, so a site's snapshot always wins whatever comes first: its
+ * light and shared tokens inline on the site root, its dark ones in a generated style block (spec 3.3, PP11.5).
+ *
+ * Mode. Components read only the active --<name>, chosen by data-mode on the site root: light, dark, or auto, which
+ * follows the reader's prefers-color-scheme. As in the admin tokens, no attribute means auto and an unknown value light.
+ * Dark and auto come after light, and hold only on a screen: a printed page is light whatever the mode, because a
+ * browser drops backgrounds when it prints and dark mode's light words would go onto white paper (CUS-STD-12: print
+ * is a reader feature no option turns off). tokens.spec.ts measures the pairs' contrast in both modes and keeps all of
+ * this.
+ *
+ * Not here: fonts (the registry, PP11.3; the stacks below name families and fall back until their files ship), spacing
+ * and motion (the primitives', PP7.4a), and the site root's own layout (the shell, PP7.5).
+ */
+
+:where(.site) {
+  /* Color pairs, light */
+  --L-bg: #ffffff;
+  --L-surface: #f4f4f1;
+  --L-ink: #1c1c1c;
+  --L-muted: #5c5c5c;
+  --L-line: #e2e2de;
+  --L-accent: #2f6b3a;
+  --L-accent-ink: #ffffff;
+  --L-accent-text: #2f6b3a;
+  --L-hl: #f2c94c;
+  --L-hl-ink: #141414;
+
+  /* Color pairs, dark */
+  --D-bg: #131313;
+  --D-surface: #1d1d1d;
+  --D-ink: #ececec;
+  --D-muted: #a3a3a3;
+  --D-line: #2e2e2e;
+  --D-accent: #447a4e;
+  --D-accent-ink: #ffffff;
+  --D-accent-text: #63906b;
+  --D-hl: #f2c94c;
+  --D-hl-ink: #141414;
+
+  /* Shared: the same in both modes (spec 4.2; the heading face's weight and tracking from the registry, spec 6.1) */
+  --f-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --f-body: Literata, Georgia, serif;
+  --display-weight: 800;
+  --display-track: -0.02em;
+  --base: 17px;
+  --hscale: 1;
+  --r: 10px;
+  --img-r: 10px;
+  --measure: 720px;
+}
+
+.site {
+  color-scheme: light;
+  --bg: var(--L-bg);
+  --surface: var(--L-surface);
+  --ink: var(--L-ink);
+  --muted: var(--L-muted);
+  --line: var(--L-line);
+  --accent: var(--L-accent);
+  --accent-ink: var(--L-accent-ink);
+  --accent-text: var(--L-accent-text);
+  --hl: var(--L-hl);
+  --hl-ink: var(--L-hl-ink);
+}
+
+@media screen {
+  .site[data-mode='dark'] {
+    color-scheme: dark;
+    --bg: var(--D-bg);
+    --surface: var(--D-surface);
+    --ink: var(--D-ink);
+    --muted: var(--D-muted);
+    --line: var(--D-line);
+    --accent: var(--D-accent);
+    --accent-ink: var(--D-accent-ink);
+    --accent-text: var(--D-accent-text);
+    --hl: var(--D-hl);
+    --hl-ink: var(--D-hl-ink);
+  }
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  .site:not([data-mode]),
+  .site[data-mode='auto'] {
+    color-scheme: dark;
+    --bg: var(--D-bg);
+    --surface: var(--D-surface);
+    --ink: var(--D-ink);
+    --muted: var(--D-muted);
+    --line: var(--D-line);
+    --accent: var(--D-accent);
+    --accent-ink: var(--D-accent-ink);
+    --accent-text: var(--D-accent-text);
+    --hl: var(--D-hl);
+    --hl-ink: var(--D-hl-ink);
+  }
+}

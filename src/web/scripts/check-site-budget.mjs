@@ -15,8 +15,11 @@
 //
 // Reported beside the budget, not counted in it: the page data the document carries for hydration (`ng-state`, JSON,
 // which RND-007 does not count as script), and the CSP hash of every inline script and style, which the per-site
-// policy must allow (PP9.6). Fonts are not counted here: the four-font rule (rendering.md) is checked once fonts exist
-// (PP7.4).
+// policy must allow (PP9.6).
+//
+// Fonts are not bytes of the budget; they have a rule of their own (rendering.md, CUS-STD-06, PP7.4): a page fails when
+// it can load more than four font files - every address an `@font-face` rule names in its inline styles and the style
+// sheets it loads, and every font it preloads (`font-files.mjs`) - or a font from another origin.
 //
 // What it cannot yet tell apart: a chunk a page can load from one only another route loads. With one route that is
 // exact; once routes are lazy (PP8), every route's chunk is reachable from `main`, so the count becomes the whole
@@ -25,9 +28,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { fontAddresses, isRemote } from './font-files.mjs';
 import { browserDir, startSite } from './site-server.mjs';
 
 const BUDGET_BYTES = 100_000;
+const MAX_FONT_FILES = 4;
 const EDGE_COMPRESSES_FROM_BYTES = 1024;
 const PAGES = ['/'];
 const QUERY = '?utm_source=check&page=other';
@@ -53,7 +58,9 @@ try {
 
 if (problems.length > 0) {
   console.error(
-    ['The public site is over its budget or not deterministic:', ...problems].join('\n  '),
+    ['The public site is over its budget or its fonts, or not deterministic:', ...problems].join(
+      '\n  ',
+    ),
   );
   process.exit(1);
 }
@@ -72,6 +79,7 @@ async function render(origin, page) {
 function report(page, html) {
   const rows = [];
   const hashes = [];
+  const inlineStyles = [];
   let state = 0;
 
   for (const script of html.matchAll(
@@ -95,6 +103,7 @@ function report(page, html) {
   }
   for (const style of html.matchAll(/<style\b[^>]*>(?<body>[\s\S]*?)<\/style>/gi)) {
     const body = style.groups.body;
+    inlineStyles.push(body);
     rows.push(measure('inline style', 'initial', Buffer.from(body), false));
     hashes.push(`inline style: 'sha256-${createHash('sha256').update(body).digest('base64')}'`);
   }
@@ -114,6 +123,16 @@ function report(page, html) {
       continue;
     }
     named.add(fileOf(url, browserDir));
+  }
+  // An inline style's imports load with the document, as a named sheet does (PP7.4 review).
+  for (const body of inlineStyles) {
+    for (const path of cssImports(body)) {
+      if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(path)) {
+        problems.push(`${page} imports ${path} from elsewhere in an inline style.`);
+        continue;
+      }
+      named.add(fileOf(path, browserDir));
+    }
   }
 
   const initial = closure([...named], false);
@@ -146,6 +165,42 @@ function report(page, html) {
   console.log(`  page data carried for hydration (ng-state, not counted): ${state} bytes raw`);
   for (const hash of hashes) {
     console.log(`  CSP ${hash}`);
+  }
+
+  const sheets = [
+    ...inlineStyles.map((text) => ({ from: browserDir, text })),
+    ...[...initial, ...onDemand]
+      .filter((file) => file.endsWith('.css'))
+      .map((file) => ({ from: dirname(file), text: readFileSync(file, 'utf8') })),
+  ];
+  const fonts = new Set();
+  // A sheet's addresses resolve from its own folder, an inline style's and a preload's from the document's.
+  for (const { from, url } of fontAddresses({ html, sheets })) {
+    if (isRemote(url)) {
+      problems.push(`${page} loads the font ${url} from another origin: fonts are self-hosted.`);
+      continue;
+    }
+    fonts.add(/^data:/i.test(url) ? url : fileOf(url, from === 'document' ? browserDir : from));
+  }
+  // A face in a script (a component's styles, which Angular bundles into its chunk) would load a font the sheets above
+  // never show, so fonts come from style sheets alone.
+  for (const file of [...initial, ...onDemand].filter((f) => f.endsWith('.js'))) {
+    if (/@font-face/i.test(readFileSync(file, 'utf8'))) {
+      problems.push(
+        `${relative(browserDir, file)} declares a font in script: fonts come only from a style sheet.`,
+      );
+    }
+  }
+  console.log(`  font files: ${fonts.size} of at most ${MAX_FONT_FILES}`);
+  for (const font of fonts) {
+    console.log(
+      `    ${/^data:/i.test(font) ? `${font.slice(0, 40)}…` : relative(browserDir, font)}`,
+    );
+  }
+  if (fonts.size > MAX_FONT_FILES) {
+    problems.push(
+      `${page} can load ${fonts.size} font files; rendering.md allows ${MAX_FONT_FILES}.`,
+    );
   }
 
   if (gzip > BUDGET_BYTES) {
@@ -181,16 +236,12 @@ function closure(start, followDynamic) {
     seen.add(file);
     const source = readFileSync(file, 'utf8');
     if (file.endsWith('.css')) {
-      for (const match of source.matchAll(
-        /@import\s+(?:url\(\s*)?["']?(?<path>[^"')\s;]+)["']?/gi,
-      )) {
-        if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(match.groups.path)) {
-          problems.push(
-            `${relative(browserDir, file)} imports ${match.groups.path} from elsewhere.`,
-          );
+      for (const path of cssImports(source)) {
+        if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(path)) {
+          problems.push(`${relative(browserDir, file)} imports ${path} from elsewhere.`);
           continue;
         }
-        queue.push(fileOf(match.groups.path, dirname(file)));
+        queue.push(fileOf(path, dirname(file)));
       }
       continue;
     }
@@ -205,6 +256,13 @@ function closure(start, followDynamic) {
     }
   }
   return [...seen];
+}
+
+// The addresses a style sheet's `@import` rules name.
+function cssImports(text) {
+  return [...text.matchAll(/@import\s+(?:url\(\s*)?["']?(?<path>[^"')\s;]+)["']?/gi)].map(
+    (match) => match.groups.path,
+  );
 }
 
 function fileOf(url, base) {

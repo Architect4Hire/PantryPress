@@ -20,11 +20,12 @@
     "serve:ssr:pantrypress-site": "node dist/pantrypress-site/server/server.mjs",
     "serve:site:local": "node scripts/serve-site-local.mjs",
     "lint": "ng lint",
-    "test": "ng test pantrypress-ui --watch=false && ng test pantrypress-admin --watch=false && ng test pantrypress-site --watch=false && npm run test:telemetry",
+    "test": "ng test pantrypress-ui --watch=false && ng test pantrypress-admin --watch=false && ng test pantrypress-site --watch=false && npm run test:telemetry && npm run test:scripts",
     "format:check": "prettier --check .",
     "e2e": "playwright test",
     "e2e:site": "playwright test --config playwright.site.config.ts",
-    "test:telemetry": "node --test \"projects/pantrypress-site/telemetry/*.test.mjs\""
+    "test:telemetry": "node --test \"projects/pantrypress-site/telemetry/*.test.mjs\"",
+    "test:scripts": "node --test \"scripts/*.test.mjs\""
   },
   "dependencies": {
     "@angular/common": "^22.2.0",

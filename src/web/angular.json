@@ -118,7 +118,10 @@
                 "input": "projects/pantrypress-site/public"
               }
             ],
-            "styles": ["projects/pantrypress-site/src/styles.css"],
+            "styles": [
+              "projects/pantrypress-ui/themes/src/styles/tokens.css",
+              "projects/pantrypress-site/src/styles.css"
+            ],
             "server": "projects/pantrypress-site/src/main.server.ts",
             "outputMode": "server",
             "security": {
@@ -212,7 +215,8 @@
           "builder": "@angular/build:unit-test",
           "options": {
             "tsConfig": "projects/pantrypress-ui/tsconfig.spec.json",
-            "isolate": true
+            "isolate": true,
+            "include": ["**/*.spec.ts", "../themes/**/*.spec.ts"]
           }
         },
         "lint": {

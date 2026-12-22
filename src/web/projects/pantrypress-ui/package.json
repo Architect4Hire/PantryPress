@@ -11,7 +11,8 @@
     "tslib": "^2.3.0"
   },
   "exports": {
-    "./tokens.css": "./styles/tokens.css"
+    "./tokens.css": "./styles/tokens.css",
+    "./themes/tokens.css": "./themes/styles/tokens.css"
   },
   "sideEffects": [
     "*.css"

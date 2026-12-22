@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { contrastRatio } from './contrast';
+import { contrastRatio } from '../../testing/contrast';
+import { literalColor, namedColor, namesAColor } from '../../testing/literal-colors';
 
 // Tests run from src/web (the workspace root).
 const css = readFileSync('projects/pantrypress-ui/src/styles/tokens.css', 'utf8').replace(
@@ -62,45 +63,14 @@ const translucent = ['overlay', 'shadow', 'scrim'];
  */
 const unmeasured = ['line-subtle', 'disabled', 'disabled-ink', 'on-scrim', ...translucent];
 
-// A literal color anywhere: hex or a color function. In a style sheet, where copy cannot trip it, a named color too.
-const literalColor =
-  /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/i;
-const namedColors = [
-  'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood',
-  'cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray',
-  'darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen',
-  'darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue',
-  'firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew',
-  'hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan',
-  'lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue',
-  'lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine',
-  'mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise',
-  'mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange',
-  'orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum',
-  'powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna',
-  'silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet',
-  'wheat white whitesmoke yellow yellowgreen canvas canvastext linktext visitedtext activetext buttonface',
-  'buttontext buttonborder field fieldtext highlight highlighttext selecteditem selecteditemtext mark marktext',
-  'graytext accentcolor accentcolortext',
-]
-  .join(' ')
-  .split(' ');
-const namedColor = new RegExp(`(?<![\\w-])(?:${namedColors.join('|')})(?![\\w-])`, 'i');
-
-/** The values of a style sheet's declarations, so a selector such as `.field` or `mark` is never read as a color. */
-function declarationValues(sheet: string): string[] {
-  return [...sheet.matchAll(/:\s*([^;{}]+)[;}]/g)].map((match) => match[1]);
-}
-
-const namesAColor = (sheet: string): boolean =>
-  declarationValues(sheet).some((value) => namedColor.test(value));
-
 /** Every style source of the platform home's design system and app, but the token file and the measuring helper. */
 function styleSources(): string[] {
   const roots = ['projects/pantrypress-ui', 'projects/pantrypress-admin/src'];
+  // The themes entry point's token sheet is the public site's one place for colors, measured by its own spec (PP7.4).
   const exempt = [
     'projects/pantrypress-ui/src/styles/tokens.css',
-    'projects/pantrypress-ui/src/styles/contrast.ts',
+    'projects/pantrypress-ui/themes/src/styles/tokens.css',
+    'projects/pantrypress-ui/testing/contrast.ts',
   ];
   return roots
     .flatMap((dir) =>

@@ -9505,7 +9505,7 @@ address at all. The two reviews changed a few details before anything shipped, l
     everything inside a refused tag (`div` included).
   - A template `[innerHTML]` binding is not linted. Angular would sanitize it, and the budget check would see its cost.
 
-### PP7.4 Theme token sets
+### PP7.4 Theme token sets - done
 
 ```text
 SCOPE: Add the @pantrypress/ui/themes entry point with the token contract from customization spec section 4:
@@ -9516,6 +9516,140 @@ RESTRICTION: No CSS framework. No remote fonts. Tokens are the only place colors
 forks: later presets are values, not code. SSR-safe only.
 BEHAVIOR: Plan, wait for approval, implement with a contrast check test and a library build.
 ```
+
+*Delivery note (2026-12-22):* the owner approved the plan as shown. Market is the Studio preset (spec 7.3, white tone),
+not 7.1's v1 theme, which is also what the Studio mockup's defaults show. Spec 5.4 is amended: dark `accent` and
+`accent-text` must clear `surface` as well as `bg`. Font files stay with PP11.3, and the budget now enforces the
+four-font rule. The two reviews added screen-only dark modes, the focus-ring rule, and a tighter font count, listed under
+**Review**.
+
+- **Shipped.**
+  - **`@pantrypress/ui/themes`'s token sheet:** `themes/src/styles/tokens.css`. The site's build loads it before its own
+    styles, and the package ships it as `@pantrypress/ui/themes/tokens.css`.
+    - The defaults sit in `:where(.site)`, which has zero specificity, so a snapshot always wins (PP11.5): inline, or in
+      a style block before or after the sheet. They are the 10 color roles of spec 4.1 as `--L-*`/`--D-*` pairs, and
+      the 9 shared tokens of 4.2.
+    - Market's colors are spec 5.4's math (as amended) on brand `#2f6b3a`, highlight `#f2c94c` and the white tone.
+      Light `accent` and `accent-text` are `#2f6b3a`. Dark `accent` is `#447a4e` and dark `accent-text` is `#63906b`.
+      `accent-ink` is white in both modes, and `hl-ink` is `#141414`.
+    - Market's shared tokens: Bricolage Grotesque over `system-ui`, Literata over Georgia, weight 800, tracking
+      `-0.02em`, 17px base, heading scale 1, radius and photo radius 10px, measure 720px.
+    - Mode: `.site` is light. `.site[data-mode='dark']` is dark. Under `prefers-color-scheme: dark`, auto and no
+      attribute are dark. An unknown value is light. `color-scheme` follows every mode.
+    - Dark and auto hold only on `screen`, so a printed page is light. A printer drops backgrounds and would otherwise
+      put dark mode's light words on white paper (CUS-STD-12).
+  - **The contract's names:** `THEME_COLOR_ROLES` and `THEME_SHARED_TOKENS`, exported from `@pantrypress/ui/themes`.
+  - **The four-font rule:** `npm run budget` fails a page that can load more than 4 font files or a font from another
+    origin.
+    - It counts every `@font-face` address in the page's inline styles and in the sheets it reaches (`@import`
+      included, from inline styles too), and every font the document preloads or prefetches. The counting is
+      `scripts/font-files.mjs`.
+    - It refuses a face declared in a script chunk.
+    - Today: 0.
+  - **Test helpers:** `contrast.ts` (now with spec 5.3's `mix`, `towards` and `inkOn`) and the admin spec's
+    literal-color detector moved to `projects/pantrypress-ui/testing/`. They are shared by both token specs and never
+    packaged. `ng test pantrypress-ui` now includes `themes/` specs; it ran none before.
+- **Measured (RND-007).** 84.5% of the budget, was 83.9%. The sheet is 1.5 KB raw and about 510 bytes gzip, an
+  external stylesheet with no inline block.
+- **Tests.**
+  - **`themes/src/styles/tokens.spec.ts`** (22):
+    - the sheet declares exactly the contract, its defaults only in `:where(.site)`, every value an opaque lower-case
+      hex;
+    - every role and `color-scheme` switch in light, dark and auto;
+    - the exact rule list, both media preludes, and a printed page light;
+    - dark and auto come after light;
+    - every role is measured or exempt with a reason (`line`, `hl`);
+    - WCAG AA in both modes: `ink`, `muted` and `accent-text` at 4.5:1 on `bg` and `surface`; `accent` at 3:1 on both;
+      `accent-ink` and `hl-ink` at 4.5:1 on their fills;
+    - the defaults equal what the amended 5.4 derives from Market's inputs, and Market's shared tokens are exact;
+    - no literal color outside the light and dark values, in the sheet or in any `themes/` or site source (the generated
+      page data excepted);
+    - no font or import;
+    - the 5.3 steps themselves, including the unamended derivation's `#598961` failing on `surface`.
+  - **The site's `theme-tokens.spec.ts`** (20): every page-data example names exactly the contract's tokens and a mode
+    the sheet resolves.
+  - **`e2e-site/theme-tokens.e2e.ts`** (16 in each of Chromium, Firefox and WebKit, on the sheet the server sends):
+    - every mode under each reader preference, a missing attribute, and an unknown value;
+    - dark and auto printed light;
+    - a snapshot winning inline and from a style block on either side;
+    - nothing leaking outside `.site`.
+  - **`scripts/font-files.test.mjs`** (5), in the new `npm run test:scripts`, run by `npm test`.
+  - **Mutation checks:**
+    - each of these fails a named test:
+      - dark `accent-text` as unamended 5.4 (`#598961`);
+      - the defaults on `.site`;
+      - auto losing the no-attribute case;
+      - an extra token;
+      - dark outside its screen query;
+    - the defaults on `.site` also fail the browser test with the snapshot block before the sheet;
+    - the budget catches five faces, a remote face, and a face in a component's styles.
+- **Review.** `public-site-reviewer` and `design-review` found no defect in the shipped values or cascade.
+  - **Fixed in this change:**
+    - The spec contradicted the decision. 5.3 and 5.4 now have the amendment. 4.1 has `line` as decoration, `hl` read
+      only with its ink, and `accent-text` on both grounds. 4.3 records the as-built mode rules. The decision log has
+      its row.
+    - The focus ring is drawn in the ink of what it sits on, never `accent-text` on an accent fill (1:1 in light mode).
+      This is in `design-system.md` and the spec's comment.
+    - Dark mode no longer carries into print.
+    - The font count followed neither inline `@import` nor prefetches, and was blind to faces in script.
+    - The stale site `styles.css` comment.
+    - The e2e test's handling of an absolute stylesheet address.
+  - **Recorded below,** the rest.
+- **Verification.**
+  - `ng build pantrypress-ui`: the sheet is in `dist` and the export map.
+  - `npm run lint`: all three clean.
+  - `npm test`: 215, 1,010 and 39, telemetry 5, scripts 5.
+  - `npm run build`: budget 84.5%, fonts 0, the server check.
+  - `npm run e2e:site`: 63 of 63.
+  - Prettier on every file touched.
+  - No .NET change, so no `dotnet` run. The admin `block-editor.css` budget warning predates this change.
+- **Not in it.**
+  - Font files and `@font-face` (PP11.3).
+  - Writing a snapshot onto the root (PP11.5).
+  - The `.site` root and its container (PP7.5).
+  - Primitives (PP7.4a).
+  - The other tones' tests (PP11.2).
+  - The page-data example's invented palette, labelled `market`, was left alone for PP11.5's goldens.
+  - No two-site test: nothing reads site data.
+
+*Hand-offs from PP7.4:*
+
+- **PP7.4a:**
+  - **Focus ring:** draw it as an offset `outline` in the ink of what it sits on. Add ring pairs to the spec if a
+    primitive meets a fill the contract does not list.
+  - **Controls:** a control's boundary is `muted` or `accent`, never `line` (1.30:1 on white).
+  - **Links:** underline links in running text. `accent-text` against `ink` is 2.67:1 in light mode, under the 3:1 that
+    color alone needs (WCAG 1.4.1).
+  - **Literal-color guard:** it checks named colors only in `.css`, so `style="color:red"` in a template or a
+    component's inline `styles` gets through. Its hex pattern also matches fragment links such as `#feed`. Tighten it
+    before component styles arrive.
+- **Owner, before PP7.4a / PP11.7 / PP7.7:**
+  - The guard refuses `color-mix(`, but spec 9's grain and gingham, 12's index card (`accent` at 16%, `hl` at 70%, a
+    "red" rule) and magazine shadow, and 11's overlay scrim (`rgba(10,8,6,0.78)` with white words) need mixes or literal
+    colors.
+  - Default proposal: allow `color-mix(in srgb, var(--<role>) N%, transparent)` alone. Make the scrim and the red rule
+    fixed shared tokens, or roles.
+- **PP7.5:**
+  - `color-scheme` on `.site` does not reach the canvas or the scrollbar. Write `<meta name="color-scheme">` for the
+    mode, or make `<body>` the root.
+  - Spec 6.3's 16px base under 560px needs an element below the container, since a container query cannot restyle its
+    container.
+- **PP11.5 and PP9.6 (CSP):** the hash-based `style-src` refuses a `style=""` attribute unless it also has
+  `'unsafe-hashes'` and that attribute's hash. Spec 3.3's inline light and shared tokens would then be dropped silently,
+  and every site would render as Market.
+  - Write all three token sets into the one generated `<style>` block on `.site`: one hash per snapshot, no attribute.
+  - Declare the tokens on `.site` itself. A value inherited from a wrapper loses to the defaults.
+  - Write only the contract's names, with values validated by form: colors `#rrggbb`, sizes in their ranges, stacks from
+    the registry. Page data types them as `Record<string, string>`.
+  - Test it under the real policy.
+- **PP11.2:** test every tone of 5.2 (only white is tested here) and implement the amended `towards` over both grounds.
+- **PP11.3:**
+  - Market's registry weights are five files (Bricolage 500, 700 and 800; Literata 400 and 600). A page may declare at
+    most four, so choose what a page declares.
+  - Settle CUS-STD-06's "at most 2 families" against Caveat as a third face.
+  - The budget does not check families or WOFF2.
+  - The site build's `optimization.fonts: true` inlines only Google Fonts, which are banned; it could be turned off.
+- **PP12:** rating stars in `hl` are 1.59:1 on white. Give them an outline that is measured.
 
 ### PP7.4a Reader primitives
 

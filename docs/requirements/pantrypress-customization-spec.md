@@ -135,11 +135,11 @@ Each token exists as `--L-<name>` (light) and `--D-<name>` (dark). The active `-
 | `surface` | Raised or tinted panels | callouts, recipe tools bar, related row, rating box |
 | `ink` | Body text | all running text |
 | `muted` | Secondary text | captions, meta, labels (must still pass 4.5:1 on `bg` and `surface`) |
-| `line` | Borders and dividers | 1px rules, input borders |
+| `line` | Borders and dividers | 1px rules and dividers, which are decoration; a control's boundary is `muted` or `accent` (PP7.4) |
 | `accent` | Brand fill | buttons, recipe card border, step circles, signup band, banner header |
 | `accent-ink` | Text on `accent` | button labels, text in banner header and signup band |
-| `accent-text` | Brand color used as text on `bg` | links, tip labels, big numerals, sign-off |
-| `hl` | Highlight | stars, badges, announcement bar, avatar |
+| `accent-text` | Brand color used as text on `bg` and `surface` | links, tip labels, big numerals, sign-off, and the focus ring on either ground (PP7.4) |
+| `hl` | Highlight | stars, badges, announcement bar, avatar; read only with `hl-ink`, so anything drawn in `hl` alone that carries meaning (stars) needs a measured outline (PP7.4, PP12) |
 | `hl-ink` | Text on `hl` | announcement text, badge text |
 
 v1 themes predate `accent-text` and `hl-ink`. In v1, set `accent-text = accent` and `hl-ink = #2a1d05`; the v1 accent pairs in 7.2 were picked to pass without them.
@@ -165,6 +165,14 @@ v1 themes predate `accent-text` and `hl-ink`. In v1, set `accent-text = accent` 
 .site[data-mode="dark"] { --bg: var(--D-bg); /* … */ color-scheme: dark; }
 @media (prefers-color-scheme: dark) { .site[data-mode="auto"] { --bg: var(--D-bg); /* … */ color-scheme: dark; } }
 ```
+
+*As built (PP7.4, `@pantrypress/ui/themes/tokens.css`):*
+- The defaults (the Market preset) sit in `:where(.site)`, so a snapshot's values always win.
+- Light sets `color-scheme: light`.
+- A missing `data-mode` means auto, and an unknown value means light.
+- Dark and auto hold only on a screen (`@media screen`), so a printed page is always light (CUS-STD-12).
+- A focus ring is drawn in the ink of what it sits on: `accent-text` on a ground, `accent-ink` in an `accent` fill, and
+  `hl-ink` in an `hl` fill.
 
 The mockups also listen to the artifact viewer's `data-theme` attribute. The product does not need that; only `prefers-color-scheme` matters.
 
@@ -211,9 +219,9 @@ channel(c) = c/255 <= 0.03928 ? (c/255)/12.92 : ((c/255 + 0.055)/1.055)^2.4
 L(hex)     = 0.2126 R + 0.7152 G + 0.0722 B          (channels linearized)
 ratio(a,b) = (max(La,Lb) + 0.05) / (min(La,Lb) + 0.05)
 mix(a,b,t) = per-channel a + (b − a)·t, rounded, clamped 0–255
-towards(c, target, bg, min):
+towards(c, target, grounds, min):
     t = 0; out = c
-    while ratio(out, bg) < min and t < 1: t += 0.05; out = mix(c, target, t)
+    while any(ratio(out, g) < min for g in grounds) and t < 1: t += 0.05; out = mix(c, target, t)
     return out
 inkOn(c)   = ratio(c, #ffffff) >= ratio(c, #141414) ? #ffffff : #141414
 ```
@@ -222,15 +230,22 @@ inkOn(c)   = ratio(c, #ffffff) >= ratio(c, #141414) ? #ffffff : #141414
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `accent` | `brand` | `towards(brand, #ffffff, D.bg, 3.0)` |
+| `accent` | `brand` | `towards(brand, #ffffff, [D.bg, D.surface], 3.0)` |
 | `accent-ink` | `inkOn(L.accent)` | `inkOn(D.accent)` |
-| `accent-text` | `towards(brand, #000000, L.bg, 4.5)` | `towards(brand, #ffffff, D.bg, 4.5)` |
+| `accent-text` | `towards(brand, #000000, [L.bg, L.surface], 4.5)` | `towards(brand, #ffffff, [D.bg, D.surface], 4.5)` |
 | `hl` | `highlight` | `highlight` |
 | `hl-ink` | `inkOn(highlight)` | `inkOn(highlight)` |
 
+*Amended 2026-12-22 (PP7.4, owner-approved):* `towards` must clear the surface as well as the page. Tip labels and links
+inside callouts are `accent-text` on `surface`, and buttons in the recipe tools bar are `accent` on `surface`. Against the
+page alone, the Market brand's dark `accent-text` came out at `#598961`: 4.58:1 on `bg` but 4.15:1 on `surface`. The
+paper, cool, blush and sage tones landed between 4.05:1 and 4.16:1. Its dark `accent` was 2.94:1 on `surface`. With both
+grounds the values are `#63906b` (5.07:1 and 4.60:1) and `#447a4e` (3.66:1 and 3.32:1). The light `accent` stays the
+brand as entered, under the first rule below.
+
 Rules:
 
-- `accent` as a fill must reach 3:1 against `bg` (UI component contrast). If the light `brand` fails 3:1 on `L.bg`, accept it as a fill but note it in the contrast report; borders and buttons still pass because `accent-ink` on `accent` is checked at 4.5:1.
+- `accent` as a fill must reach 3:1 against `bg` and `surface` (UI component contrast; `surface` since PP7.4). If the light `brand` fails 3:1 on `L.bg`, accept it as a fill but note it in the contrast report; borders and buttons still pass because `accent-ink` on `accent` is checked at 4.5:1.
 - If `inkOn(accent)` still gives less than 4.5:1 (mid-tone colors such as `#888888`), the save is rejected with: "This brand color is too close to mid-grey for readable button text. Pick a darker or lighter shade." The admin suggests the nearest passing shade by running `towards` in both directions.
 - Same rule for `highlight` with `hl-ink`.
 
