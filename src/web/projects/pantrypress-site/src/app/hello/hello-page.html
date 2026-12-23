@@ -1,4 +1,4 @@
-<main>
+<pps-site-shell [document]="document()">
   @if (post(); as post) {
     <h1>{{ post.title }}</h1>
     @defer (hydrate never) {
@@ -8,4 +8,4 @@
       <pps-serving-switch [variants]="sizes().variants" [start]="sizes().start" />
     }
   }
-</main>
+</pps-site-shell>

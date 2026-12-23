@@ -112,6 +112,7 @@ describe('FakePageDataSource', () => {
   it("has the contract's post example at the root and nothing elsewhere", async () => {
     const fake = new FakePageDataSource();
     expect((await fake.load('/'))?.page.kind).toBe('post');
+    expect((await fake.load('/lemon-tart'))?.page.kind).toBe('post');
     expect(await fake.load('/other')).toBeNull();
   });
 });

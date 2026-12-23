@@ -9797,7 +9797,7 @@ box, not an `<aside>`, so many on a page never crowd the landmarks.
 - **PP8 / PP11.9 (photos):** a card grid of mixed shapes is ragged, and a hero crops around the focal point. No `style`
   attribute can carry `object-position` under the hash-based CSP, so make server crops or bucketed `data-*` values.
 
-### PP7.5 Base layout shell (Market preset)
+### PP7.5 Base layout shell (Market preset) - done
 
 ```text
 SCOPE: Implement the shared layout shell with the Market preset (split header, right sidebar): header,
@@ -9808,6 +9808,162 @@ RESTRICTION: Semantic HTML first. The shell never hydrates.
 UTILIZATION: add-theme-component; public-site-reviewer.
 BEHAVIOR: Plan, wait for approval, implement with golden and axe tests.
 ```
+
+*Delivery note (2026-12-23):* the owner approved the plan and its five defaults:
+- the badge links to `https://pantrypress.app/`;
+- no mark or logo yet (PP11.6);
+- a place for the sidebar, with no widgets in it;
+- no copyright line, since page data has no year;
+- fixed English words.
+
+The reviews changed four things, listed under **Review**:
+- the document lost its `<base>`;
+- the sidebar follows `data-layout`;
+- menus allow only safe addresses;
+- long words wrap.
+
+One departure from the restriction: "the shell never hydrates" holds for the header and footer, which are `hydrate never`. The frame's root, though, is ordinary component code that hydrates, because the page's islands sit inside it and a `hydrate never` parent would stop them waking. It has no behaviour in the browser: on hydration it writes the same title, language and color scheme again.
+
+- **Shipped.** The site's frame, in `projects/pantrypress-site/src/app/shell/`:
+  - **`SiteShell` (`pps-site-shell`), which every page wraps its content in:**
+    - **The root:** `.site`, the container every layout query reads (`container: site / inline-size`).
+      - **Attributes:** the nine option attributes `design-system.md` lists, each only when its value is kebab-case words (`siteAttributes`). Any other name or value is dropped: an event handler, a style, and the v1 `data-fonts` and `data-theme-name`.
+    - **Skip link:** first, "Skip to content" to `#main`, out of sight until focused.
+    - **Body:** `<main id="main">` holds the page. The page's `<aside ppsSidebar>` (`SiteSidebar`, labelled "Sidebar") sits beside `main`, never inside it.
+    - **Head:** the document's `<title>` from the page's head, `<html lang>` from the site's locale (only in a language tag's form), and a `color-scheme` meta read from the mode as the token sheet reads it. They are written through the document itself, not Angular's `Title` and `Meta`: importing those split `main` into a worse-compressing shared chunk, about 5 KB.
+  - **`SiteHeader`:** the split style.
+    - The site's name links home, with the tagline below and outside the link.
+    - The header menu is a `nav` labelled "Site". Under a 560px container the menu takes its own line.
+  - **`SiteFooter`:**
+    - the site's name, so the landmark is never empty;
+    - the footer menu, a `nav` labelled "Footer";
+    - "Made with PantryPress" while page data's `madeWithPantryPress` is true.
+  - **Both menus (`menuLinks`):** a link is written only to a site path (`/…`, never `//` or `/\`) or an absolute `https:`, `http:` or `mailto:` address in printable ASCII with no user name. Any other item is dropped, and a menu with nothing left writes no `nav`. The header and footer are `@defer (hydrate never)`: their chunks are never fetched (tested).
+  - **Words:** the frame's fixed English words (skip link, badge) carry `lang="en"` on a site in another language.
+  - **The only id it writes is `main`.** A spec reads `BodyAnchors.ShellIds` from the C# source and checks every id the frame writes against it.
+  - **`shell.css`**, loaded after the token and primitive sheets, with no component styles:
+    - **Reads:** only the contract's tokens and the fill hooks (`--quiet`, `--ring`), and sets none.
+    - **Root:** background, words, body face, `--base` and line height 1.65. The page fills the window, with the footer at its foot.
+    - **Narrow root:** under a 560px container (spec 6.3) text is `min(var(--base), 16px)`. That rule sits on `.pps-frame`, since a container cannot restyle itself.
+    - **Headings:** take the display face at zero specificity.
+    - **Focus:** one ring, 2px in `--ring`, falling back to `accent-text`.
+    - **Header and footer:** solid `bg`, so a texture never sits under their words (spec 9).
+    - **Sizes and wrapping:**
+      - menu items are body face 600 at 0.875em, because Bricolage has no 600 and this adds no font file;
+      - the tagline and footer words never drop below 13px;
+      - every word from page data may break anywhere.
+    - **The sidebar's place (spec 11):** set by `data-layout`.
+      - At 860px or more it is right (also what no attribute means), left, or hidden (`single`); under 860px it comes after the page.
+      - Chosen with `:has()`, so the frame ships no query or class-binding code; without `:has()` it comes after the page.
+  - **No `<base>`:** the document has none. A fragment link resolves against the base, so `#main` led every page but `/` to the home page. The router's base is `APP_BASE_HREF`, and the build names its files from the root (`deployUrl: "/"`). The favicon is `/favicon.ico`. `rendering.md` records the rule for PP7.6's jump-to-recipe and every later anchor.
+  - **The spike page:**
+    - it now sits inside the frame and gives up its own `main`;
+    - it answers at `/lemon-tart` too, through a second route and fake path, so the browser runs see a page off the root;
+    - PP7.13a replaces both.
+- **Measured (RND-007).** 90.0% of the budget, up from 85.7%.
+  - **The sheet:** about 600 bytes gzip. The site's whole stylesheet is 2.4 KB, tokens included.
+  - **The script:** about 3.7 KB. It is the frame's code plus the header and footer chunks, which never load but are counted as on demand.
+  - **What is left:** about 10 KB for PP7.6 to PP7.8 and the islands.
+- **Tests.**
+  - **Golden files (`shell/golden.spec.ts`):** 13 states, each its own server render with hydration on, so adding one never renumbers another. They are written once, never rewritten, kept LF, and left out of Prettier, as PP7.4a's now are too.
+    - **States:**
+      - full, sidebar, sidebar left, sidebar single;
+      - no tagline, no menus, no badge;
+      - words escaped (the title too), links refused, long words;
+      - another language, attributes filtered.
+    - **Checks:**
+      - the same bytes twice;
+      - no script, style or event attribute;
+      - ids on `ShellIds`;
+      - landmarks in order with the skip link first;
+      - the head's title, language and color scheme, with the title's markup escaped.
+  - **`shell-css.spec.ts`:**
+    - tokens only, and no custom property set;
+    - one ring rule, covering every link class the frame writes;
+    - container queries on `site` only, no `@media`;
+    - under 1,500 bytes gzip.
+  - **`site-attributes.spec.ts`:**
+    - the list equals `design-system.md`'s;
+    - values are filtered, and nothing is read from the prototype;
+    - color scheme, language, and the fixed words' language.
+  - **`e2e-site/site-shell.e2e.ts`** (Chromium, Firefox, WebKit):
+    - **The real page:**
+      - framed without JavaScript;
+      - the header and footer's chunks never fetched, and no error;
+      - the skip link moves the next stop into `main`, and stays on its own page at `/lemon-tart/` (no JS) and `/lemon-tart` (JS, where the island still wakes);
+      - Tab order;
+      - axe and no overflow at 320, 360, 600, 900 and 1280px in light and dark (auto);
+      - a ring on every frame control;
+      - the menu beside the name, then under it;
+      - 17px, then 16px under 560px;
+      - the footer at the window's foot.
+    - **Every golden state:**
+      - axe and no overflow at all five widths in both modes;
+      - rings;
+      - the sidebar right and left at 860px or more, hidden for single, and after the page at 859px and 600px.
+    - **Changes to the other site e2e files:**
+      - the islands e2e reads list items inside `main`;
+      - the site's unit tests run isolated, as a server render needs.
+  - **Mutation checks:** each of these fails a named test:
+    - an extra root attribute (two specs);
+    - menu words in `line` (axe on the page and the goldens);
+    - no 16px rule (the size test);
+    - the tagline without word breaking (overflow at 320px).
+
+    The first long-words state used a hyphenated tagline that wrapped anyway; it was made one word and only that golden was written again.
+- **Review.** `public-site-reviewer` and `design-review`: no blocker. Fixed:
+  - **Skip link:** it left every page but the home page (the `<base>`). It now stays, and is proven at `/lemon-tart`.
+  - **Sidebar:** it ignored `data-layout`. It now follows it, and a sidebar at exactly 860px is beside the page.
+  - **Menu addresses:** they relied on Angular's `unsafe:` marking; they are now an allow-list.
+  - **Reflow:** long words could overflow at 320px, which was untested.
+  - **Text sizes:**
+    - the tagline and footer fell to 12px at a 15px base;
+    - menu items were the full base size.
+  - **Language:** the fixed English words were unmarked on a site in another language.
+  - **Tests:** no test of a title with markup.
+- **Verification.**
+  - `npm run lint`: all three clean.
+  - `npm test`: 231, 1,010 and 64, telemetry 5, scripts 5.
+  - `npm run build`: budget 90.0%, fonts 0, the server check.
+  - `npm run e2e:site`: 260 passed, 1 skipped (WebKit's Tab order).
+  - `npm run e2e` (admin): 451 passed and one failure this change does not touch: `e2e/post-trash.e2e.ts` on Firefox finds two "“Lemon tart” is back" messages, every run. No admin file is in this change.
+  - Prettier on every file touched.
+  - No .NET change, so no `dotnet` run.
+- **Not in it.**
+  - The other header styles and the announcement bar (PP11.8).
+  - Width and hero (PP11.9).
+  - The mark, logo and favicon (PP11.6).
+  - A site's own tokens, fonts and the `dropcap` class (PP11.5, PP11.3).
+  - Nested menus and `aria-current` (PP8.6).
+  - The search pill (PP8.11).
+  - Sidebar widgets (PP7.6, PP8.11, PP15).
+  - THM-003's screen-reader pass, which is the owner's.
+  - No two-site test: the frame reads only the one page data it is given.
+
+*Hand-offs from PP7.5:*
+
+- **Owner:**
+  - Should the badge's link carry `rel="nofollow"`? It sits on every tenant's pages, and search engines ask for site-wide footer links to be marked.
+  - THM-003's manual screen-reader pass of Market in light and dark: landmarks, menus, skip link. Check that the skip link moves the reading point in VoiceOver with Safari. If it does not, give `main` `tabindex="-1"` and keep its ring for the keyboard only.
+- **PP7.6:**
+  - The post page wraps its content in `pps-site-shell` and puts its widgets in an `<aside ppsSidebar>`.
+  - Jump-to-recipe and every anchor are plain fragments (`#recipe-1`); with no `<base>` they stay on the page.
+  - Use only ids off `ShellIds` beside the body's.
+  - About 10 KB of budget is left.
+- **PP7.8:** the spike's servings buttons are the browser's own and fail contrast in WebKit's dark mode now that the root is dark. The frame's axe run leaves `pps-serving-switch` out until the island is rebuilt on `pprButton`.
+- **PP7.13a:**
+  - Angular's router rewrites `/lemon-tart/` to `/lemon-tart` once the page wakes (it drops a trailing slash with `replaceState`). Page data's addresses end in `/` (`/archive/`), so keep the slash (a `UrlSerializer` that keeps it, or addresses without one), or every page's address changes in the reader's bar.
+  - The routes replace the spike's two.
+- **PP11.4 / PP11.5:**
+  - The snapshot builder still emits `data-fonts` and `data-theme-name` (page-data examples). The frame drops them; stop emitting them.
+  - PP11.5 writes the `dropcap` class (allow-listed, as the attributes are) and the tokens. Spec 3.3's inline tokens need a CSP answer, as PP7.4 handed on.
+- **PP11.8:**
+  - The other header styles select `.site[data-header=…]`.
+  - A banner header sets `--quiet` and `--ring` to `accent-ink` (`--link` is unused here).
+  - The menu's names ("Site", "Footer") stay English until page data carries words in the site's language; they cannot be marked apart from the blogger's words inside them.
+- **PP11.9:**
+  - Width and hero.
+  - A left sidebar comes after `main` in the page, so the keyboard reaches the page first. Keep it so.
 
 ### PP7.6 Post page component
 

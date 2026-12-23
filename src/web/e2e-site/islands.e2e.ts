@@ -81,7 +81,7 @@ test.describe('without JavaScript', () => {
       'the-shell',
     );
     await expect(page.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('listitem')).toHaveText(ONE);
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveText(ONE);
   });
 });
 
@@ -117,11 +117,11 @@ test.describe('with JavaScript', () => {
     await page.getByRole('button', { name: '2×' }).click();
     await expect(page.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByRole('listitem')).toHaveText(TWO);
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveText(TWO);
     expect(requested).toContain(island);
 
     await page.getByRole('button', { name: '1×' }).click();
-    await expect(page.getByRole('listitem')).toHaveText(ONE);
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveText(ONE);
 
     await page.waitForLoadState('networkidle');
     expect(requested).not.toContain(words);
@@ -155,6 +155,6 @@ test('a page that arrives without its page data keeps what the server rendered',
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
   await expect(page.locator('main pps-hello-body > p')).toHaveCount(2);
   await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toBeVisible();
-  await expect(page.getByRole('listitem')).toHaveText(ONE);
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveText(ONE);
   expect(errors).toEqual(['Page data missing.']);
 });

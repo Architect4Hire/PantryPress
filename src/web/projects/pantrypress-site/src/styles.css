@@ -1,4 +1,9 @@
 /*
  * Global styles. Colors come only from design tokens (design-system.md): @pantrypress/ui/themes' token sheet, which the
- * build loads before this file (PP7.4).
+ * build loads before this file (PP7.4), then the reader primitives' sheet and the site's frame (PP7.4a, PP7.5).
  */
+
+/* The site root fills the window from edge to edge; the browser's own margin would leave a band of its canvas. */
+body {
+  margin: 0;
+}

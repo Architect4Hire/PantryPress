@@ -15,12 +15,13 @@ describe('HelloPage', () => {
     return { fixture, element: fixture.nativeElement as HTMLElement };
   }
 
-  it("renders a post's heading at once and its words and island as two deferred blocks", async () => {
+  it("renders a post's heading at once, and its words and island as two deferred blocks in the frame's two", async () => {
     const { fixture, element } = render(pageDataExamples.post);
 
     expect(element.querySelector('main h1')?.textContent).toBe('Lemon tart');
+    // The site's frame (PP7.5) defers its header and footer; the page its words and its island.
     const blocks = await fixture.getDeferBlocks();
-    expect(blocks).toHaveLength(2);
+    expect(blocks).toHaveLength(4);
 
     for (const block of blocks) {
       await block.render(DeferBlockState.Complete);
@@ -41,10 +42,14 @@ describe('HelloPage', () => {
     // The four fixed sizes and the custom one the card offers (12 servings).
     expect(element.querySelectorAll('pps-serving-switch button')).toHaveLength(5);
     expect(element.querySelectorAll('h1')).toHaveLength(1);
+    expect(element.querySelector('.site > .pps-frame > .pps-body > main#main > h1')).not.toBeNull();
+    expect(element.querySelector('header .pps-brand__name')?.textContent).toBe('Apple Pie Kitchen');
+    expect(element.querySelectorAll('main')).toHaveLength(1);
   });
 
   it('renders nothing of a post for another kind of page', () => {
     const { element } = render(pageDataExamples.error);
     expect(element.querySelector('main')?.children).toHaveLength(0);
+    expect(element.querySelectorAll('main')).toHaveLength(1);
   });
 });

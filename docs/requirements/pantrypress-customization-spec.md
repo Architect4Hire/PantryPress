@@ -182,6 +182,12 @@ The mockups also listen to the artifact viewer's `data-theme` attribute. The pro
 
 `data-layout` values are `right | left | single` in Studio. v1 `sidebar` maps to `right`.
 
+*As built (PP7.5):* the site root writes exactly the nine attributes `design-system.md` lists (`data-mode`, `data-header`,
+`data-layout`, `data-hero`, `data-card`, `data-steps`, `data-btn`, `data-texture`, `data-mark`), each only when its value
+is lower-case words joined by single hyphens. The v1 `data-theme-name` and `data-fonts` are not written, because PP-D17
+builds no v1 field. The `dropcap` class is PP11.5's to write. A snapshot that still carries the v1 names is harmless,
+since they are dropped, but PP11.4's builder should stop emitting them.
+
 ---
 
 ## 5. Color rules (Studio)
@@ -433,6 +439,18 @@ Header styles:
 
 Nav items come from the site menu (pages and categories, max 7 top-level), followed by the search pill. Announcement bar: sits above the header, `hl` background, `hl-ink` text, centered, 14px display font, with a trailing arrow when it has a link.
 
+*As built (PP7.5, split only):*
+- **Header:** the site's name links home, with the tagline below it and outside the link, so the link's name is the
+  site's name alone. The menu items are body face 600 at 0.875em: Bricolage has no 600, and this way the frame adds no
+  font file. Under a 560px container the menu takes its own line.
+- **Link addresses:** a menu writes a link only to a site path (`/…`, never `//`) or an absolute `https:`, `http:` or
+  `mailto:` address in printable ASCII with no user name. Any other item is dropped. A menu with no items left writes no
+  `nav`.
+- **Footer:** the site's name, the footer menu, and "Made with PantryPress" linking to `https://pantrypress.app/` while
+  the site shows it. There is no copyright line, because page data has no year.
+- **Text sizes:** tagline and footer words never drop below 13px.
+- **Not yet:** the mark and logo are PP11.6's.
+
 ---
 
 ## 11. Post layout
@@ -454,6 +472,15 @@ Hero styles:
 Sidebar: 280px column, right or left; drops below the article under 860px container width (left sidebar moves after the article). The sidebar holds a fixed widget set: about card, search, most popular, and the Pro ad slot.
 
 Breakpoints are container queries on `.site` (`container-type: inline-size`), so the preview pane and real pages behave the same.
+
+*As built (PP7.5):*
+- **Where the sidebar goes:** the sidebar is the page's `<aside>`, beside `main` and never inside it. `data-layout` places
+  it: right (also what no attribute means), left, or nowhere (`single`).
+- **Width:** at a container of 860px or more it is beside the page; under 860px it comes after the page.
+- **Empty sidebar:** with none there is no empty column.
+- **No binding:** the sheet decides with `:has()`, so no binding is needed, and a browser without `:has()` puts it after
+  the page.
+- **Left in the DOM:** a left sidebar is still after `main`, so a keyboard reaches the page first.
 
 ---
 

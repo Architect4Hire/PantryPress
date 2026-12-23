@@ -77,6 +77,9 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
   and reads what the server rendered with from `ng-state`.
 - Design comes from the theme snapshot: tokens on the site root and `data-*` attributes. Components read
   nothing else and use container queries on the site root.
+- The document has no `<base>` (PP7.5): a fragment link (`#main`, `#recipe-1`) must stay on its own page, and with a base
+  it would lead to the home page. The router's base is `APP_BASE_HREF`, and the build names its files from the root
+  (`deployUrl: "/"`).
 
 ## Budgets
 

@@ -5,18 +5,19 @@ import {
   PageDataDocument,
   RecipeCardSegment,
 } from '../page-data/generated/page-data';
+import { SiteShell } from '../shell/site-shell';
 import { HelloBody } from './hello-body';
 import { ServingSwitch } from './serving-switch';
 
 /**
  * The spike's one page (PP7.2), reading the generated contract since PP7.2b: a post's title, its excerpt and date, and
  * its first recipe card's sizes. Its words are server HTML that never hydrates (`hydrate never`: their code is never sent
- * to the browser); the servings switch is the one island, hydrated on the reader's first interaction with it. PP7.6
- * replaces it with the post page.
+ * to the browser); the servings switch is the one island, hydrated on the reader's first interaction with it. Since PP7.5
+ * it sits in the site's frame, which owns `main`. PP7.6 replaces it with the post page.
  */
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HelloBody, ServingSwitch],
+  imports: [HelloBody, ServingSwitch, SiteShell],
   selector: 'pps-hello-page',
   templateUrl: './hello-page.html',
 })

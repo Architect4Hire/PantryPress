@@ -4,3 +4,6 @@ projects/pantrypress-site/src/app/page-data/generated/** text eol=lf
 
 # The reader primitives' golden HTML (PP7.4a) is compared byte for byte, written once by its spec and then by hand.
 projects/pantrypress-ui/themes/src/primitives/golden/** text eol=lf
+
+# The site frame's golden HTML (PP7.5), the same way.
+projects/pantrypress-site/src/app/shell/golden/** text eol=lf

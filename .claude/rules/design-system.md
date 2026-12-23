@@ -56,6 +56,10 @@ PP-D07, PP-D17, THM-001 to THM-013. One library, two entry points (DECIDE defaul
     which then fails until the file is read and committed; nothing rewrites one. The browser run checks the same files
     with axe in both modes, for overflow at 360, 600, 900, and 1280px, and for a focus ring on everything a keyboard
     reaches.
+- The site's frame (PP7.5) is the site app's `app/shell/`: the `.site` root (the container), skip link, header, `main`,
+  the page's sidebar, and footer, styled by `shell.css` alone, which reads only the contract's tokens and the fill hooks.
+  It writes on the root only the option attributes below, each in its kebab-case form. Its header and footer never
+  hydrate; the root hydrates only because the page's islands sit inside it.
 - Options are expressed as `data-*` attributes on the site root (`data-header`, `data-hero`, `data-card`,
   `data-steps`, `data-btn`, `data-texture`, `data-mark`, `data-layout`, `data-mode`) and handled in CSS.
 - Layout breakpoints are container queries on `.site`.

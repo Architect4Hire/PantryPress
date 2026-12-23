@@ -1,0 +1,259 @@
+/*
+ * The site's frame (PP7.5): the site root, the skip link, the split header, the page with its sidebar, and the footer,
+ * in the Market preset's look (customization spec 10 and 11). Loaded after @pantrypress/ui/themes' token and reader
+ * sheets, as one external file: no component carries styles and no page an inline style.
+ *
+ * Colors are the contract's roles alone (design-system.md). Secondary words and a link's color go through the hooks a
+ * fill sets (`--quiet`, `--link`, `--ring`; PP7.4a), so a banner header (PP11.8) changes the hooks, not these rules.
+ * Every breakpoint is a container query on the site root, so the preview pane and a live page lay out alike (THM-007).
+ * Options select on the root's data-* attributes: here `data-layout`; the other header styles are PP11.8's. Words from
+ * page data may be one long word (a name, an address), so every one of them may break anywhere rather than overflow.
+ */
+
+.site {
+  container: site / inline-size;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: var(--base);
+  line-height: 1.65;
+}
+
+/*
+ * Below the root, because a container query cannot restyle its own container: the whole page fills the window, so the
+ * footer sits at its foot, and its text drops to 16px in a narrow container when the base is larger (spec 6.3).
+ */
+.pps-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+@container site (width < 560px) {
+  .pps-frame {
+    font-size: min(var(--base), 16px);
+  }
+}
+
+/* Headings take the display face (spec 6.3), at no weight, so a component's own heading rules always win. */
+:where(.site) :where(h1, h2, h3) {
+  font-family: var(--f-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.pps-wrap {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1160px;
+  margin-inline: auto;
+  padding-inline: 28px;
+}
+
+@container site (width < 560px) {
+  .pps-wrap {
+    padding-inline: 18px;
+  }
+}
+
+/* The one focus ring (PP7.4a): drawn in the ink of what it sits on. */
+.pps-skip:focus-visible,
+.pps-brand__name:focus-visible,
+.pps-nav__link:focus-visible,
+.pps-footer__link:focus-visible,
+.pps-badge__link:focus-visible {
+  outline: 2px solid var(--ring, var(--accent-text));
+  outline-offset: 2px;
+}
+
+/* Out of sight until a keyboard reaches it, then over the header's corner. */
+.pps-skip {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--muted);
+  border-radius: var(--r);
+  background-color: var(--bg);
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.pps-skip:not(:focus) {
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Header: split. The name on the left, the menu on the right, wrapping under it when the bar is narrow. */
+.pps-header {
+  border-block-end: 1px solid var(--line);
+  background-color: var(--bg);
+}
+
+.pps-header__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  padding-block: 18px;
+}
+
+.pps-brand {
+  min-width: 0;
+}
+
+.pps-brand__name {
+  display: inline-block;
+  color: inherit;
+  font-family: var(--f-display);
+  font-size: 24px;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+  line-height: 1.15;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pps-brand__tagline {
+  margin: 4px 0 0;
+  color: var(--quiet, var(--muted));
+  font-size: max(13px, 0.8em);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pps-nav {
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+@container site (width < 560px) {
+  .pps-nav {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+}
+
+.pps-nav__list,
+.pps-footer__list {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pps-nav__list {
+  gap: 4px 20px;
+}
+
+/* Menu words, not words in running text, so no underline; each is a target at least 24px tall (WCAG 2.5.8). */
+.pps-nav__link {
+  display: inline-block;
+  padding-block: 4px;
+  color: inherit;
+  font-size: 0.875em;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pps-nav__link:hover,
+.pps-footer__link:hover {
+  text-decoration: underline;
+}
+
+/* The page, and its sidebar beside it in a wide container, below it in a narrow one. */
+.pps-body {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 48px;
+  padding-block: 28px 40px;
+}
+
+/*
+ * Where the sidebar goes is data-layout's (spec 11): on the right - the Market preset's, and what no attribute means -
+ * on the left, or nowhere (single). Chosen in the sheet, not by a binding, so the frame ships no query or class-binding
+ * code (RND-007); with no sidebar there is no empty column. In a narrow root it sits after the page either way.
+ */
+@container site (width >= 860px) {
+  .site:not([data-layout='single']) .pps-body:has(> .pps-sidebar) {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+
+  .site[data-layout='left'] .pps-body:has(> .pps-sidebar) {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .site[data-layout='left'] .pps-sidebar {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .site[data-layout='left'] .pps-main {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
+
+.site[data-layout='single'] .pps-sidebar {
+  display: none;
+}
+
+.pps-main,
+.pps-sidebar {
+  min-width: 0;
+}
+
+/* Footer: the site's name, the footer menu, and the badge, in the quiet words. */
+.pps-footer {
+  border-block-start: 1px solid var(--line);
+  background-color: var(--bg);
+  color: var(--quiet, var(--muted));
+  font-size: max(13px, 0.85em);
+}
+
+.pps-footer__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 28px;
+  padding-block: 24px;
+}
+
+.pps-footer__name,
+.pps-footer__nav,
+.pps-badge {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pps-footer__list {
+  gap: 4px 20px;
+}
+
+.pps-footer__link {
+  display: inline-block;
+  padding-block: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.pps-badge__link {
+  display: inline-block;
+  padding-block: 4px;
+  color: inherit;
+}
