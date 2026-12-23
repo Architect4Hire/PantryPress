@@ -7,6 +7,7 @@ playwright-report/
 test-results/
 # Written by PantryPress.ContractTypes and compared byte for byte by PantryPress.Tests (PP7.2b): never reformatted.
 projects/pantrypress-site/src/app/page-data/generated/
-# Golden HTML, exactly as the server renders it (PP7.4a, PP7.5): approved by reading, never reformatted.
+# Golden HTML, exactly as the server renders it (PP7.4a, PP7.5, PP7.6): approved by reading, never reformatted.
 projects/pantrypress-ui/themes/src/primitives/golden/
 projects/pantrypress-site/src/app/shell/golden/
+projects/pantrypress-site/src/app/post/golden/

@@ -9965,7 +9965,7 @@ One departure from the restriction: "the shell never hydrates" holds for the hea
   - Width and hero.
   - A left sidebar comes after `main` in the page, so the keyboard reaches the page first. Keep it so.
 
-### PP7.6 Post page component
+### PP7.6 Post page component - done
 
 ```text
 SCOPE: Implement the post page: title, byline, dates, featured image, sections, jump-to-recipe button and
@@ -9978,6 +9978,170 @@ BEHAVIOR: Plan, wait for approval, implement with golden tests.
 *Hand-off from PP6.1b:* the featured image is the published revision's `featuredImage` (format 3): its `alt` is the post's
 words for it, and empty means decoration (`alt=""`). A post with none shows none. The pinnable image is never shown in the
 page's flow; how Pinterest finds it is PP8.7's.
+
+*Delivery note (2026-12-23):* the owner approved the plan and its six defaults:
+- fixed "Jump to recipe" words, with no page-data contract change;
+- "sections" read as the body's parts, in order, plus the places later phases fill;
+- no in-body ad;
+- no category or tag chips;
+- no sidebar;
+- the .NET renderer's photo sizes left alone.
+
+The reviews changed what the browser is handed and where the after-card ad goes, and added a test that the body survives hydration, listed under **Review**.
+
+- **Shipped.** The post page, in `projects/pantrypress-site/src/app/post/`.
+  - **`PostPageView` (the route's page; it replaces PP7.2's spike, `hello/` is gone):** the site's frame around one `<article>`, holding:
+    - **The top of the post (`PostHead`, `@defer (hydrate never)`):**
+      - **Breadcrumb:** a `nav` labelled "Breadcrumb" with an `ol`. It holds page data's links, each allowed as a menu's are (`menuLinks`), then the post's title as the current page (`aria-current="page"`, no link). The separators are drawn in CSS and never read.
+      - **The post's header:**
+        - an `h1`;
+        - the excerpt;
+        - the byline: "By {name}" (when there is one), "Published {date}", and "Updated {date}" (when there is one), each date a `<time datetime>` in page data's words. The parts are kept apart by real spaces (`&ngsp;`), so they never run together as text.
+        - "Jump to recipe", a primary `pprButton` link to `#{anchor}`. It is written only when page data's anchor is a card's (`recipe-N`) and the body holds that card.
+      - **Featured image:** `ppr-image` in the column (the standard hero), with `fetchpriority="high"` and no lazy loading, because it is the page's largest paint (RND-006). Its `sizes` is the renderer's `PhotoSizes`, which a spec reads from the C# source. `alt=""` is kept for decoration, and a post with none shows none.
+    - **The body, in order:**
+      - each part of sanitized HTML through `ppsBodyHtml`, in its own `@defer (hydrate never)`;
+      - each recipe card in its slot (`RecipeSlot`): a section with the card's anchor as its id (only in the `recipe-N` form, else none) and the recipe's name as its `h2` (`recipe-1-title`). The spike's servings island sits inside until PP7.7 and PP7.8, its heading now an `h3` with the id `recipe-1-servings`.
+    - **Empty placeholders** (`div.pps-slot[data-slot]`, not shown while empty):
+      - the rating summary, in the header of a post with a card;
+      - the after-card ad, right after the first card, and only when there is one (spec 13.1, MON-002);
+      - ratings and comments, after the body.
+  - **What the browser is handed (`forBrowser` in the resolver):** only what hydrating code reads.
+    - **Kept whole:** the site, the head's title (the frame writes it again), the post's kind and title, and every recipe card for its island.
+    - **Left out:** each body part's HTML (the part keeps its place and kind), the rest of the head, and the top of the post.
+    - **Unchanged:** the page data the server renders with.
+    - **Size:** `ng-state` fell from 17,069 to 14,630 bytes; the rest is the card's variants.
+    - **Recorded:** `rendering.md` now holds the rule.
+  - **`post.css`,** after the frame's sheet:
+    - **Reads:** only the contract's tokens and the fill hooks.
+    - **Column and focus:** the column at `--measure`, centred only with no sidebar (or `single`). One focus ring on the breadcrumb's links and the body's.
+    - **Type:** the title at `clamp(30px, 5.2cqi, 50px) × --hscale` (spec 6.3), h2 28px and h3 22px. Running text keeps to 68ch and the excerpt to 60ch. Linked words are underlined in `accent-text`.
+    - **The renderer's blocks:**
+      - lists;
+      - a quote with an `accent` rule;
+      - dividers in `line`;
+      - tip and note boxes on `surface`, labelled in `accent-text` (`aside > p:first-child strong`);
+      - photos;
+      - galleries two to a row, as their photos' sizes say;
+      - videos at 16:9 across the column.
+    - **The card slot:** the classic card's 2px `accent` border at `--r + 4px` on a solid `bg` (spec 12, spec 9).
+    - **Hosts and separator:** the component hosts are blocks. The breadcrumb's separator has a fallback where `content`'s alt text is not supported.
+- **Measured (RND-007).** 93.1% of the budget, up from 90.0%.
+  - **The sheet:** the site's whole stylesheet is 3.1 KB gzip.
+  - **The page's code:** never-hydrating chunks included as on demand.
+  - **What is left:** about 6.9 KB for PP7.7 (card and step styles) and PP7.8 (the card's island).
+- **Tests.**
+  - **Golden files (`post/golden.spec.ts`):** 9 states, each its own server render with hydration on. They are written once, never rewritten, kept LF, and left out of Prettier.
+    - **States:**
+      - full, without recipe, every block (the renderer's every output, its sizes read from the C# source), decorative image;
+      - jump without card, card anchor refused;
+      - words escaped, long words, other language.
+    - **Checks:**
+      - the same bytes twice;
+      - no script, style or event attribute;
+      - the body's HTML byte for byte;
+      - ids only of the frame, the card family, or the body's headings (read from `BodyAnchors`), each once;
+      - one `article` and one `h1`, the breadcrumb first and the current page last;
+      - the jump only to a real card;
+      - the hero's priority, words and `sizes` (equal to the C# `PhotoSizes`);
+      - the dates' instants, the byline read as text;
+      - escaping, and refused breadcrumb links;
+      - English words marked;
+      - the placeholders and the ad's place.
+  - **Unit:**
+    - **`post-css.spec.ts`:** tokens only, no custom property set, one ring rule, body links underlined, every renderer block styled, container units, 1,500 bytes gzip.
+    - **The resolver's spec:** what the browser is handed - parts kept, HTML and head and top left out, at least 2,000 bytes smaller, other kinds untouched, the server's data unchanged.
+    - **The servings switch's spec:** its anchor-based heading.
+  - **`e2e-site/post-page.e2e.ts`** (Chromium, Firefox, WebKit):
+    - **The real page:**
+      - complete without JavaScript (breadcrumb, byline text, image, body, the card's region);
+      - "Jump to recipe" lands on the card and stays on its page at `/` and `/lemon-tart/` (no JS), and from the keyboard at `/lemon-tart` (JS);
+      - the top's chunk never fetched, and no error;
+      - **the body's words exactly as the server sent them, after hydrating and again after the island wakes;**
+      - the hero eager at high priority;
+      - axe and no overflow at 320 to 1280px in light and dark;
+      - rings;
+      - the title's size by the root's width and the column at 720px.
+    - **Every golden state:**
+      - axe and overflow at all five widths in both modes;
+      - rings;
+      - the renderer's blocks laid out: tip on `surface`, video 720×405, gallery side by side, links underlined.
+    - **Changes to the other site e2e files:**
+      - photos are answered with a stub pixel, so a failed request still fails every run;
+      - the islands e2e reads the island's own list and checks that `ng-state` holds no body HTML;
+      - the frame's e2e reads the island's list.
+  - **Mutation checks:** each of these fails a named test:
+    - the full page data handed over (the resolver spec);
+    - the hero made lazy (two golden tests);
+    - the body's HTML parts dropped from the hand-over (the new hydration test and the islands test).
+
+    No golden file was rewritten by a mismatch. The nine files were written again only before their first approval, when the byline's spaces were added.
+- **Review.** `public-site-reviewer` and `design-review`: no blocker. Fixed:
+  - **Hydration:** no test proved the body survives it with JavaScript on.
+  - **Byline:** the parts ran together as text, and "Published" touched its date. The second was caught by reading the golden files.
+  - **Hand-over:** it still carried the head's structured data and the top of the post.
+  - **After-card ad:** it followed the whole body, and appeared without a card.
+  - **Card ids:** were written unchecked.
+  - **Card slot:** it was not the classic card's look and had no solid ground.
+  - **Layout:**
+    - the text ran the full column;
+    - the article was centred beside a sidebar.
+  - **Markup and CSS:**
+    - the jump link wrote an invalid `variant` attribute;
+    - a heading opening a part kept its top margin;
+    - the breadcrumb's separator had no fallback;
+    - the hosts were inline;
+    - the featured image's `sizes` was untied to the C# constant.
+  - **Tests:**
+    - blanket filters hid failed requests;
+    - no test of long words;
+    - a stale comment.
+- **Verification.**
+  - `npm run lint`: all three clean.
+  - `npm test`: 231, 1,010 and 90, telemetry 5, scripts 5.
+  - `npm run build`: budget 93.1%, fonts 0, the server check.
+  - `npm run e2e:site`: 386 passed, 1 skipped (WebKit's Tab order).
+  - Prettier on every file touched.
+  - No admin file changed, so the admin e2e was not run again (PP7.5 recorded its one failure, `post-trash` on Firefox).
+  - No .NET change, so no `dotnet` run.
+- **Not in it.**
+  - The card (PP7.7) and its controls (PP7.8).
+  - Print (PP7.9).
+  - JSON-LD, `BreadcrumbList` included (PP7.10).
+  - Meta and Open Graph tags (PP8.7).
+  - Category and tag chips (PP8.3).
+  - The sidebar and its widgets (PP8.11, PP15).
+  - Share, end-of-post signup and the author box (PP11.12, PP13.5).
+  - The in-body ad (PP15.3).
+  - The other hero styles, width and drop cap (PP11.9, PP11.7).
+  - The blogger's jump label (PP11.11).
+  - No two-site test: the page reads only the one page data it is given.
+
+*Hand-offs from PP7.6:*
+
+- **PP7.7:**
+  - Build the card inside `RecipeSlot`, keeping the ids `recipe-N` and `recipe-N-title` and the classic look's border.
+  - Other card styles select `.site[data-card=…] .pps-recipe`.
+  - The card's photo is the featured image, already the page's largest paint, so it is lazy (PP6.1b).
+  - Put the card's static parts in `hydrate never` and leave them out of `forBrowser`: today the whole card (every variant, step, note and nutrition) is handed over.
+- **PP7.8:**
+  - Rebuild the servings island on `pprButton` and keep its heading's id under the anchor.
+  - The frame's and the post's axe runs leave `pps-serving-switch` out until then.
+- **PP7.10:**
+  - `BreadcrumbList` must be exactly the visible trail: page data's crumbs less any `menuLinks` refuses, then the post's title as the last item.
+  - Decide in `PageDataDocument.cs` that a post's breadcrumbs never include the post itself, or the title shows twice.
+  - JSON-LD is the server's alone. `forBrowser` already leaves `head.jsonLd` out; do not write it into the head again on hydration.
+- **PP7.11:**
+  - The renderer picks a lead body photo only with no featured image above the body. Tell it exactly what the page shows: a featured image that is not `Ready` is none.
+  - Pass the callout labels ("Tip", "Note") in the site's language.
+  - `PageDataJson` could refuse a card anchor outside `recipe-N` (the page already writes none).
+- **PP11.5 / PP11.7 (drop cap):** each part of HTML is its own `.pps-prose`, so select the first paragraph of the body as `.pps-post > .pps-prose:first-of-type > p:first-of-type`, or with `:has()` when the first part opens with something else. Never use every part's first paragraph, which would put a drop cap after each card.
+- **PP11.8:** "Breadcrumb", like the menus' "Site" and "Footer", stays English until page data carries words in the site's language.
+- **PP11.9:**
+  - **Hero styles:** fullbleed, overlay and split span the page above the page-and-sidebar grid, which CSS cannot lift the column's image into. Give the frame a place before `.pps-body` (`[ppsHero]`) that the post fills by `data-hero` when it renders. Never write the image twice with one hidden: a hidden `<img>` still loads.
+  - **Widths:** the featured image's and the body photos' `sizes` (`PhotoSizes`) follow `--measure` and a sidebar's narrower column.
+- **PP15:** the after-card ad's place is right after the first card. The in-body slot ("after the 2nd block") needs the renderer to split the body there.
+- **PP11.3 (fonts):** body `strong`, `em` and `strong em`, beside the display face, can reach five files; choose what a page declares.
 
 ### PP7.7 Recipe card component
 

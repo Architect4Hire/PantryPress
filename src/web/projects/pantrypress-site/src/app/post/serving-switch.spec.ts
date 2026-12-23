@@ -35,6 +35,7 @@ const VARIANTS: readonly CardVariant[] = [
 describe('ServingSwitch', () => {
   function render(start?: number) {
     const fixture = TestBed.createComponent(ServingSwitch);
+    fixture.componentRef.setInput('anchor', 'recipe-1');
     fixture.componentRef.setInput('variants', VARIANTS);
     if (start !== undefined) {
       fixture.componentRef.setInput('start', start);
@@ -76,16 +77,19 @@ describe('ServingSwitch', () => {
     const section = element.querySelector('section');
     const heading = element.querySelector(`#${section?.getAttribute('aria-labelledby')}`);
     expect(heading?.textContent).toBe('Servings');
+    expect(heading?.id).toBe('recipe-1-servings');
+    expect(heading?.tagName).toBe('H3');
   });
 });
 
 describe('ServingSwitch with no sizes', () => {
   it('renders its heading and nothing to switch, rather than fail the page', () => {
     const fixture = TestBed.createComponent(ServingSwitch);
+    fixture.componentRef.setInput('anchor', 'recipe-1');
     fixture.componentRef.setInput('variants', []);
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('h2')?.textContent).toBe('Servings');
+    expect(element.querySelector('h3')?.textContent).toBe('Servings');
     expect(element.querySelectorAll('button, li')).toHaveLength(0);
   });
 });

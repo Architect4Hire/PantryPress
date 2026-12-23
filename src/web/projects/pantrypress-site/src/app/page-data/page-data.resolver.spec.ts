@@ -5,7 +5,7 @@ import { FakePageDataSource } from './fake-page-data-source';
 import { PageDataDocument } from './generated/page-data';
 import { pageDataExamples } from './generated/page-data.examples';
 import { PageDataSource } from './page-data';
-import { PAGE_DATA_KEY, pageDataResolver } from './page-data.resolver';
+import { forBrowser, PAGE_DATA_KEY, pageDataResolver } from './page-data.resolver';
 
 const PAGE: PageDataDocument = pageDataExamples.post;
 
@@ -58,7 +58,7 @@ describe('pageDataResolver on the server', () => {
     expect(source.paths).toEqual(['/']);
     expect(TestBed.inject(TransferState).get(PAGE_DATA_KEY, null)).toEqual({
       path: '/',
-      data: PAGE,
+      data: forBrowser(PAGE),
     });
   });
 
@@ -114,5 +114,78 @@ describe('FakePageDataSource', () => {
     expect((await fake.load('/'))?.page.kind).toBe('post');
     expect((await fake.load('/lemon-tart'))?.page.kind).toBe('post');
     expect(await fake.load('/other')).toBeNull();
+  });
+});
+
+// PP7.6: the body's HTML renders inside `hydrate never`, so the browser is never handed it again.
+describe('what the browser is handed', () => {
+  const post = pageDataExamples.post as PageDataDocument;
+
+  it("is the post less its body's HTML, every part kept in its place and kind", () => {
+    const handed = forBrowser(post);
+    if (handed.page.kind !== 'post' || post.page.kind !== 'post') {
+      throw new Error('the example is a post');
+    }
+    expect(handed.page.body.map((segment) => segment.kind)).toEqual(
+      post.page.body.map((segment) => segment.kind),
+    );
+    for (const segment of handed.page.body) {
+      if (segment.kind === 'html') {
+        expect(segment.html).toBe('');
+      }
+    }
+    expect(handed.page.body.find((segment) => segment.kind === 'recipe-card')).toEqual(
+      post.page.body.find((segment) => segment.kind === 'recipe-card'),
+    );
+    expect(handed.site).toEqual(post.site);
+    expect(handed.schemaVersion).toBe(post.schemaVersion);
+    expect(JSON.stringify(handed)).not.toContain('crisp, buttery shell');
+  });
+
+  it('keeps of the head only the title the frame writes again', () => {
+    const handed = forBrowser(post);
+    expect(handed.page.head).toEqual({
+      title: post.page.head.title,
+      description: null,
+      canonicalUrl: null,
+      robots: post.page.head.robots,
+      openGraph: null,
+      jsonLd: null,
+    });
+  });
+
+  it('leaves out the top of the post, which never hydrates', () => {
+    const handed = forBrowser(post);
+    if (handed.page.kind !== 'post') {
+      throw new Error('the example is a post');
+    }
+    expect(handed.page).toMatchObject({
+      kind: 'post',
+      title: 'Lemon tart',
+      breadcrumbs: [],
+      excerpt: null,
+      byline: null,
+      updated: null,
+      featuredImage: null,
+      categories: [],
+      tags: [],
+      jumpToRecipe: null,
+    });
+    expect(JSON.stringify(handed)).not.toContain('How to make a sharp, silky lemon tart.');
+    expect(JSON.stringify(handed).length).toBeLessThan(JSON.stringify(post).length - 2_000);
+  });
+
+  it('is every other kind of page as it is', () => {
+    for (const document of Object.values(pageDataExamples) as PageDataDocument[]) {
+      if (document.page.kind !== 'post') {
+        expect(forBrowser(document)).toBe(document);
+      }
+    }
+  });
+
+  it('leaves the page data the server renders with as it was', () => {
+    const before = JSON.stringify(post);
+    forBrowser(post);
+    expect(JSON.stringify(post)).toBe(before);
   });
 });

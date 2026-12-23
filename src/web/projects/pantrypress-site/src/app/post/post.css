@@ -1,0 +1,253 @@
+/*
+ * The post page (PP7.6): the breadcrumb, the post's header, the featured image in the text column (the standard hero,
+ * spec 11), and the body the block renderer writes (PP7.3) - in the Market preset's look, loaded after the frame's sheet
+ * as one external file. Colors are the contract's roles alone, through the fill hooks where words may sit on a fill.
+ * Sizes follow spec 6.3; the column is `--measure` wide.
+ *
+ * The body's HTML is the renderer's, so it is styled by what it is: `p`, `h2`/`h3` with ids, `ul`/`ol`, `blockquote`,
+ * `hr`, `aside.tip`/`aside.note` opening with their label (`p:first-child strong`), `figure.image`, `figure.gallery` (two
+ * to a row, as its photos' sizes say), and `figure.video` around a frame written with no size of its own.
+ */
+
+/* The page's parts are blocks: their hosts are elements of the page's own. */
+pps-post-head,
+pps-recipe-slot {
+  display: block;
+}
+
+/*
+ * The column, at `--measure`: centred when nothing sits beside it, at the start of the page's column beside a sidebar,
+ * in line with the header (spec 11).
+ */
+.pps-post {
+  max-width: var(--measure);
+}
+
+.pps-body:not(:has(> .pps-sidebar)) .pps-post,
+.site[data-layout='single'] .pps-post {
+  margin-inline: auto;
+}
+
+/* The one focus ring (PP7.4a). */
+.pps-crumbs__link:focus-visible,
+.pps-prose a:focus-visible {
+  outline: 2px solid var(--ring, var(--accent-text));
+  outline-offset: 2px;
+}
+
+/* Breadcrumb: quiet words; the separators are drawn, never read. */
+.pps-crumbs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  color: var(--quiet, var(--muted));
+  font-size: max(13px, 0.8em);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.pps-crumbs__item {
+  min-width: 0;
+}
+
+.pps-crumbs__item + .pps-crumbs__item::before {
+  content: '›';
+  content: '›' / '';
+  margin-inline-end: 8px;
+}
+
+.pps-crumbs__link {
+  display: inline-block;
+  padding-block: 2px;
+  color: inherit;
+}
+
+/* The post's header */
+.pps-post__title {
+  margin: 0;
+  font-size: calc(clamp(30px, 5.2cqi, 50px) * var(--hscale));
+  overflow-wrap: break-word;
+}
+
+.pps-post__dek {
+  max-width: 60ch;
+  margin: 12px 0 0;
+  color: var(--quiet, var(--muted));
+  font-size: 1.12em;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.pps-post__byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 18px 0 0;
+  color: var(--quiet, var(--muted));
+  font-size: max(13px, 0.85em);
+  overflow-wrap: anywhere;
+}
+
+.pps-post__actions {
+  margin: 18px 0 0;
+}
+
+.pps-post__hero {
+  display: block;
+  margin: 22px 0 0;
+}
+
+/* A later phase's place: nothing to show until it fills it. */
+.pps-slot:empty {
+  display: none;
+}
+
+/* The body */
+.pps-prose,
+.pps-recipe {
+  margin-block-start: 26px;
+  overflow-wrap: break-word;
+}
+
+/* A part opens at its own top, whatever opens it - a heading after a card included. */
+.pps-prose > :first-child,
+.pps-prose > :is(h2, h3):first-child {
+  margin-block-start: 0;
+}
+
+.pps-prose > :last-child {
+  margin-block-end: 0;
+}
+
+.pps-prose :where(p, ul, ol, blockquote, figure, aside) {
+  margin: 0 0 1.1em;
+}
+
+/* Running text keeps a line a reader's eye can follow back, however wide the column is set (spec 11's 860px). */
+.pps-prose p {
+  max-width: 68ch;
+}
+
+.pps-prose :where(h2, h3) {
+  scroll-margin-block-start: 16px;
+}
+
+.pps-prose h2 {
+  margin: 1.4em 0 0.5em;
+  font-size: calc(28px * var(--hscale));
+}
+
+.pps-prose h3 {
+  margin: 1.3em 0 0.4em;
+  font-size: calc(22px * var(--hscale));
+}
+
+.pps-prose :where(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.pps-prose li + li {
+  margin-block-start: 0.3em;
+}
+
+.pps-prose li > :where(ul, ol) {
+  margin: 0.3em 0 0;
+}
+
+/* Linked words in running text are underlined: their color alone is under 3:1 against the words around them. */
+.pps-prose a {
+  color: var(--link, var(--accent-text));
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.pps-prose blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1em;
+  border-inline-start: 3px solid var(--accent);
+}
+
+.pps-prose blockquote > :last-child {
+  margin-block-end: 0;
+}
+
+.pps-prose hr {
+  margin: 2em 0;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+/* Tip and note: a raised box, opening with its label. */
+.pps-prose aside {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background-color: var(--surface);
+}
+
+.pps-prose aside > p:first-child strong {
+  display: block;
+  color: var(--accent-text);
+  font-family: var(--f-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+}
+
+.pps-prose aside > :first-child {
+  margin-block-end: 2px;
+}
+
+.pps-prose aside > :last-child {
+  margin-block-end: 0;
+}
+
+/* Photos, galleries, and videos */
+.pps-prose figure {
+  margin-inline: 0;
+}
+
+.pps-prose picture {
+  display: block;
+}
+
+.pps-prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--img-r);
+}
+
+.pps-prose figure.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pps-prose figure.video iframe {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: var(--img-r);
+}
+
+/*
+ * A recipe card's place: where "Jump to recipe" lands. Its look is the classic card's (spec 12) on a solid ground, so no
+ * texture sits under its words (spec 9); PP7.7 builds the card and its other styles.
+ */
+.pps-recipe {
+  padding: 20px;
+  border: 2px solid var(--accent);
+  border-radius: calc(var(--r) + 4px);
+  background-color: var(--bg);
+  scroll-margin-block-start: 16px;
+}
+
+.pps-recipe__title {
+  margin: 0 0 12px;
+  font-size: calc(30px * var(--hscale));
+  overflow-wrap: break-word;
+}

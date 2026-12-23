@@ -3,6 +3,16 @@ import { expect, Page, test } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+// The page's photos have no files behind them in this run (the post page's featured image, PP7.6): each is answered with
+// one transparent pixel, so a failed request still fails the run.
+const PIXEL = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/media/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/gif', body: PIXEL }),
+  );
+});
+
 /*
  * The spike's page in a browser (PP7.2, PP-D08, ARCH-008): complete without JavaScript; with it, the words never
  * hydrate and their code is never sent, and the servings island loads and hydrates only when the reader uses it, the
@@ -74,20 +84,30 @@ test.describe('without JavaScript', () => {
   test('the page is complete and shows the default size of its card', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
-    await expect(page.locator('main pps-hello-body > p')).toHaveCount(2);
+    await expect(page.locator('main .pps-post__dek')).toHaveText(
+      'A sharp, silky tart with a crisp shell.',
+    );
     // The body's sanitized HTML is in the page the server sent (PP7.3).
     await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toHaveAttribute(
       'id',
       'the-shell',
     );
     await expect(page.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('main').getByRole('listitem')).toHaveText(ONE);
+    await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(ONE);
   });
 });
 
 // RND-002, PP7.3: the server's response holds the page data's HTML segment exactly as the sanitizer wrote it.
-test('the server sends the body HTML as page data holds it', async ({ request }) => {
+test('the server sends the body HTML as page data holds it, and never again for hydration', async ({
+  request,
+}) => {
   const html = await (await request.get('/')).text();
+  // PP7.6: the body renders in hydrate never, so the page data handed to the browser leaves its HTML out.
+  const state = /<script id="ng-state" type="application\/json">([\s\S]*?)<\/script>/.exec(
+    html,
+  )![1];
+  expect(state).toContain('pp-page-data');
+  expect(state).not.toContain('crisp, buttery shell');
   expect(html).toContain(
     '<p>This tart is all about <strong>contrast</strong>: a crisp, buttery shell and a filling sharp enough to make you blink.</p><h2 id="the-shell">The shell</h2><p>Keep everything cold.</p>',
   );
@@ -105,7 +125,7 @@ test('the server-rendered page alone is accessible', async ({ page }) => {
 test.describe('with JavaScript', () => {
   test('only the island hydrates, and only when the reader uses it', async ({ page }) => {
     const island = chunkExporting('ServingSwitch');
-    const words = chunkExporting('HelloBody');
+    const words = chunkExporting('PostHead');
     const requested = scriptsRequested(page);
     const errors = errorsLogged(page);
 
@@ -117,11 +137,11 @@ test.describe('with JavaScript', () => {
     await page.getByRole('button', { name: '2×' }).click();
     await expect(page.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByRole('main').getByRole('listitem')).toHaveText(TWO);
+    await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(TWO);
     expect(requested).toContain(island);
 
     await page.getByRole('button', { name: '1×' }).click();
-    await expect(page.getByRole('main').getByRole('listitem')).toHaveText(ONE);
+    await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(ONE);
 
     await page.waitForLoadState('networkidle');
     expect(requested).not.toContain(words);
@@ -153,8 +173,10 @@ test('a page that arrives without its page data keeps what the server rendered',
   await page.goto('/');
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
-  await expect(page.locator('main pps-hello-body > p')).toHaveCount(2);
+  await expect(page.locator('main .pps-post__dek')).toHaveText(
+    'A sharp, silky tart with a crisp shell.',
+  );
   await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveText(ONE);
+  await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(ONE);
   expect(errors).toEqual(['Page data missing.']);
 });

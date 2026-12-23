@@ -482,6 +482,14 @@ Breakpoints are container queries on `.site` (`container-type: inline-size`), so
   the page.
 - **Left in the DOM:** a left sidebar is still after `main`, so a keyboard reaches the page first.
 
+*As built (PP7.6, standard hero only):*
+- **Where the post sits:** one `<article>` at `--measure`, centred when nothing sits beside it.
+- **Order inside it:** the breadcrumb, the post's header, then the featured image in the column, asked for first.
+- **Running text:** paragraphs keep to 68ch and the excerpt to 60ch, however wide the column is set.
+- **The other hero styles:** fullbleed, overlay and split span the page above the page-and-sidebar grid. CSS cannot lift
+  the column's image there, so they need a place in the frame before `.pps-body` that the post fills by `data-hero` when
+  it renders (PP11.9).
+
 ---
 
 ## 12. Recipe card
@@ -526,6 +534,10 @@ Badge labels: Kitchen-tested, Freezer-friendly, One bowl, Kid favorite, Make-ahe
 | author-box | About the author box | no | Uses the author's profile |
 
 Default order: ad-after-card, share, signup-end, reviews, author-box. `order` must contain all five exactly once.
+
+*As built (PP7.6):* the after-card ad's place is right after the post's first recipe card, and a post with no card has
+none. Ratings and comments have one place after the body. Both are empty until PP15 and PP12. Share, end-of-post signup
+and the author box are not yet placed (PP11.12, PP13.5).
 
 ### 13.2 Other section toggles
 

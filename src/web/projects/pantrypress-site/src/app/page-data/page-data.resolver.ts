@@ -27,7 +27,7 @@ export const pageDataResolver: ResolveFn<PageDataDocument> = async (_route, stat
       // not-found itself - and answers a source that fails with a 5xx, never this path. Never an empty render.
       throw new Error(`No page data for ${path}.`);
     }
-    transfer.set(PAGE_DATA_KEY, { path, data });
+    transfer.set(PAGE_DATA_KEY, { path, data: forBrowser(data) });
     return data;
   }
 
@@ -45,6 +45,51 @@ export const pageDataResolver: ResolveFn<PageDataDocument> = async (_route, stat
   }
   return delivered.data;
 };
+
+/**
+ * What the browser is handed (PP7.6): only what hydrates reads. Everything else renders inside `@defer (hydrate never)`
+ * and is never read in the browser again, so sending it would only send it twice:
+ *
+ * - The head keeps its title, which the frame writes into the document again; its description, address, Open Graph, and
+ *   structured data (PP7.10) are the server's alone.
+ * - A post keeps its kind and its body's parts, each in its place and kind, so the list the page hydrates is the one the
+ *   server rendered; a part's HTML is left out, and every recipe card is kept whole for its island (PP7.7 and PP7.8 slim
+ *   the card). The top of the post - breadcrumb, excerpt, byline, dates, image, filing, jump - is left out.
+ *
+ * The page data the server renders with is never changed.
+ */
+export function forBrowser(data: PageDataDocument): PageDataDocument {
+  const page = data.page;
+  if (page.kind !== 'post') {
+    // A site page's body (PP8.4) leaves its HTML out the same way once its page renders it in `hydrate never`.
+    return data;
+  }
+  return {
+    ...data,
+    page: {
+      ...page,
+      head: {
+        title: page.head.title,
+        description: null,
+        canonicalUrl: null,
+        robots: page.head.robots,
+        openGraph: null,
+        jsonLd: null,
+      },
+      breadcrumbs: [],
+      excerpt: null,
+      byline: null,
+      updated: null,
+      featuredImage: null,
+      categories: [],
+      tags: [],
+      jumpToRecipe: null,
+      body: page.body.map((segment) =>
+        segment.kind === 'html' ? { kind: 'html', html: '' } : segment,
+      ),
+    },
+  };
+}
 
 function pathOf(url: string): string {
   const end = url.search(/[?#]/);

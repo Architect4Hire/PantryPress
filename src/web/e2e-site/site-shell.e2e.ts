@@ -52,6 +52,16 @@ const test = base.extend<{ sheet: string }>({
   },
 });
 
+// The page's photos have no files behind them in this run (the post page's featured image, PP7.6): each is answered with
+// one transparent pixel, so a failed request still fails the run.
+const PIXEL = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/media/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/gif', body: PIXEL }),
+  );
+});
+
 /** One golden state alone on a page, as the site's document holds it. */
 async function showGolden(page: Page, sheet: string, html: string, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 800 });
@@ -221,7 +231,7 @@ test.describe('the page, with JavaScript', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#main$/);
     await page.keyboard.press('Tab');
-    // The next stop is inside main (the servings island's first button), never the header's menu.
+    // The next stop is inside main (the breadcrumb's first link), never the header's menu.
     const inMain = await page.evaluate(() => document.activeElement?.closest('main') !== null);
     expect(inMain).toBe(true);
   });
@@ -243,7 +253,9 @@ test.describe('the page, with JavaScript', () => {
     await expect(page).toHaveURL(/\/lemon-tart#main$/);
     // The servings island still wakes and answers on the page below the root, so its code was found there.
     await page.getByRole('main').getByRole('button', { name: '2×' }).click();
-    await expect(page.getByRole('main').getByRole('listitem').first()).toHaveText('16 servings');
+    await expect(page.locator('pps-serving-switch').getByRole('listitem').first()).toHaveText(
+      '16 servings',
+    );
     expect(errors).toEqual([]);
     test.info().annotations.push({ type: 'browser', description: browserName });
   });

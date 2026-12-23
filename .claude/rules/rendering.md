@@ -77,6 +77,10 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
   and reads what the server rendered with from `ng-state`.
 - Design comes from the theme snapshot: tokens on the site root and `data-*` attributes. Components read
   nothing else and use container queries on the site root.
+- What does not change after the server renders it sits in `@defer (hydrate never)`, and the browser is handed only what
+  hydrating code reads (`forBrowser`, PP7.6): a post's body keeps each part in its place and kind but not its HTML, and its
+  head only its title. A component that starts reading a field in the browser keeps that field in `forBrowser` too, or
+  the reader with JavaScript gets less than the reader without it (ARCH-008).
 - The document has no `<base>` (PP7.5): a fragment link (`#main`, `#recipe-1`) must stay on its own page, and with a base
   it would lead to the home page. The router's base is `APP_BASE_HREF`, and the build names its files from the root
   (`deployUrl: "/"`).
