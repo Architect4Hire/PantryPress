@@ -1,0 +1,344 @@
+/*
+ * @pantrypress/ui/themes reader primitives (PP7.4a): one external style sheet, loaded after tokens.css. It is cached,
+ * and it is never written inline, so it needs no CSP hash; the components carry no styles of their own.
+ *
+ * Colors come only from the token contract (tokens.css). A primitive's words take the color of what they sit in
+ * (`inherit`), and three hooks carry the rest, each set by a context on a fill (the highlight notice here; the banner
+ * header and signup band later) to one of its roles, never to a color of its own (design-system.md):
+ *   --ring   the focus ring, drawn in the ink of what it sits on (else accent-text)
+ *   --link   a link's words (else accent-text)
+ *   --quiet  secondary words and a control's boundary (else muted)
+ * Hover is decoration only, with no color mixed. Option and state selectors sit in :where(), so the design options that
+ * restyle these (`data-btn`, PP11.7) win by their values, not by source order.
+ */
+
+/* Focus, on everything a reader can reach */
+.ppr-button:focus-visible,
+.ppr-link:focus-visible,
+.ppr-chip:focus-visible,
+.ppr-input:focus-visible {
+  outline: 2px solid var(--ring, var(--accent-text));
+  outline-offset: 2px;
+}
+
+/*
+ * Button. Primary is the accent fill. Secondary, in every button style, is the words of what it sits in inside a quiet
+ * boundary, so the outline style (spec 9) restyles primary alone and the two never look alike. A toggle (a <button>
+ * with aria-pressed, which a link may not carry) follows it whatever its variant: pressed is the fill, unpressed is
+ * secondary.
+ */
+.ppr-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.5em 1.1em;
+  border: 1.5px solid var(--accent);
+  border-radius: var(--r);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ppr-button:where(
+  [data-variant='secondary']:not(button[aria-pressed='true']),
+  button[aria-pressed='false']
+) {
+  border-color: var(--quiet, var(--muted));
+  background: none;
+  color: inherit;
+}
+
+.ppr-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.ppr-button:where(:disabled, [aria-disabled='true']) {
+  cursor: not-allowed;
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+/* Forced colors drop the fill, so a pressed toggle keeps a heavier edge. */
+@media (forced-colors: active) {
+  .ppr-button:where(button[aria-pressed='true']) {
+    border-width: 3px;
+  }
+}
+
+/* Link: always underlined, since its color alone does not stand out from the words around it */
+.ppr-link {
+  color: var(--link, var(--accent-text));
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.ppr-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Tag chip: a small control, with the boundary every control has */
+.ppr-chip {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0.25em 0.85em;
+  border: 1px solid var(--quiet, var(--muted));
+  border-radius: var(--r);
+  color: inherit;
+  font-size: 0.875em;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.ppr-chip:hover {
+  text-decoration: underline;
+}
+
+/* Responsive image */
+.ppr-image {
+  display: block;
+}
+
+.ppr-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--img-r);
+}
+
+/* Card: the heading's link covers the card; the photo is shown first, read after the heading */
+.ppr-card {
+  display: block;
+}
+
+.ppr-card__article {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+}
+
+.ppr-card__media {
+  order: -1;
+}
+
+.ppr-card__media:empty {
+  display: none;
+}
+
+.ppr-card__heading {
+  margin: 0;
+  font-family: var(--f-display);
+  font-size: calc(1.25em * var(--hscale));
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.ppr-card__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.ppr-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.ppr-card__link:hover {
+  text-decoration: underline;
+}
+
+/* The ring goes round the whole card; a browser without :has() keeps the link's own ring. */
+.ppr-card__link:focus-visible {
+  outline: 2px solid var(--ring, var(--accent-text));
+  outline-offset: 2px;
+}
+
+@supports selector(:has(a)) {
+  .ppr-card__link:focus-visible {
+    outline: none;
+  }
+
+  .ppr-card__article:has(.ppr-card__link:focus-visible) {
+    outline: 2px solid var(--ring, var(--accent-text));
+    outline-offset: 4px;
+    border-radius: var(--r);
+  }
+}
+
+/* Anything else a reader can use inside the card sits above its link. The cost: a card's words cannot be selected. */
+.ppr-card__body :is(a, button, input, select, textarea, summary) {
+  position: relative;
+  z-index: 1;
+}
+
+.ppr-card__body > :first-child {
+  margin-top: 0;
+}
+
+.ppr-card__body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Pagination: newer at the start, where the reader is in the middle, older at the end, each in its own place */
+.ppr-pagination {
+  display: block;
+}
+
+.ppr-pagination__list {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.5em 1em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ppr-pagination__previous {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.ppr-pagination__status {
+  grid-column: 2;
+  color: var(--quiet, var(--muted));
+  text-align: center;
+}
+
+.ppr-pagination__next {
+  grid-column: 3;
+  justify-self: end;
+  text-align: end;
+}
+
+.ppr-pagination .ppr-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Form field: an error is told in words, placed above its control, and marked by a bar, never by color alone */
+.ppr-field {
+  display: grid;
+  gap: 0.35em;
+}
+
+.ppr-field[data-invalid] {
+  padding-inline-start: 0.75em;
+  border-inline-start: 3px solid currentColor;
+}
+
+.ppr-field__label {
+  font-weight: 600;
+}
+
+.ppr-field__required,
+.ppr-field__hint {
+  color: var(--quiet, var(--muted));
+  font-weight: 400;
+}
+
+.ppr-field__hint,
+.ppr-field__error {
+  margin: 0;
+}
+
+.ppr-field__hint {
+  font-size: 0.9em;
+}
+
+.ppr-field__error {
+  font-weight: 600;
+}
+
+/* A control is its own ground: the page's background and words, inside a quiet boundary. */
+.ppr-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.5em 0.75em;
+  border: 1px solid var(--quiet, var(--muted));
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ppr-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+textarea.ppr-input {
+  min-height: 8em;
+  resize: vertical;
+}
+
+.ppr-input[aria-invalid='true'] {
+  border-width: 2px;
+}
+
+.ppr-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/*
+ * Notice: a box on the raised surface, or on the highlight, where everything inside takes the highlight's ink. The bar's
+ * side stays square, so a large radius never bends it.
+ */
+.ppr-notice {
+  display: block;
+  box-sizing: border-box;
+  padding: 1em 1.25em;
+  border-inline-start: 4px solid var(--accent);
+  border-start-start-radius: 0;
+  border-start-end-radius: var(--r);
+  border-end-end-radius: var(--r);
+  border-end-start-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.ppr-notice[data-tone='highlight'] {
+  --ring: var(--hl-ink);
+  --link: var(--hl-ink);
+  --quiet: var(--hl-ink);
+  border-inline-start-color: var(--hl-ink);
+  background: var(--hl);
+  color: var(--hl-ink);
+}
+
+.ppr-notice__heading {
+  margin: 0 0 0.35em;
+  font-family: var(--f-display);
+  font-size: calc(1.1em * var(--hscale));
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-track);
+  line-height: 1.25;
+}
+
+.ppr-notice__body > :first-child {
+  margin-top: 0;
+}
+
+.ppr-notice__body > :last-child {
+  margin-bottom: 0;
+}

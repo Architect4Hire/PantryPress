@@ -393,6 +393,13 @@ Buttons:
 
 Buttons inside the signup band and banner header always use inverted colors (`accent-ink` fill, `accent` text) whatever the button style.
 
+*As built (PP7.4a):* each style above is a primary button's look. A secondary button looks the same in every style: no
+fill, the words of what it sits in, and a 1.5px boundary in `muted` (or its context's ink). That way the outline style
+never makes a primary look like a secondary. A toggle's pressed state is the primary fill, and its unpressed state is
+secondary. The tag chip's radius follows `--r`, as the buttons' does, so `pill` applies to it too. The style rules
+select `.site[data-btn=…] .ppr-button`; the primitives' own variant and state selectors sit in `:where()`, so a style
+wins by its values.
+
 Textures are CSS backgrounds on `.site`, built only from tokens so they follow the mode:
 
 | Texture | CSS |

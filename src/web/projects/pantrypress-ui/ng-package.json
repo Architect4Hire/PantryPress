@@ -4,7 +4,7 @@
   "assets": [
     { "input": "src/styles", "glob": "{tokens,fonts}.css", "output": "styles" },
     { "input": "src/styles/fonts", "glob": "*.{woff2,txt}", "output": "styles/fonts" },
-    { "input": "themes/src/styles", "glob": "tokens.css", "output": "themes/styles" }
+    { "input": "themes/src/styles", "glob": "{tokens,reader}.css", "output": "themes/styles" }
   ],
   "lib": {
     "entryFile": "src/public-api.ts"

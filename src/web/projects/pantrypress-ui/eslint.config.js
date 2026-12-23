@@ -37,6 +37,20 @@ module.exports = defineConfig([
     files: ['**/*.ts'],
     rules: { 'no-restricted-imports': ['error', { patterns: editorPatterns }] },
   },
+  // PP7.4a: the reader primitives are `ppr` (reader), so none shares a name with an admin primitive (PpButton).
+  {
+    files: ['**/themes/**/*.ts'],
+    rules: {
+      '@angular-eslint/directive-selector': [
+        'error',
+        { type: 'attribute', prefix: 'ppr', style: 'camelCase' },
+      ],
+      '@angular-eslint/component-selector': [
+        'error',
+        { type: 'element', prefix: 'ppr', style: 'kebab-case' },
+      ],
+    },
+  },
   // PP3.3: the primitives render on Node when the platform's public pages are prerendered (PP-D19), so they use no
   // browser global and stay deterministic.
   {

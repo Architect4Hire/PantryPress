@@ -1,6 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { contrastRatio, inkOn, mix, towards } from '../../../testing/contrast';
-import { literalColor, namedColor, namesAColor } from '../../../testing/literal-colors';
+import {
+  hasLiteralColor,
+  literalColor,
+  namedColor,
+  styleTextOf,
+} from '../../../testing/literal-colors';
 import { THEME_COLOR_ROLES, THEME_SHARED_TOKENS } from '../tokens';
 
 // Tests run from src/web (the workspace root).
@@ -264,10 +269,39 @@ describe('@pantrypress/ui/themes tokens', () => {
       .filter((file) => file !== SHEET && !file.includes('/page-data/generated/'));
     expect(sources).toContain('projects/pantrypress-site/src/styles.css');
     const offenders = sources.filter((file) => {
-      const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-      return literalColor.test(text) || (/\.s?css$/.test(file) && namesAColor(text));
+      return hasLiteralColor(file, readFileSync(file, 'utf8'));
     });
     expect(offenders).toEqual([]);
+  });
+
+  it('catches a color in a template or a component’s styles, and never a fragment link', () => {
+    const colored: [string, string][] = [
+      ['card.html', '<p style="color: red">x</p>'],
+      ['card.ts', 'template: `<p [style.background-color]="\'teal\'">x</p>`'],
+      ['card.ts', 'styles: `:host { border-color: Navy; }`'],
+      ['card.ts', "const ring = '#fff';"],
+      ['reader.css', '.x { color: tomato; }'],
+      ['card.ts', "host: { '[style.color]': \"'red'\" }"],
+      ['card.html', '<p [ngStyle]="{ color: \'olive\' }">x</p>'],
+      ['card.html', '<p [style]="\'color: maroon\'">x</p>'],
+      ['card.ts', "styles: [':host { display: block; }', ':host p { color: Purple; }']"],
+      ['icon.html', '<svg><path fill="black" stroke="white" /></svg>'],
+    ];
+    for (const [file, text] of colored) {
+      expect(hasLiteralColor(file, text), text).toBe(true);
+    }
+    const clean: [string, string][] = [
+      ['card.html', '<a href="#feed">Feed</a> <a href=\'#decaf\'>Decaf</a>'],
+      ['card.html', '<p style="display: none">x</p>'],
+      ['card.ts', 'template: `<p class="red">The red pepper</p>`'],
+      ['card.ts', 'styles: `:host { color: var(--ink); }`'],
+      ['card.html', '<button>2&#215;</button> <span>&#x2192;</span>'],
+      ['icon.html', '<svg><path fill="none" stroke="currentColor" /></svg>'],
+    ];
+    for (const [file, text] of clean) {
+      expect(hasLiteralColor(file, text), text).toBe(false);
+    }
+    expect(styleTextOf('a.css', 'p{}')).toBe('p{}');
   });
 
   it('loads no font and imports nothing', () => {

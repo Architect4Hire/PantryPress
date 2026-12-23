@@ -1,6 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { contrastRatio } from '../../testing/contrast';
-import { literalColor, namedColor, namesAColor } from '../../testing/literal-colors';
+import {
+  hasLiteralColor,
+  literalColor,
+  namedColor,
+  namesAColor,
+} from '../../testing/literal-colors';
 
 // Tests run from src/web (the workspace root).
 const css = readFileSync('projects/pantrypress-ui/src/styles/tokens.css', 'utf8').replace(
@@ -257,8 +262,7 @@ describe('@pantrypress/ui tokens', () => {
     const sources = styleSources();
     expect(sources).toContain('projects/pantrypress-admin/src/styles.css');
     const offenders = sources.filter((file) => {
-      const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-      return literalColor.test(text) || (/\.s?css$/.test(file) && namesAColor(text));
+      return hasLiteralColor(file, readFileSync(file, 'utf8'));
     });
     expect(offenders).toEqual([]);
   });

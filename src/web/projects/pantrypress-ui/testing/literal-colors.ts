@@ -35,3 +35,43 @@ function declarationValues(sheet: string): string[] {
 
 export const namesAColor = (sheet: string): boolean =>
   declarationValues(sheet).some((value) => namedColor.test(value));
+
+/**
+ * The style a source holds, as declarations a scan can read (PP7.4a): a style sheet's whole text; otherwise a template's
+ * `style` attributes, `[style]`, `[style.x]`, and `[ngStyle]` bindings (in a template or a host), SVG `fill`, `stroke`,
+ * and `*-color` attributes, and every string of a component's `styles`, each wrapped so its last declaration ends.
+ */
+export function styleTextOf(file: string, text: string): string {
+  if (/\.s?css$/.test(file)) {
+    return text;
+  }
+  const value = String.raw`\s*[=:]\s*(?:"([^"]*)"|'([^']*)')`;
+  const styles = /\bstyles\s*:\s*(\[[^\]]*\]|`[^`]*`|'[^']*'|"[^"]*")/g;
+  const parts = [
+    ...[
+      ...text.matchAll(new RegExp(String.raw`[\s'"\[](?:style|ngStyle)\]?['"]?` + value, 'g')),
+    ].map((m) => `x: ${m[1] ?? m[2]}`),
+    ...[...text.matchAll(new RegExp(String.raw`\[style\.([\w-]+)\]['"]?` + value, 'g'))].map(
+      (m) => `${m[1]}: ${m[2] ?? m[3]}`,
+    ),
+    ...[...text.matchAll(new RegExp(String.raw`\s(fill|stroke|[\w-]*-color)` + value, 'g'))].map(
+      (m) => `${m[1]}: ${m[2] ?? m[3]}`,
+    ),
+    ...[...text.matchAll(styles)].flatMap((m) =>
+      [...m[1].matchAll(/`([^`]*)`|'([^']*)'|"([^"]*)"/g)].map((s) => s[1] ?? s[2] ?? s[3]),
+    ),
+  ];
+  return parts.map((part) => `x{${part}}`).join('\n');
+}
+
+/**
+ * Whether a source writes a color anywhere but the token sheets: a hex or a color function anywhere (comments aside,
+ * and never a `#fragment` link), or a named color in what it styles.
+ */
+export function hasLiteralColor(file: string, text: string): boolean {
+  const code = text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\b(?:href|fragment)\s*=\s*(["'])#[^"']*\1/g, '')
+    .replace(/&#x?[0-9a-f]+;/gi, '');
+  return literalColor.test(code) || namesAColor(styleTextOf(file, code));
+}

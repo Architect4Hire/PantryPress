@@ -120,6 +120,7 @@
             ],
             "styles": [
               "projects/pantrypress-ui/themes/src/styles/tokens.css",
+              "projects/pantrypress-ui/themes/src/styles/reader.css",
               "projects/pantrypress-site/src/styles.css"
             ],
             "server": "projects/pantrypress-site/src/main.server.ts",

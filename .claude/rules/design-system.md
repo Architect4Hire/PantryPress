@@ -40,6 +40,22 @@ PP-D07, PP-D17, THM-001 to THM-013. One library, two entry points (DECIDE defaul
   anything drawn in `hl` alone that carries meaning needs a measured outline.
 - Colors on a ground are measured on both `bg` and `surface` (customization spec 5.4 as amended at PP7.4).
 - SSR-safe reader components only. No hydration inside primitives.
+- The reader primitives (PP7.4a) are `Ppr*`, `ppr-*` (ESLint holds the prefix in `themes/`):
+  - **The eight:** button, link, tag chip, and input are directives on the browser's own element; image, card,
+    pagination, field, and notice are components.
+  - **Styles:** they listen to nothing and carry no styles of their own (`ViewEncapsulation.None`). Their one sheet is
+    `themes/src/styles/reader.css`, loaded after the tokens and shipped as `@pantrypress/ui/themes/reader.css`, so no
+    page holds an inline style or needs its CSP hash.
+  - **Tokens:** the sheet reads only the contract's tokens, plus three hooks that a context on a fill (the highlight
+    notice; later the banner header and signup band) sets, each to a role: `--ring` (the focus ring), `--link` (a
+    link's words), and `--quiet` (secondary words and a control's boundary). Primary words inherit their color, so a
+    fill's ink flows through. Tokens and sheet together stay under 3,000 bytes gzip.
+  - **Buttons:** secondary is the same in every button style: the words it sits in, a `muted` boundary, no fill. Option
+    and state selectors sit in `:where()`, so `data-btn` wins by value (customization spec 9).
+  - **Golden files:** each state has one in `themes/src/primitives/golden/`. A missing file is written once by its spec,
+    which then fails until the file is read and committed; nothing rewrites one. The browser run checks the same files
+    with axe in both modes, for overflow at 360, 600, 900, and 1280px, and for a focus ring on everything a keyboard
+    reaches.
 - Options are expressed as `data-*` attributes on the site root (`data-header`, `data-hero`, `data-card`,
   `data-steps`, `data-btn`, `data-texture`, `data-mark`, `data-layout`, `data-mode`) and handled in CSS.
 - Layout breakpoints are container queries on `.site`.

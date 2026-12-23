@@ -1,3 +1,6 @@
 # The page-data types are written by PantryPress.ContractTypes with LF line endings and compared byte for byte by
 # PantryPress.Tests (PP7.2b), so a checkout keeps them as written.
 projects/pantrypress-site/src/app/page-data/generated/** text eol=lf
+
+# The reader primitives' golden HTML (PP7.4a) is compared byte for byte, written once by its spec and then by hand.
+projects/pantrypress-ui/themes/src/primitives/golden/** text eol=lf

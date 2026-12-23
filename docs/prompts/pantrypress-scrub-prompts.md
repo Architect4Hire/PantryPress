@@ -9651,7 +9651,7 @@ four-font rule. The two reviews added screen-only dark modes, the focus-ring rul
   - The site build's `optimization.fonts: true` inlines only Google Fonts, which are banned; it could be turned off.
 - **PP12:** rating stars in `hl` are 1.59:1 on white. Give them an outline that is measured.
 
-### PP7.4a Reader primitives
+### PP7.4a Reader primitives - done
 
 ```text
 SCOPE: Add SSR-safe reader primitives to @pantrypress/ui/themes: button, link, responsive image, card, tag chip,
@@ -9660,6 +9660,142 @@ CONSTRAINT: THM-002, THM-003, RND-006, RND-007; add-theme-component.
 RESTRICTION: No hydration inside primitives. Never import admin-only components. Within the performance budget.
 BEHAVIOR: Plan, wait for approval, implement with golden, axe, and budget tests.
 ```
+
+*Delivery note (2026-12-22):* the owner approved the plan as shown: one external sheet, the `ppr` prefix, golden files
+written once and never rewritten, and errors in ink and words. The two reviews changed how the primitives behave on a
+fill and how buttons take the later design options, listed under **Review**. One departure from the plan: the notice is a
+box, not an `<aside>`, so many on a page never crowd the landmarks.
+
+- **Shipped.** Eight primitives in `@pantrypress/ui/themes` (`themes/src/primitives/`):
+  - **Directives on the browser's own element:**
+    - `button[pprButton]` and `a[pprButton]`: primary or secondary (the default), `type="button"` unless set. A toggle
+      follows `aria-pressed`, the pressed state PP7.2 handed here.
+    - `a[pprLink]`: always underlined.
+    - `a[pprChip]`.
+    - `input[pprInput]` and `textarea[pprInput]`: text-like inputs only, never a checkbox or radio.
+  - **Components:**
+    - `ppr-image`: `<picture>` with AVIF, then WebP, then the JPEG on the `<img>`. Width and height are always written,
+      `sizes` is the caller's, it is lazy unless `priority` (then `fetchpriority="high"`), and `alt=""` is kept.
+    - `ppr-card`: one `<article>`. The heading, at the caller's level, is the only link, stretched over the card. The
+      photo is shown above the heading and read after it. Other links and controls in the card stay usable.
+    - `ppr-pagination`: a labelled `nav` with `rel` links and "Page n of m". It shows nothing for one page, and its
+      words have English defaults.
+    - `ppr-field`: the caller's id, then the label, hint, error and control. `aria-describedby` is written in that
+      order, with `aria-invalid`, ids `{id}--hint` and `{id}--error`, and "(required)" shown but not spoken.
+    - `ppr-notice`: default or highlight. Inside a highlight notice, everything takes the highlight's ink.
+  - **All of them:** none listens to anything or carries styles (`ViewEncapsulation.None`), and no page holds an inline
+    style. Page data's `Image` and `Pagination` fit their inputs with no mapping (checked at compile time).
+  - **The sheet:** `themes/src/styles/reader.css`, loaded after the tokens and shipped as
+    `@pantrypress/ui/themes/reader.css`.
+    - It reads only the contract's tokens, plus three hooks a fill context sets to a role: `--ring`, `--link` and
+      `--quiet`. Primary words inherit their color.
+    - The focus ring is `2px solid var(--ring, var(--accent-text))` with an offset. A card's ring goes round the whole
+      card where `:has()` exists, else round its link.
+    - Hover is decoration only.
+    - Disabled controls have a state.
+    - Forced colors keep a pressed toggle's edge.
+    - Option and state selectors sit in `:where()`, so `data-btn` (PP11.7) wins by value. Spec 9 now records that
+      secondary looks the same in every button style.
+  - ESLint holds the `ppr` prefix in `themes/`, and `.gitattributes` keeps the golden files LF.
+  - `testing/literal-colors.ts` (`hasLiteralColor`, `styleTextOf`) now finds named colors in templates' `style`,
+    `[style]`, `[style.x]` and `[ngStyle]` (host bindings too), in SVG color attributes, and in every string of
+    `styles`. It no longer reads `#fragment` links or `&#215;` as hex. Both token specs use it, and the admin app is
+    clean under it.
+- **Measured (RND-007).** 85.7% of the budget, was 84.5%. The site's built sheet is 6,066 bytes raw and 1,779 gzip,
+  tokens included. The primitives' script is tree-shaken out until a page uses one, so PP7.5 counts it first.
+- **Tests.**
+  - **Goldens (`golden.spec.ts`):** 21 states rendered on the server (`renderApplication`), each compared with
+    `golden/<state>.html`.
+    - A missing file is written and fails; nothing rewrites one; a file for a state that is gone fails.
+    - The same bytes come out twice.
+    - No script, style, event attribute, `_ng*` or `ng-reflect` appears.
+    - Field ids, empty pagination, and image order and loading are each checked directly.
+    - States: three buttons, link, chip, three images, two cards, three paginations, four fields, four notices
+      (including a field, buttons, chip and pagination inside the highlight).
+  - **`primitives.spec.ts`:**
+    - all seven files present;
+    - nothing listens: outputs, host or template listeners in either quote, `Renderer2`, `listen(`, `fromEvent`,
+      render hooks, `effect(`, `@defer`;
+    - no component styles;
+    - the sheet reads only contract tokens and the three hooks, and sets the hooks only to roles;
+    - every ring is the one rule;
+    - tokens and sheet together under 3,000 bytes gzip (1,820).
+  - **The themes token spec:** the literal-color guard's own cases.
+  - **Site `reader-primitives.spec.ts`:** page data's types fit, and its examples' photos and pages are well formed.
+  - **`e2e-site/reader-primitives.e2e.ts`** (15 in each of Chromium, Firefox and WebKit), every golden file on one page
+    with the stylesheet the server sends:
+    - axe (WCAG 2.2 AA) on `bg` and on `surface`, in light and dark;
+    - no overflow at 360, 600, 900 and 1280px;
+    - Tab reaches every control once, in reading order (Chromium and Firefox; WebKit keeps links out of the tab order);
+    - every focused control shows a 2px solid ring in the color its context names.
+  - **Mutation checks:**
+    - each of these fails a named test:
+      - a hint in the border color (axe);
+      - the chip's ring and the image's `max-width` removed (focus test, and overflow at three widths);
+      - the highlight's `--link`, `--ring` or `--quiet` removed (axe, or the ring color);
+      - a label changed (golden);
+      - a host listener (the scan);
+    - no golden was rewritten by a mismatch.
+- **Review.** `design-review` and `public-site-reviewer`: no blocker. Fixed:
+  - **On a fill:** text fixed to `ink`/`muted` failed on the highlight and would on the signup band. Words now inherit,
+    `--quiet` carries secondary words and boundaries, and there is a golden of controls inside a highlight notice.
+  - **Buttons:** spec 9's outline style made primary and secondary look alike, and its selectors fought on source
+    order. Secondary is now quiet in every style, selectors use `:where()`, and the decision is in spec 9.
+  - **The chip:** it had no boundary; it now has one in `muted`, with radius `--r`.
+  - **Pressed state:** it was shown by fill alone and applied to links.
+  - **Field:**
+    - the error weight was one the registry does not load (now 600);
+    - "(required)" was spoken twice;
+    - checkboxes were accepted;
+    - placeholders were faint in Firefox;
+    - two fields' ids could collide;
+    - `pprInput` outside a field gave no clear error.
+  - **Pagination:** a status that moved between pages, and short tap targets; the label "Pages", which clashes with the
+    product's site pages.
+  - **Card:** its overlay covered controls; its ring went missing without `:has()`.
+  - **Notice:** its bar bent at large radii; `role="status"` is documented for islands.
+  - **Disabled:** controls had no state.
+  - **Tests:** the listener scan's gaps; no check of the ring's color; the literal-color guard's misses; a golden
+    extractor a `<section>` could cut short; the budget comment.
+- **Verification.**
+  - `ng build pantrypress-ui`: `reader.css` is in `dist` and the export map.
+  - `npm run lint`: all three clean.
+  - `npm test`: 231, 1,010 and 41, telemetry 5, scripts 5.
+  - `npm run build`: budget 85.7%, fonts 0, the server check.
+  - `npm run e2e:site`: 108 of 108.
+  - Prettier on every file touched.
+  - No .NET change, so no `dotnet` run.
+- **Not in it.**
+  - Using the primitives on a page (PP7.5 onward).
+  - `data-btn` values (PP11.7).
+  - The fill contexts beyond the highlight notice (PP11.8's banner header, ENG-005's signup band).
+  - A search field (PP8.11).
+  - A checkbox (with its form).
+  - The servings group's segmented look (PP7.8).
+  - No two-site test: nothing reads site data.
+
+*Hand-offs from PP7.4a:*
+
+- **PP7.5:**
+  - The first page to use a primitive, so `npm run budget` counts their script; about 14.3 KB is left.
+  - THM-003's manual keyboard and screen-reader pass starts here.
+  - Set the root's words, background and body face as the e2e's page does, and carry `--base` and `line-height: 1.65`.
+- **PP7.8:** the amounts are `button[pprButton]` toggles with `aria-pressed`. Group them as one segmented control
+  (shared border, `pill` from `data-btn`), with spoken labels.
+- **PP11.7:**
+  - Add `data-btn` as `.site[data-btn=…] .ppr-button` values for primary and the chip.
+  - Under `shadow`, mirror the offset for `dir="rtl"` if it should follow reading direction.
+- **PP11.8 / ENG-005 (fill contexts):** the banner header and signup band set `--ring`, `--link` and `--quiet` to their
+  ink (`accent-ink`), as the highlight notice does, and a golden of each with a field and buttons inside. A primary
+  button's accent fill on a fill has no contrast floor (its words identify it), so prefer the inverted button there
+  (spec 9).
+- **PP12 / ENG-005 / ENG-007 (forms):**
+  - Forms answer in their own words, so they set `novalidate`.
+  - An island's answer is a `ppr-notice role="status"`.
+  - A consent checkbox needs a checkbox primitive.
+  - A list sorted other than by date passes pagination words of its own.
+- **PP8 / PP11.9 (photos):** a card grid of mixed shapes is ragged, and a hero crops around the focal point. No `style`
+  attribute can carry `object-position` under the hash-based CSP, so make server crops or bucketed `data-*` values.
 
 ### PP7.5 Base layout shell (Market preset)
 
