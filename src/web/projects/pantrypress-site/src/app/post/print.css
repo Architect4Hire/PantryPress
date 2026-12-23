@@ -1,0 +1,179 @@
+/*
+ * What happens on paper (PP7.9, RND-008, CUS-STD-12). The one place the site says it: the print page's own look, and
+ * what every page leaves off a printed sheet. Loaded after the frame's, the post's and the card's sheets, so a
+ * `@media print` rule here always has the last word over them.
+ *
+ * A reader printing a recipe wants the recipe: the card, on one or two sheets, and where it came from. So the frame, the
+ * post around a card, and every control go, and what is left is laid out in one column with its parts kept whole. The
+ * page is light whatever the reader's mode, because the token sheet holds dark to `@media screen` (PP7.4).
+ *
+ * **A printer drops every background.** Readers print with "background graphics" off, so anything that says something
+ * through a fill says nothing on paper: the step numbers, drawn as the brand's ink on the brand's fill, would be white
+ * on white, and the method would print unnumbered. Every such part is drawn again here in ink the paper keeps.
+ *
+ * Colors are the contract's roles alone, through the fill hooks, as every other sheet of the site's is.
+ */
+
+.pps-print__switch {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 18px;
+  font-size: max(14px, 0.9em);
+}
+
+.pps-print__switch input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.pps-print__switch input:focus-visible {
+  outline: 2px solid var(--ring, var(--accent-text));
+  outline-offset: 2px;
+}
+
+.pps-print__switch label {
+  cursor: pointer;
+}
+
+/* Where the recipe came from, so paper off a printer leads back to the page it was printed from. */
+.pps-print__from {
+  margin: 18px 0 0;
+  padding: 0;
+  color: var(--quiet, var(--muted));
+  font-size: max(12px, 0.8em);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The photo, off the paper and off the screen when the switch says so: the reader sees what they will get. The switch
+ * reads through `:has()`; a browser that cannot read it prints the photo, which is the safe way to be wrong.
+ */
+.pps-print:has(#print-photo:not(:checked)) .pps-recipe__photo {
+  display: none;
+}
+
+@media print {
+  /* A printer drops backgrounds, so the card's own ground and its boundary are all that hold it together. */
+  .pps-print__switch,
+  .pps-skip,
+  .pps-post__actions,
+  .pps-recipe__tools,
+  .pps-recipe__actions,
+  .pps-slot {
+    display: none;
+  }
+
+  .pps-frame--bare {
+    max-width: none;
+    padding: 0;
+  }
+
+  /* One column: a sheet of paper is not a screen, and two columns of a recipe read worse on it. */
+  .pps-recipe__head,
+  .pps-recipe__body,
+  .pps-recipe__foot {
+    display: block;
+  }
+
+  .pps-recipe__column + .pps-recipe__column {
+    border-inline-start: 0;
+  }
+
+  /* One gutter down the whole sheet, so nothing sits against a printed rule or a printer's hard margin. */
+  .pps-recipe {
+    border-width: 1px;
+  }
+
+  .pps-recipe__head,
+  .pps-recipe__column,
+  .pps-recipe__fact,
+  .pps-recipe__meta,
+  .pps-recipe__disclaimer {
+    padding: 10px 12px;
+  }
+
+  /* The photo is a thumbnail beside nothing, so it is given a size a sheet can spare. */
+  .pps-recipe__photo {
+    max-width: 180px;
+    margin: 12px 0 0;
+  }
+
+  /*
+   * Kept whole item by item: a line or a step split across a sheet is a recipe a reader loses their place in. Never the
+   * whole list, which would push a long method to the next sheet and leave half of this one empty (RND-008's one or two).
+   */
+  .pps-recipe__steps li,
+  .pps-recipe__lines li,
+  .pps-recipe__nutrient {
+    break-inside: avoid;
+  }
+
+  .pps-recipe__part,
+  .pps-recipe__group {
+    break-after: avoid;
+  }
+
+  /*
+   * A printer drops fills, so a step's number is drawn in the paper's own ink instead of white on the brand's circle,
+   * and the nutrients are set apart by a rule rather than by their raised ground.
+   */
+  .pps-recipe__steps li {
+    padding-inline-start: 22px;
+  }
+
+  .pps-recipe__steps li::before {
+    top: 0;
+    width: auto;
+    height: auto;
+    border-radius: 0;
+    background: none;
+    color: var(--ink);
+    content: counter(pps-step) '.';
+    font-size: inherit;
+  }
+
+  .pps-recipe__nutrient {
+    border: 1px solid var(--line);
+    background: none;
+  }
+
+  /* Cook mode is for a screen at the hob: its larger type is not what a reader asked to print. */
+  .pps-recipe [data-cook='on'] :is(.pps-recipe__lines, .pps-recipe__steps) li {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .pps-recipe [data-cook='on'] .pps-recipe__steps li {
+    padding-inline-start: 22px;
+  }
+
+  /* Tighter, so the card reaches one or two sheets: a printed page is read closer than a screen. */
+  .pps-recipe__title {
+    font-size: calc(22px * var(--hscale));
+  }
+
+  /* The parts a reader cooks from; the foot's keep the small uppercase kind they have on screen. */
+  .pps-recipe__part:not(.pps-recipe__part--minor) {
+    margin: 14px 0 6px;
+    font-size: calc(16px * var(--hscale));
+  }
+
+  .pps-recipe__lines li {
+    padding: 3px 0;
+    line-height: 1.35;
+  }
+
+  .pps-recipe__steps li {
+    padding-block-end: 8px;
+    line-height: 1.4;
+  }
+
+  .pps-print__from {
+    margin-block-start: 0;
+    padding: 10px 12px 0;
+    border-block-start: 1px solid var(--line);
+  }
+}

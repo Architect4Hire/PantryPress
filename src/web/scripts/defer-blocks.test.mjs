@@ -16,10 +16,17 @@ import {
 const component = (selector, className, template) =>
   `@Component({\n  selector: '${selector}',\n  template: \`\n${template}\n\`,\n})\nexport class ${className} {}\n`;
 
-test('reads an element, an attribute, and every part of a selector', () => {
+test('reads a bare element by its name, and an element with an attribute by the attribute', () => {
   assert.deepEqual(selectorTokens('pps-site-header'), ['pps-site-header']);
   assert.deepEqual(selectorTokens('[ppsBodyHtml]'), ['ppsBodyHtml']);
-  assert.deepEqual(selectorTokens('button[pprButton], a[pprButton]'), ['button', 'pprButton', 'a']);
+  assert.deepEqual(selectorTokens('button[pprButton], a[pprButton]'), ['pprButton']);
+  // A plain `<input>` is not the input directive, and `type` is not what the directive is recognised by: reading
+  // either as one would call a fetchable chunk unfetchable, the one mistake the budget may not make. Found at PP7.9,
+  // where a print page writes its own `<input type="checkbox">` inside a block that never hydrates.
+  assert.deepEqual(
+    selectorTokens('input[pprInput]:not([type=checkbox]):not([type=radio]), textarea[pprInput]'),
+    ['pprInput'],
+  );
 });
 
 test('reads a file’s template, and answers nothing for a file with none', () => {

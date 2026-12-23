@@ -124,6 +124,7 @@
               "projects/pantrypress-site/src/app/shell/shell.css",
               "projects/pantrypress-site/src/app/post/post.css",
               "projects/pantrypress-site/src/app/post/recipe.css",
+              "projects/pantrypress-site/src/app/post/print.css",
               "projects/pantrypress-site/src/styles.css"
             ],
             "server": "projects/pantrypress-site/src/main.server.ts",

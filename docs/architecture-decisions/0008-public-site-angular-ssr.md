@@ -10,7 +10,7 @@
 ## Context
 
 The owner chose Angular 22 for the front end, with SSR for public pages (ADR 0002). Public pages need full
-HTML for search engines, must work without JavaScript, and must fit a 100 KB first-party budget that includes
+HTML for search engines, must work without JavaScript, and must fit a first-party budget that includes
 the Angular runtime. Tenancy has to stay on the .NET side, so the Node tier must never decide which site a
 request belongs to. The admin app sits behind a sign-in, where SSR gives little benefit.
 
@@ -51,7 +51,8 @@ added to the AppHost as a JavaScript app and exposed only through Front Door.
 
 - **D-08:** if PP7.2 measures the Angular runtime over budget, hydration is disabled on public pages and the
   islands become small vanilla scripts. Default assumed: incremental hydration. **Closed at PP7.2 (2026-12-11):** the
-  spike's page, every island woken, is 82,802 bytes gzip of 100,000, so the default stands; the client router is
+  spike's page, every island woken, is 82,802 bytes gzip of the 100,000 RND-007 then allowed, so the default stands
+  (the budget is 110,000 since PP7.9, measured and owner-approved); the client router is
   about 23 KB of that, and the owner keeps it (2026-12-11), with the budget tested again at the end of PP7 (PP7.2
   delivery note). See the
   [register](pantrypress.md#3-open-decide-items).

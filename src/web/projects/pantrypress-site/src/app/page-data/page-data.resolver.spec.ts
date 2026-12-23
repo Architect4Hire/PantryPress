@@ -5,7 +5,7 @@ import { FakePageDataSource } from './fake-page-data-source';
 import { PageDataDocument } from './generated/page-data';
 import { pageDataExamples } from './generated/page-data.examples';
 import { PageDataSource } from './page-data';
-import { forBrowser, PAGE_DATA_KEY, pageDataResolver } from './page-data.resolver';
+import { cardForBrowser, forBrowser, PAGE_DATA_KEY, pageDataResolver } from './page-data.resolver';
 
 const PAGE: PageDataDocument = pageDataExamples.post;
 
@@ -210,12 +210,36 @@ describe('what the browser is handed', () => {
     expect(JSON.stringify(handed).length).toBeLessThan(JSON.stringify(post).length - 2_500);
   });
 
-  it('is every other kind of page as it is', () => {
+  it('is every kind with nothing to wake as it is', () => {
     for (const document of Object.values(pageDataExamples) as PageDataDocument[]) {
-      if (document.page.kind !== 'post') {
-        expect(forBrowser(document)).toBe(document);
+      if (document.page.kind !== 'post' && document.page.kind !== 'print') {
+        expect(forBrowser(document), document.page.kind).toBe(document);
       }
     }
+  });
+
+  // PP7.9: a recipe's print page wakes nothing at all - its card renders inside `hydrate never` - so the browser is
+  // handed none of it, not even the sizes a post's controls would switch between.
+  it('hands a print page the way back to the post, and nothing of its card', () => {
+    const print = pageDataExamples.print as PageDataDocument;
+    const handed = forBrowser(print);
+    if (handed.page.kind !== 'print' || print.page.kind !== 'print') {
+      throw new Error('the example is a print page');
+    }
+    expect(handed.page.postTitle).toBe(print.page.postTitle);
+    expect(handed.page.postUrl).toBe(print.page.postUrl);
+    expect(handed.page.card).toEqual({
+      ...cardForBrowser(print.page.card, false),
+      anchor: print.page.card.anchor,
+    });
+    expect(handed.page.card.variants).toEqual([]);
+    expect(handed.page.card.steps).toEqual([]);
+    for (const words of ['plums', 'crumble topping', 'Bake until']) {
+      expect(JSON.stringify(handed), words).not.toContain(words);
+    }
+    expect(JSON.stringify(handed).length).toBeLessThan(JSON.stringify(print).length - 2_000);
+    // The page data the server renders with is never changed.
+    expect(print.page.card.variants.length).toBeGreaterThan(0);
   });
 
   it('leaves the page data the server renders with as it was', () => {

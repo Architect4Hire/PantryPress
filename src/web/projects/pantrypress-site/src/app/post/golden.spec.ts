@@ -350,8 +350,9 @@ describe('the post page, rendered on the server', () => {
   });
 
   it('keeps no golden file for a state that is gone', () => {
+    // The print page's own states share this folder and have a spec of their own (print-golden.spec.ts).
     const files = readdirSync(GOLDEN)
-      .filter((file) => file.endsWith('.html'))
+      .filter((file) => file.startsWith('post.') && file.endsWith('.html'))
       .map((file) => file.slice(0, -'.html'.length));
     expect(files.filter((name) => !rendered.has(name))).toEqual([]);
   });

@@ -574,6 +574,29 @@ Fixed parts of every card style, not configurable: title, summary, rating, print
   which is not how a segmented control usually moves), and any sign between a press and the island's code arriving - the
   press is replayed, so nothing is lost, but a reader on a slow link sees nothing for a moment.
 
+*As built (PP7.9), the print page:*
+
+- **The card alone**, at the address the card's print link writes, inside the frame's root with no header, no footer and
+  no post. The size page data names is the size that prints: a reader's choice lives in a post's island, and a page may
+  not render differently for a query string (ARCH-005). This closes the question PP7.8 left open.
+- **The photo's switch** is the browser's own checkbox, read by the style sheet, so it works with JavaScript off and
+  costs no script. It shows its effect on screen as well as on paper, so a reader sees what they will get, and it is
+  offered only for a recipe that has a photo - a labelled control that can do nothing is the same false affordance the
+  ingredient tick-box was refused for.
+- **On paper** the card is one column, and the controls, cook mode (its larger type as well as its button), the jump
+  button, the print link and the skip link are not printed - from any page, not only this one (`print.css`). Each line
+  and each step is kept off two sheets, but never a whole list, which would push a long method to the next sheet and
+  leave half of this one empty.
+- **A printer drops fills**, so everything that says something through one is drawn again in ink: a step's number prints
+  as `1.` in the page's own ink rather than white on the brand's circle, and the nutrients are set apart by a rule. No
+  browser run can see this - print emulation still paints backgrounds - so the rules are what the tests hold.
+- **The recipe's name is the page's one top-level heading** there, and its parts step up with it: on a post the post's
+  own title holds that place, but here the card is the page.
+- **The page says what it is for** in one line, because it holds no script and cannot open the browser's print dialog as
+  the approved mockup's print view did. The foot carries the post's title and address - RND-008 says "the site URL", and
+  the post's own address is the more useful thing to have in your hand - as a link back on screen, and as words without
+  their scheme on paper.
+
 Badge labels: Kitchen-tested, Freezer-friendly, One bowl, Kid favorite, Make-ahead, Gluten-free, Dairy-free, Vegan, Under 30 minutes, Budget. Rendered as uppercase pills in `hl` and `hl-ink`. Diet badges (Gluten-free, Dairy-free, Vegan) are blogger claims and also set `suitableForDiet` in JSON-LD only when the recipe's diet field agrees.
 
 ---

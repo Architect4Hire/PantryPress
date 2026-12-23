@@ -10,16 +10,27 @@
 // when it is named inside such a block and nowhere else in any template. Anything named anywhere else - eagerly, or in a
 // block with a trigger that can fire - is counted, as is any chunk whose exports this cannot account for.
 
-/** The tokens a selector puts in a template: its element names and its attribute names. */
+/**
+ * What a selector is recognised by in a template. A part naming an attribute is recognised by that attribute alone, and
+ * never by the element it sits on: `input[pprInput]` is `pprInput`, because a plain `<input>` is not that directive, and
+ * reading one as the other would call a chunk unfetchable that a reader can fetch - the one mistake this may not make
+ * (found at PP7.9, where a print page writes its own checkbox). A part that is a bare element is its element's name.
+ */
 export function selectorTokens(selector) {
   const tokens = new Set();
-  for (const part of selector.split(',')) {
+  for (const whole of selector.split(',')) {
+    // What a part refuses is not what it is recognised by: `:not([type=checkbox])` says nothing about the directive.
+    const part = whole.replace(/:not\([^)]*\)/g, '');
+    const attributes = [...part.matchAll(/\[\s*([\w-]+)/g)].map((match) => match[1]);
+    if (attributes.length > 0) {
+      for (const attribute of attributes) {
+        tokens.add(attribute);
+      }
+      continue;
+    }
     const element = /^\s*([a-z][\w-]*)/i.exec(part);
     if (element !== null) {
       tokens.add(element[1]);
-    }
-    for (const attribute of part.matchAll(/\[\s*([\w-]+)/g)) {
-      tokens.add(attribute[1]);
     }
   }
   return [...tokens];

@@ -1,4 +1,5 @@
 import {
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   ViewEncapsulation,
@@ -6,9 +7,10 @@ import {
   input,
 } from '@angular/core';
 import { PprButton, PprImage } from '@pantrypress/ui/themes';
-import { RecipeCard } from '../page-data/generated/page-data';
+import { CardVariant, RecipeCard } from '../page-data/generated/page-data';
 import { isSitePath } from '../shell/menu-links';
 import { fixedWordsLanguage } from '../shell/site-attributes';
+import { RecipeAmounts } from './recipe-amounts';
 import { RecipeControls } from './recipe-controls';
 import { cardId } from './recipe-anchors';
 import {
@@ -53,6 +55,9 @@ export const CARD_IMAGE_SIZES = '(min-width: 35rem) 200px, 220px';
  *   spec 12). The recipe's video is not shown yet: building its embed address belongs with the one builder of frames
  *   (`VideoEmbeds`, rendering.md), so it is a hand-off, not a second copy here.
  *
+ * On a print page (`forPrint`, PP7.9) the card is the whole page: nothing hydrates, there is no link to the page the
+ * reader is already on and no place for a rating, and the size page data names is the size that prints.
+ *
  * Rendered inside `@defer (hydrate never)` (the page's), so none of this reaches the browser and the card leaves what the
  * resolver hands over. The classic card's look and circle steps alone (the Market preset); the magazine and index styles,
  * the other step styles, badges, the chef note, and the blogger's jump label are PP11.11's. Styled only by `recipe.css`.
@@ -60,13 +65,21 @@ export const CARD_IMAGE_SIZES = '(min-width: 35rem) 200px, 220px';
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [PprButton, PprImage, RecipeControls],
+  imports: [PprButton, PprImage, RecipeAmounts, RecipeControls],
   selector: 'pps-recipe-card',
   template: `
     @defer (hydrate never) {
       <div class="pps-recipe__head">
         <div class="pps-recipe__intro">
-          <h2 class="pps-recipe__title" [attr.id]="partId('title')">{{ card().title }}</h2>
+          <!--
+            On a post the recipe's name is a heading inside the page, under the post's own; on its print page the card is
+            the page, so the same name is that page's one top-level heading, and its parts step up with it.
+          -->
+          @if (forPrint()) {
+            <h1 class="pps-recipe__title" [attr.id]="partId('title')">{{ card().title }}</h1>
+          } @else {
+            <h2 class="pps-recipe__title" [attr.id]="partId('title')">{{ card().title }}</h2>
+          }
           @if (card().summary; as summary) {
             <p class="pps-recipe__summary">{{ summary }}</p>
           }
@@ -77,20 +90,40 @@ export const CARD_IMAGE_SIZES = '(min-width: 35rem) 200px, 220px';
               >&ngsp;{{ author }}
             </p>
           }
-          <div class="pps-slot" data-slot="recipe-rating"></div>
-          @if (printHref(); as printHref) {
-            <p class="pps-recipe__actions">
-              <a pprButton [href]="printHref" [attr.lang]="wordsLanguage()">{{ print }}</a>
-            </p>
+          @if (!forPrint()) {
+            <div class="pps-slot" data-slot="recipe-rating"></div>
+            @if (printHref(); as printHref) {
+              <p class="pps-recipe__actions">
+                <a pprButton [href]="printHref" [attr.lang]="wordsLanguage()">{{ print }}</a>
+              </p>
+            }
           }
         </div>
         @if (card().image; as image) {
-          <ppr-image class="pps-recipe__photo" [image]="image" [sizes]="imageSizes" />
+          <!-- On a print page the card's photo is the only one, and the page's largest paint, so it is asked for first. -->
+          <ppr-image
+            class="pps-recipe__photo"
+            [image]="image"
+            [sizes]="imageSizes"
+            [priority]="forPrint()"
+          />
         }
       </div>
     }
-    @defer (on idle; hydrate on interaction) {
-      <pps-recipe-controls [card]="card()" [anchor]="anchor()" [locale]="locale()" />
+    @if (forPrint()) {
+      @defer (hydrate never) {
+        <pps-recipe-amounts
+          [card]="card()"
+          [variant]="shown()"
+          [anchor]="anchor()"
+          [locale]="locale()"
+          forPrint
+        />
+      }
+    } @else {
+      @defer (on idle; hydrate on interaction) {
+        <pps-recipe-controls [card]="card()" [anchor]="anchor()" [locale]="locale()" />
+      }
     }
     @defer (hydrate never) {
       @if (card().equipment.length > 0 || card().notes.length > 0 || nutrition() !== null) {
@@ -175,6 +208,12 @@ export class RecipeCardView {
   /** The card's anchor (`recipe-1`), under which its parts name their headings; none, and they take no id. */
   readonly anchor = input.required<string | null>();
   readonly locale = input.required<string>();
+  /**
+   * Whether this is the recipe's print page (PP7.9, RND-008), where the card is the page: it carries no print link to
+   * itself and no place for a rating, and it shows the size page data names rather than controls to change it, since
+   * only a post's island can hold a reader's choice and a page may not render differently for a query string (ARCH-005).
+   */
+  readonly forPrint = input(false, { transform: booleanAttribute });
 
   protected readonly by = BY;
   protected readonly print = PRINT;
@@ -199,6 +238,11 @@ export class RecipeCardView {
       .filter(([, words]) => words.length > 0)
       .map(([kind, words]) => ({ label: FILING_LABELS[kind], words: words.join(', ') }));
   });
+
+  /** The size the print page shows: the one page data names (its controls are a post's, PP7.8). */
+  protected readonly shown = computed<CardVariant | undefined>(
+    () => this.card().variants[this.card().defaultVariant],
+  );
 
   /** The nutrition panel, only when a value was entered: a serving size with no values is no panel (RCP-006). */
   protected readonly nutrition = computed(() => {

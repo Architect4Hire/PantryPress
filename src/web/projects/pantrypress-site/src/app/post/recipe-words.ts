@@ -53,6 +53,28 @@ export const NO_SCRIPT_NOTE =
 /** The same, for a recipe with one size in one unit system, where cook mode is the only control there is. */
 export const NO_SCRIPT_NOTE_COOK_ONLY = 'Without JavaScript cook mode cannot answer.';
 
+/*
+ * The print page (PP7.9, RND-008): the card on paper, with a switch for its photo and, at the foot, where the recipe
+ * came from, so paper off a printer leads back to the page it was printed from.
+ */
+
+/**
+ * The switch for the recipe's photo. Named as the state it holds, not as an act: on a page whose purpose is printing, a
+ * control reading "Print …" invites a press that prints nothing. It acts on the screen as well as the paper, so the
+ * word covers both.
+ */
+export const PRINT_PHOTO = 'Include the photo';
+
+/**
+ * What the page says it is for. A reader arrives here by pressing Print on the card and must know what to do next; this
+ * page holds no script, so it cannot open the browser's dialog itself (the mockup's print view did).
+ */
+export const PRINT_NOTE =
+  'This page holds the recipe on its own. Print it with your browser’s print command.';
+
+/** What the foot of a printed page says before the post's address. */
+export const PRINT_FROM = 'From';
+
 /** A part's heading, in the order the card shows them. */
 export const PART_HEADINGS = {
   ingredients: 'Ingredients',

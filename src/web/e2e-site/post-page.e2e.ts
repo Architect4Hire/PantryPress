@@ -27,8 +27,9 @@ const browserDir = join(__dirname, '..', 'dist', 'pantrypress-site', 'browser');
 const WIDTHS = [320, 360, 600, 900, 1280];
 const MODES = ['light', 'dark'] as const;
 
+// The print page's own states share this folder and have a run of their own (print-page.e2e.ts).
 const fixtures = readdirSync(GOLDEN)
-  .filter((file) => file.endsWith('.html'))
+  .filter((file) => file.startsWith('post.') && file.endsWith('.html'))
   .sort()
   .map((file) => ({
     name: file.slice(0, -'.html'.length),

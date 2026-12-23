@@ -63,6 +63,18 @@ export const pageDataResolver: ResolveFn<PageDataDocument> = async (_route, stat
  */
 export function forBrowser(data: PageDataDocument): PageDataDocument {
   const page = data.page;
+  if (page.kind === 'print') {
+    // A recipe's print page (PP7.9) wakes nothing at all: its card renders inside `hydrate never`, and the only words
+    // its own markup binds are the post's title and address and the card's anchor, which names the section.
+    return {
+      ...data,
+      page: {
+        ...page,
+        head: { ...page.head, description: null, openGraph: null, jsonLd: null },
+        card: cardForBrowser(page.card, false),
+      },
+    };
+  }
   if (page.kind !== 'post') {
     // A site page's body (PP8.4) leaves its HTML out the same way once its page renders it in `hydrate never`.
     return data;
@@ -104,16 +116,17 @@ export function forBrowser(data: PageDataDocument): PageDataDocument {
  * What is kept is the card's largest piece, and deliberately: every size in every unit system, with every ingredient
  * line in full, because the controls switch between them and the browser never fetches page data again (PP-D08). How
  * many of those sizes a build makes - the fixed four, and how many numbers of servings beside them - is what decides how
- * much this is (the PP7.2b hand-off, open for PP7.11).
+ * much this is (the PP7.2b hand-off, open for PP7.11). A print page has no controls to wake, so it keeps none of it
+ * (`controls: false`): the card there renders whole on the server and is never claimed.
  */
-export function cardForBrowser(card: RecipeCard): RecipeCard {
+export function cardForBrowser(card: RecipeCard, controls = true): RecipeCard {
   return {
     anchor: card.anchor,
-    times: card.times,
+    times: controls ? card.times : { prep: null, cook: null, additional: null, total: null },
     offersServings: card.offersServings,
-    defaultVariant: card.defaultVariant,
-    variants: card.variants,
-    steps: card.steps,
+    defaultVariant: controls ? card.defaultVariant : 0,
+    variants: controls ? card.variants : [],
+    steps: controls ? card.steps : [],
     printHref: '',
     title: '',
     summary: null,

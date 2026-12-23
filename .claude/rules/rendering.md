@@ -87,8 +87,10 @@ Requirements RND-001 to RND-008, ARCH-003 to ARCH-008, ARCH-012 to ARCH-014, PP-
 
 ## Budgets
 
-- Under 100 KB compressed first-party CSS and JS per page, Angular runtime included, ads excluded (RND-007).
-  CI fails on a breach. At most 4 font files per page.
+- Under 110 KB compressed first-party CSS and JS per page, Angular runtime included, ads excluded (RND-007; raised
+  from 100 KB at PP7.9, measured). CI fails on a breach. At most 4 font files per page. A chunk no reader can ever
+  fetch - a `@defer` block whose triggers are all `hydrate …` - is reported apart from the budget, not counted in it
+  (`scripts/defer-blocks.mjs`, PP7.8).
 - LCP image gets `fetchpriority="high"`; everything below the fold is lazy.
 
 ## Structured data

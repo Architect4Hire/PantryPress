@@ -19,7 +19,8 @@
 /* The card's parts are blocks: their hosts are elements of the page's own. */
 pps-recipe-slot,
 pps-recipe-card,
-pps-recipe-controls {
+pps-recipe-controls,
+pps-recipe-amounts {
   display: block;
 }
 

@@ -1,4 +1,5 @@
 import {
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   Directive,
@@ -33,7 +34,8 @@ export class SiteSidebar {
 }
 
 /**
- * Every page's frame (PP7.5, THM-007, the Market preset): the site root, `.site`, with the theme's option attributes and
+ * Every page's frame (PP7.5, THM-007, the Market preset), and the root alone when a page asks for it (`bare`, PP7.9):
+ * the site root, `.site`, with the theme's option attributes and
  * the container every layout breakpoint queries; a skip link to `main`; the header; `main`, holding the page, with the
  * page's sidebar beside it; and the footer. The header and footer are server HTML that never hydrates (`hydrate never`:
  * their code is never sent); what hydrates is this frame's own static markup. The page's title, the document's language,
@@ -58,17 +60,25 @@ export class SiteSidebar {
       [attr.data-texture]="attributes()['data-texture']"
       [attr.data-mark]="attributes()['data-mark']"
     >
-      <div class="pps-frame">
-        <a class="pps-skip" href="#main" [attr.lang]="wordsLanguage()">Skip to content</a>
-        @defer (hydrate never) {
-          <pps-site-header [site]="document().site" />
+      <!--
+        One slot for the page, whether the frame is whole or bare: a second one in another branch would be a second
+        slot, and a page would be projected into neither of them.
+      -->
+      <div class="pps-frame" [class.pps-frame--bare]="bare()">
+        @if (!bare()) {
+          <a class="pps-skip" href="#main" [attr.lang]="wordsLanguage()">Skip to content</a>
+          @defer (hydrate never) {
+            <pps-site-header [site]="document().site" />
+          }
         }
-        <div class="pps-wrap pps-body">
+        <div [class.pps-wrap]="!bare()" [class.pps-body]="!bare()">
           <main class="pps-main" id="main"><ng-content /></main>
           <ng-content select="aside[ppsSidebar]" />
         </div>
-        @defer (hydrate never) {
-          <pps-site-footer [site]="document().site" />
+        @if (!bare()) {
+          @defer (hydrate never) {
+            <pps-site-footer [site]="document().site" />
+          }
         }
       </div>
     </div>
@@ -76,6 +86,13 @@ export class SiteSidebar {
 })
 export class SiteShell implements OnInit {
   readonly document = input.required<PageDataDocument>();
+  /**
+   * Whether the page is the frame's root and nothing else: `main` alone, with no header, no footer and no skip link,
+   * because there is nothing to skip past. The print page is the one that asks for it (PP7.9, RND-008); the root, the
+   * theme's attributes and the document's own title, language and color scheme are still this one component's, so no
+   * second page ever writes them and drifts.
+   */
+  readonly bare = input(false, { transform: booleanAttribute });
 
   private readonly page = inject(DOCUMENT);
 

@@ -41,6 +41,18 @@ describe("the recipe card's style sheet", () => {
     expect(reader).toMatch(/\.ppr-button:focus-visible[^{]*\{[^}]*outline:/);
   });
 
+  it('makes every one of the cardu2019s own elements a block, as its parts are', () => {
+    const hosts = /([^{}]*pps-recipe-[\w-]+[^{}]*)\{\s*display: block;/.exec(sheet)![1];
+    for (const host of [
+      'pps-recipe-slot',
+      'pps-recipe-card',
+      'pps-recipe-controls',
+      'pps-recipe-amounts',
+    ]) {
+      expect(hosts, host).toContain(host);
+    }
+  });
+
   it('styles every part the card writes', () => {
     for (const selector of [
       '.pps-recipe',

@@ -12,20 +12,15 @@ import { DOCUMENT } from '@angular/common';
 import { PprButton } from '@pantrypress/ui/themes';
 import { CardUnits, CardVariant, RecipeCard } from '../page-data/generated/page-data';
 import { fixedWordsLanguage } from '../shell/site-attributes';
+import { RecipeAmounts } from './recipe-amounts';
 import { cardId } from './recipe-anchors';
 import {
   CONTROL_LABELS,
-  MAKES,
   NO_SCRIPT_NOTE,
   NO_SCRIPT_NOTE_COOK_ONLY,
-  PART_HEADINGS,
-  ROUNDED,
   SCREEN_STAYS_ON,
   SIZE_SPOKEN,
-  TIME_LABELS,
   UNITS_WORDS,
-  UNSCALED_WORDS,
-  VariantChange,
 } from './recipe-words';
 
 /** One size the card offers, across every unit system: what a reader presses, and which variants answer to it. */
@@ -51,8 +46,9 @@ function sizeKey(variant: CardVariant): string {
 }
 
 /**
- * The recipe card's controls (PP7.8, RND-003, ARCH-008), and everything a variant decides: the times row - the yield in
- * it changes with the size - the controls themselves, and the ingredients beside the method.
+ * The recipe card's controls (PP7.8, RND-003, ARCH-008), around everything a variant decides: the times row, whose
+ * yield changes with the size, and the ingredients beside the method. Both are shown by `RecipeAmounts`, which the
+ * controls project into, so a print page shows a variant exactly as this does (PP7.9).
  *
  * **It does no arithmetic.** Every size in every unit system was worked out when page data was built; pressing a size or
  * a unit system only picks another variant that is already there, by the pair of keys the two controls hold, and shows
@@ -73,177 +69,89 @@ function sizeKey(variant: CardVariant): string {
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [PprButton],
+  imports: [PprButton, RecipeAmounts],
   selector: 'pps-recipe-controls',
   host: { '[attr.data-cook]': 'cooking() ? "on" : null' },
   template: `
-    @if (hasFacts()) {
-      <dl class="pps-recipe__times">
-        @if (card().times.prep; as prep) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ timeLabels.prep }}</dt>
-            <dd>
-              <time [attr.datetime]="prep.iso">{{ prep.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (card().times.cook; as cook) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ timeLabels.cook }}</dt>
-            <dd>
-              <time [attr.datetime]="cook.iso">{{ cook.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (card().times.additional; as additional) {
-          <div class="pps-recipe__fact">
-            <dt>{{ additional.label }}</dt>
-            <dd>
-              <time [attr.datetime]="additional.duration.iso">{{ additional.duration.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (card().times.total; as total) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ timeLabels.total }}</dt>
-            <dd>
-              <time [attr.datetime]="total.iso">{{ total.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (shown()?.yield; as made) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ makes }}</dt>
-            <dd>
-              {{ made.text }}
-              @if (made.isRounded) {
-                <span class="pps-recipe__flag" [attr.lang]="wordsLanguage()">{{ rounded }}</span>
+    <pps-recipe-amounts [card]="card()" [variant]="shown()" [anchor]="anchor()" [locale]="locale()">
+      <div class="pps-recipe__tools">
+        @if (sizes().length > 1) {
+          <div class="pps-recipe__tool" role="group" [attr.aria-labelledby]="toolId('size')">
+            <span
+              class="pps-recipe__tool-label"
+              [attr.id]="toolId('size')"
+              [attr.lang]="wordsLanguage()"
+              >{{ controlLabels.size }}</span
+            >
+            <div class="pps-recipe__pills">
+              @for (size of sizes(); track size.key) {
+                <button
+                  pprButton
+                  [attr.aria-pressed]="size.key === chosenSize() ? 'true' : 'false'"
+                  (click)="chooseSize(size.key)"
+                >
+                  {{ size.label }}
+                  @if (size.spoken; as spoken) {
+                    <span class="pps-recipe__spoken" [attr.lang]="wordsLanguage()">{{
+                      spoken
+                    }}</span>
+                  }
+                </button>
               }
-            </dd>
+            </div>
           </div>
         }
-      </dl>
-    }
-    <div class="pps-recipe__tools">
-      @if (sizes().length > 1) {
-        <div class="pps-recipe__tool" role="group" [attr.aria-labelledby]="toolId('size')">
-          <span
-            class="pps-recipe__tool-label"
-            [attr.id]="toolId('size')"
-            [attr.lang]="wordsLanguage()"
-            >{{ controlLabels.size }}</span
-          >
-          <div class="pps-recipe__pills">
-            @for (size of sizes(); track size.key) {
-              <button
-                pprButton
-                [attr.aria-pressed]="size.key === chosenSize() ? 'true' : 'false'"
-                (click)="chooseSize(size.key)"
-              >
-                {{ size.label }}
-                @if (size.spoken; as spoken) {
-                  <span class="pps-recipe__spoken" [attr.lang]="wordsLanguage()">{{ spoken }}</span>
-                }
-              </button>
-            }
+        @if (units().length > 1) {
+          <div class="pps-recipe__tool" role="group" [attr.aria-labelledby]="toolId('units')">
+            <span
+              class="pps-recipe__tool-label"
+              [attr.id]="toolId('units')"
+              [attr.lang]="wordsLanguage()"
+              >{{ controlLabels.units }}</span
+            >
+            <div class="pps-recipe__pills">
+              @for (option of units(); track option.units) {
+                <button
+                  pprButton
+                  [attr.lang]="wordsLanguage()"
+                  [attr.aria-pressed]="option.units === chosenUnits() ? 'true' : 'false'"
+                  (click)="chooseUnits(option.units)"
+                >
+                  {{ option.label }}
+                  @if (option.spoken; as spoken) {
+                    <span class="pps-recipe__spoken">{{ spoken }}</span>
+                  }
+                </button>
+              }
+            </div>
           </div>
-        </div>
-      }
-      @if (units().length > 1) {
-        <div class="pps-recipe__tool" role="group" [attr.aria-labelledby]="toolId('units')">
-          <span
-            class="pps-recipe__tool-label"
-            [attr.id]="toolId('units')"
+        }
+        <div class="pps-recipe__tool pps-recipe__tool--cook">
+          <button
+            pprButton
+            class="pps-recipe__cook"
             [attr.lang]="wordsLanguage()"
-            >{{ controlLabels.units }}</span
+            [attr.aria-pressed]="cooking() ? 'true' : 'false'"
+            (click)="toggleCook()"
           >
-          <div class="pps-recipe__pills">
-            @for (option of units(); track option.units) {
-              <button
-                pprButton
-                [attr.lang]="wordsLanguage()"
-                [attr.aria-pressed]="option.units === chosenUnits() ? 'true' : 'false'"
-                (click)="chooseUnits(option.units)"
-              >
-                {{ option.label }}
-                @if (option.spoken; as spoken) {
-                  <span class="pps-recipe__spoken">{{ spoken }}</span>
-                }
-              </button>
-            }
-          </div>
-        </div>
-      }
-      <div class="pps-recipe__tool pps-recipe__tool--cook">
-        <button
-          pprButton
-          class="pps-recipe__cook"
-          [attr.lang]="wordsLanguage()"
-          [attr.aria-pressed]="cooking() ? 'true' : 'false'"
-          (click)="toggleCook()"
-        >
-          {{ controlLabels.cook }}
-        </button>
-        <!--
+            {{ controlLabels.cook }}
+          </button>
+          <!--
           The region is always in the page, and only its words come and go: a status region added to the page already
           holding its words is announced by some screen readers and not by others (WCAG 2.2 AA 4.1.3).
         -->
-        <span class="pps-recipe__awake" role="status" [attr.lang]="wordsLanguage()">{{
-          screenStaysOn() ? screenStaysOnWords : ''
-        }}</span>
-      </div>
-      <!--
+          <span class="pps-recipe__awake" role="status" [attr.lang]="wordsLanguage()">{{
+            screenStaysOn() ? screenStaysOnWords : ''
+          }}</span>
+        </div>
+        <!--
         Only text, and never an element: a browser with scripting on parses a <noscript>'s contents as text, so an
         element inside one is in the template and not in the DOM, and hydration finds a node it did not render (NG0500).
         It is styled through the element itself, which a browser shows only when scripting is off.
       -->
-      <noscript [attr.lang]="wordsLanguage()">{{ noScriptNote() }}</noscript>
-    </div>
-    <div class="pps-recipe__body">
-      @if (lineGroups().length > 0) {
-        <div class="pps-recipe__column">
-          <h3
-            class="pps-recipe__part"
-            [attr.id]="partId('ingredients')"
-            [attr.lang]="wordsLanguage()"
-          >
-            {{ partHeadings.ingredients }}
-          </h3>
-          @for (group of lineGroups(); track $index) {
-            @if (group.heading; as heading) {
-              <h4 class="pps-recipe__group">{{ heading }}</h4>
-            }
-            <ul role="list" class="pps-recipe__lines">
-              @for (line of group.lines; track $index) {
-                <li>
-                  {{ line.text }}
-                  @if (line.flag; as flag) {
-                    <span class="pps-recipe__flag" [attr.lang]="wordsLanguage()">{{ flag }}</span>
-                  }
-                </li>
-              }
-            </ul>
-          }
-        </div>
-      }
-      @if (stepGroups().length > 0) {
-        <div class="pps-recipe__column">
-          <h3 class="pps-recipe__part" [attr.id]="partId('steps')" [attr.lang]="wordsLanguage()">
-            {{ partHeadings.steps }}
-          </h3>
-          @for (group of stepGroups(); track $index) {
-            @if (group.heading; as heading) {
-              <h4 class="pps-recipe__group">{{ heading }}</h4>
-            }
-            <ol role="list" class="pps-recipe__steps">
-              @for (step of group.steps; track $index) {
-                <li>{{ step.text }}</li>
-              }
-            </ol>
-          }
-        </div>
-      }
-    </div>
+        <noscript [attr.lang]="wordsLanguage()">{{ noScriptNote() }}</noscript>
+      </div>
+    </pps-recipe-amounts>
   `,
 })
 export class RecipeControls {
@@ -252,10 +160,6 @@ export class RecipeControls {
   readonly anchor = input.required<string | null>();
   readonly locale = input.required<string>();
 
-  protected readonly makes = MAKES;
-  protected readonly rounded = ROUNDED;
-  protected readonly timeLabels = TIME_LABELS;
-  protected readonly partHeadings = PART_HEADINGS;
   protected readonly controlLabels = CONTROL_LABELS;
   protected readonly screenStaysOnWords = SCREEN_STAYS_ON;
   /**
@@ -352,78 +256,6 @@ export class RecipeControls {
       (variant) => variant.units === units && sizeKey(variant) === size,
     );
   }
-
-  /** Whether the times row has anything in it; with no time and no yield there is no row. */
-  protected readonly hasFacts = computed(() => {
-    const { prep, cook, additional, total } = this.card().times;
-    return (
-      prep !== null ||
-      cook !== null ||
-      additional !== null ||
-      total !== null ||
-      (this.shown()?.yield ?? null) !== null
-    );
-  });
-
-  /**
-   * The steps of the shown variant's own unit system: steps never scale, only their temperatures convert. Page data is
-   * meant to carry a set for every unit system a variant uses, but nothing on this tier can check that, so a card whose
-   * set is missing falls back to the blogger's own words rather than show a recipe with no method at all.
-   */
-  protected readonly stepGroups = computed(() => {
-    const shown = this.shown();
-    if (shown === undefined) {
-      return [];
-    }
-    const steps = this.card().steps;
-    const set =
-      steps.find((one) => one.units === shown.units) ??
-      steps.find((one) => one.units === 'as-written');
-    return (set?.groups ?? []).filter((group) => group.steps.length > 0);
-  });
-
-  /**
-   * What the shown variant would have done to its lines, and so what a line it could not change is told to say: a size
-   * other than 1× scales their amounts, and a unit system other than the blogger's writes them again in the other one.
-   * None, and nothing was going to change, so a line that is as written says nothing at all.
-   */
-  protected readonly change = computed<VariantChange | null>(() => {
-    const shown = this.shown();
-    if (shown === undefined) {
-      return null;
-    }
-    if (shown.factor.value !== '1') {
-      return 'scaled';
-    }
-    return shown.units === 'as-written' ? null : 'converted';
-  });
-
-  /**
-   * The ingredient groups the card shows, each line with the one thing the card says about its amount, if anything: that
-   * it was rounded, or - only where the shown variant would otherwise have changed it - why it is as written. A line is
-   * never both, since a line nothing changed was never rounded. Joined into one word here, so the line and what it says
-   * are always one space apart however the template is formatted.
-   */
-  protected readonly lineGroups = computed(() => {
-    const change = this.change();
-    return (this.shown()?.ingredientGroups ?? [])
-      .filter((group) => group.lines.length > 0)
-      .map((group) => ({
-        heading: group.heading,
-        lines: group.lines.map((line) => ({
-          text: line.text,
-          flag:
-            [
-              line.isRounded ? ROUNDED : null,
-              change !== null && line.unscaled !== null
-                ? UNSCALED_WORDS[line.unscaled][change]
-                : null,
-            ]
-              .filter((word) => word !== null)
-              .join(' ') || null,
-        })),
-      }));
-  });
 
   /** Whether cook mode is on, and whether the browser is really holding the screen awake for it. */
   protected readonly cooking = signal(false);
@@ -532,11 +364,6 @@ export class RecipeControls {
 
   /** A control's label id under the card's anchor (`recipe-1-size`); with no anchor, no id. */
   protected toolId(part: 'size' | 'units'): string | null {
-    return cardId(this.anchor(), part);
-  }
-
-  /** A part's heading id under the card's anchor (`recipe-1-ingredients`); with no anchor, no id. */
-  protected partId(part: keyof typeof PART_HEADINGS): string | null {
     return cardId(this.anchor(), part);
   }
 }

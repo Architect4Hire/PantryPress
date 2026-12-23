@@ -10235,7 +10235,8 @@ BEHAVIOR: Plan, wait for approval, implement with golden tests including no-nutr
     words them ("half size", "double").
   - The budget's chunk counting, above, before adding the island.
 - **PP7.9:** the print link is on the card and leads to `printHref` whenever it is a path on this site; the page it leads
-  to does not exist yet. Print styles must also decide whether the two-column body and foot collapse on paper.
+  to does not exist yet. Print styles must also decide whether the two-column body and foot collapse on paper. (Done at
+  PP7.9: the page exists, and both collapse to one column on paper.)
 - **PP7.10:** a recipe's `image` is the post's featured image, which the card now also shows; `RecipeCard.Author` is the
   post's byline, which the card shows as "By …".
 - **PP7.11:** page data should carry a `CardSteps` for every unit system its variants use - the card falls back to the
@@ -10322,6 +10323,8 @@ BEHAVIOR: Plan, wait for approval, implement with Playwright tests with JS on an
   a chunk only another route loads, once routes are lazy.
 - **PP7.9:** cook mode and the controls must not print (`recipe.css` has no print rules yet), and the print page shows
   one size - decide whether it is the card's default or the size the reader last chose, which only the island knows.
+  (Done at PP7.9: neither prints, from any page, and the card's default is what prints, because ARCH-005 forbids a query
+  string changing a page and a reader's choice cannot travel between documents.)
 - **PP7.11:** page data should carry a `CardSteps` for every unit system its variants use (the card falls back to the
   as-written set), and every size in every unit system, or a pair of keys will name nothing. How many numbers of
   servings to make is the open PP7.2b question, and it is now the largest thing in `ng-state`.
@@ -10343,7 +10346,7 @@ BEHAVIOR: Plan, wait for approval, implement with Playwright tests with JS on an
   so); arrow-key movement inside a segmented control, and some sign between a press and the island's code arriving, are
   both unbuilt and recorded in spec 12.
 
-### PP7.9 Print view
+### PP7.9 Print view - done
 
 ```text
 SCOPE: Render the recipe print page per RND-008 with an image toggle and the site URL footer.
@@ -10351,6 +10354,100 @@ CONSTRAINT: RND-008.
 RESTRICTION: Print CSS only; no PDF generation.
 BEHAVIOR: Plan, wait for approval, implement with golden and print-emulation tests.
 ```
+
+- **What shipped.** `PrintPageView` (`post/print-page.ts`) at `lemon-tart/print`, the address the card's print link
+  already wrote: the recipe card alone inside the frame's root, a switch for its photo, and at the foot the post's title
+  and address. `SiteShell` gained `bare`, so the root, the theme's attributes and the document's title, language and
+  color scheme stay in one place rather than be written twice. `print.css` is the one sheet that says what happens on
+  paper, for every page.
+- **Owner decision (asked before implementing).** The print page shows the card's default size with no controls, and the
+  piece that renders a variant is extracted so the post's controls and the print page share it. PP7.8's open question -
+  which size prints - is closed by ARCH-005: a query string may change no page, so a reader's choice cannot travel.
+- **The photo's switch needs no JavaScript.** It is the browser's own checkbox and `print.css` reads it (`:has()`), on
+  screen as well as on paper, so a reader sees what they will get; a browser that cannot read it prints the photo. No
+  island, no script, and no need for the checkbox primitive PP7.4a left to PP12.
+- **One piece renders a variant.** `RecipeAmounts` holds the times row - whose yield changes with the size - and the
+  ingredients beside the method; the controls project into it. Two components were tried first and cost more, so it is
+  one (below).
+- **The budget rose, owner-approved (2026-12-23).** `npm run build` failed RND-007, and no arrangement of PP7.9's code
+  would fix it: with the print route removed altogether the post page still measured **100,306** of 100,000, against
+  96,801 before the prompt. Measured causes: `print.css` 278 bytes, sharing `RecipeAmounts` about 685, and about 1,526
+  in `main` that holds none of PP7.9's own strings (esbuild re-split 8 chunks into 13; unattributed). Per-route
+  attribution was measured and does **not** help. Raised to **110,000**, recorded in the script, RND-007 and
+  `rendering.md`: the post page is now 101,004 (91.8%) and the print page 100,598 (91.5%).
+- **Tests.** Four golden states (`print.full`, `print.whole` with everything a card can carry, `print.anchor-refused`,
+  `print.other-language`), each approved by reading; `print-golden.spec.ts` (the card and nothing else, nothing that
+  wakes, the size page data names, the checkbox, the foot, the ids, `lang`); `print-css.spec.ts` (the token contract,
+  the only sheet with `@media print`, what is not printed, one column, parts kept whole, one focus ring, 1,000 bytes
+  gzip); `e2e-site/print-page.e2e.ts` with Playwright's print emulation - what prints and what does not, the photo
+  switched on paper, a post's recipe printed without its page, one column, light in dark mode, the switch working with
+  **JavaScript off**, axe and overflow at five widths in both modes, and the focus ring.
+- **Review.** `public-site-reviewer` and `design-review`, which found **the same blocker independently: on paper the step
+  numbers disappeared.** A step's number is the brand's ink on the brand's fill, and a printer drops fills, so the method
+  printed unnumbered inside a 38px blank gutter - the one thing a cook follows. Nothing caught it, because
+  `emulateMedia({ media: 'print' })` applies print styles and still paints backgrounds. Every part that says something
+  through a fill is now drawn again on paper in ink the sheet keeps - a step's number as `1.` in `--ink`, the nutrients
+  set apart by a rule - with an assertion on the rule and one in the browser. Also fixed, from both reviews:
+  - the print page handed the browser the **whole card in `ng-state`** though nothing on it hydrates: `forBrowser` had no
+    `print` branch, and a PP7.6 test was pinning "every other kind is handed as it is";
+  - there was **no `h1`** - the card is the page there, so its title is now that page's one top-level heading and its
+    parts step up with it;
+  - **nothing said what the page was for**, and nothing on it printed: it carries one plain line, because a page with no
+    script cannot open the browser's dialog as the approved mockup's print view did;
+  - the post's address was dead text, and is now a link back on screen and the same words on paper;
+  - the printed card had four different left edges, and its words touched its own border;
+  - the print heading size also hit the foot's quieter headings, flattening the hierarchy the card is built on;
+  - **cook mode's larger type leaked onto paper** - its button was hidden, its effect was not;
+  - `break-inside: avoid` on whole lists would push a long method to the next sheet, against RND-008's own "one or two";
+  - the switch was offered for a recipe with no photo, the false affordance the ingredient tick-box was refused for;
+  - the photo was lazy though it is the print page's only image and its largest paint;
+  - the switch read "Print the photo", a verb on a page where pressing prints nothing, and is now "Include the photo";
+  - the bare frame's screen rules sat in `print.css` rather than `shell.css`, against design-system.md;
+  - `pps-recipe-amounts` had no `display`, alone among the card's elements.
+
+  Two findings were **not** reproducible or not defects, and were checked rather than taken: the card's print link does
+  lead to the page (`/lemon-tart/print` and `/lemon-tart/print/` both answer 200 with the real page - the router
+  normalises, as it already does for `/lemon-tart/`; a click-through test now pins it), and the bare frame is right to
+  carry no skip link, because it repeats nothing to skip.
+- **A false positive in PP7.8's budget classifier, found here.** The print page writes its own
+  `<input type="checkbox">` inside a block that never hydrates, and `defer-blocks.mjs` read it as a use of
+  `input[pprInput]` - so `PprInput`'s chunk would have been called unfetchable and left out of the budget, which is the
+  one mistake it may not make. A selector part naming an attribute is now recognised by that attribute alone, and what a
+  part refuses (`:not([type=checkbox])`) is not what it is recognised by. Both are pinned by tests.
+- **Verification.** `npm run lint` (all three clean), `npm test` (231, 1,010, 165; telemetry 5, scripts 14), `npm run
+  build` (budget 93.1% and 92.8%, fonts 0, the admin and server checks), `npm run e2e:site --project=chromium
+  --project=webkit` (350 passed, 1 skipped, 1 failed), `npx tsc -p e2e-site`, Prettier on every file touched. No .NET
+  change, no schema bump (`PrintPage` and its example are PP7.2b's); no two-site test owed. The thirteen post goldens
+  moved only by hydration-id renumbering and the markers the new branches add - read word by word, never re-approved in
+  bulk.
+- **Not verified or left.**
+  - **Firefox cannot run here**, as at PP7.7 and PP7.8. The one WebKit failure, `site-shell.e2e.ts` "skips past the
+    header to the page", fails on HEAD untouched.
+  - **About 1,526 bytes of `main`'s growth is unattributed.** None of PP7.9's strings are in `main`; the chunk graph was
+    re-split. Worth a metafile diff before the end-of-PP7 budget review.
+  - The served print page is built from the post example's own card (the contract's print example carries no photo), so
+    the browser run has a photo to switch. The golden files pin the contract example itself.
+- **Not in it.** JSON-LD (PP7.10); the magazine and index card styles, badges, the chef note and the jump label
+  (PP11.11); the rating (PP12); a print page for anything but a recipe.
+
+*Hand-offs from PP7.9:*
+
+- **End of PP7 (the budget review PP7.2 scheduled):** it now runs against two pages and a 110,000 limit. Diff the eager
+  module graph against PP7.8's to attribute the 1,526 bytes, and decide whether the client router (about 23 KB, kept by
+  the owner on 2026-12-11) is still worth its place now that the site has a second route and still no client navigation.
+- **PP7.13a (routing):** `lemon-tart/print` is a placeholder beside `lemon-tart`, as `/` is; the real print address is a
+  post's slug plus `print/`, and `printHref` already carries it. The fake source is the only thing that maps them.
+- **PP8:** the budget counts every route's chunks for every page, so each page is charged for the others. With two
+  routes that is about 790 bytes; with PP8's routes it stops being an upper bound worth having. Attribute per route
+  then, which this prompt measured as not helping today but which will matter there.
+- **PP11.11:** `print.css` hides the controls by class, so a new card style that renames them must say so there too. The
+  ingredient tick-box spec 12 promised to cook mode is still owed there, not here.
+- **PP7.10 (the head):** nothing on this tier renders `head.robots`, `canonicalUrl` or `jsonLd` yet. The print page is
+  `noindex` in page data and must stay so once the head is rendered, or a crawler finds a second copy of every recipe at
+  its own address; and it must not emit a second Recipe graph for the recipe its post already carries.
+- **Anyone writing for paper:** `emulateMedia({ media: 'print' })` applies print styles but still paints backgrounds, so
+  no browser run can see what a printer drops. Anything that says something through a fill needs a rule drawing it again
+  in ink, and the assertion belongs on that rule, never on the rendering.
 
 ### PP7.10 Structured data embedding
 

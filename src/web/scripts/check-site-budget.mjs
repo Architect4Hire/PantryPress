@@ -9,10 +9,10 @@
 // claimed, so its code is never asked for, and counting it would charge a page for bytes nobody downloads. The reading
 // errs towards counting, so the figure stays an upper bound.
 // Each file is compressed on its own, as the edge sends it, except a file under 1 KB, which
-// Front Door sends as it is and is counted raw. It fails when a page is over 100,000 bytes with gzip (the larger of the
+// Front Door sends as it is and is counted raw. It fails when a page is over its budget with gzip (the larger of the
 // two; brotli is reported beside it), and when a page names a script or stylesheet by an absolute address: no
 // third-party script is allowed before PP-D11's allow-list (PP15), and a first-party file named that way would otherwise
-// fall out of the count.
+// fall out of the count. The limit is `BUDGET_BYTES`, below.
 //
 // It also fails when a page renders differently twice - the very first render after the server starts against the
 // next - or differently for a query string, which page data never holds (ARCH-005).
@@ -36,12 +36,20 @@ import { neverFetched } from './defer-blocks.mjs';
 import { fontAddresses, isRemote } from './font-files.mjs';
 import { browserDir, startSite } from './site-server.mjs';
 
-const BUDGET_BYTES = 100_000;
+/*
+ * RND-007's budget, raised from 100,000 at PP7.9 (owner, 2026-12-23) with the reason measured and recorded in the
+ * decision log. The 100,000 was set before the recipe card (PP7.7), its controls (PP7.8) and the print page existed; the
+ * Angular runtime and the client router are about 84,000 of what a page now loads, and the site's own code about 17,000.
+ * The print page could not be added under the old figure by any arrangement of its code: the post page measured 100,306
+ * with the print route removed altogether.
+ */
+const BUDGET_BYTES = 110_000;
 // The site's own components and the reader primitives it shows, for telling a chunk no reader can fetch from an island's.
 const SOURCES = ['projects/pantrypress-site/src/app', 'projects/pantrypress-ui/themes/src'];
 const MAX_FONT_FILES = 4;
 const EDGE_COMPRESSES_FROM_BYTES = 1024;
-const PAGES = ['/'];
+// Every page the site builds: RND-007 is per page, and a recipe's print page is one (PP7.9).
+const PAGES = ['/', '/lemon-tart/print'];
 const QUERY = '?utm_source=check&page=other';
 
 const sources = SOURCES.flatMap((dir) => typescriptIn(dir));
