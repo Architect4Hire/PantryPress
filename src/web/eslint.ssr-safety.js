@@ -11,6 +11,9 @@ module.exports = {
     ...[
       'window',
       'document',
+      'navigator',
+      'location',
+      'matchMedia',
       'localStorage',
       'sessionStorage',
       'setTimeout',

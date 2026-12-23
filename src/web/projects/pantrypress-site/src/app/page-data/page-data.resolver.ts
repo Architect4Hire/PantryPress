@@ -53,10 +53,11 @@ export const pageDataResolver: ResolveFn<PageDataDocument> = async (_route, stat
  * - The head keeps its title, which the frame writes into the document again; its description, address, Open Graph, and
  *   structured data (PP7.10) are the server's alone.
  * - A post keeps its kind and its body's parts, each in its place and kind, so the list the page hydrates is the one the
- *   server rendered; a part's HTML is left out, and so is every recipe card (PP7.7), which renders whole on the server:
- *   the husk below keeps a card's place in the list and nothing a reader would read twice. PP7.8 puts back the one part
- *   its controls bind - the variants and the steps - and nothing else. The top of the post - breadcrumb, excerpt,
- *   byline, dates, image, filing, jump - is left out.
+ *   server rendered; a part's HTML is left out, and so is all of a recipe card but the part that wakes (PP7.7, PP7.8).
+ *   `cardForBrowser` keeps only what the controls bind - the sizes and unit systems they switch between, the steps, the
+ *   times whose yield changes with the size, and the anchor their labels are named under - and husks the rest, which
+ *   renders on the server and never hydrates. The top of the post - breadcrumb, excerpt, byline, dates, image, filing,
+ *   jump - is left out.
  *
  * The page data the server renders with is never changed.
  */
@@ -87,38 +88,47 @@ export function forBrowser(data: PageDataDocument): PageDataDocument {
       tags: [],
       jumpToRecipe: null,
       body: page.body.map((segment) =>
-        segment.kind === 'html' ? { kind: 'html', html: '' } : { kind: 'recipe-card', card: HUSK },
+        segment.kind === 'html'
+          ? { kind: 'html', html: '' }
+          : { kind: 'recipe-card', card: cardForBrowser(segment.card) },
       ),
     },
   };
 }
 
 /**
- * A recipe card with nothing in it, which keeps a card's place in the body the browser hydrates (PP7.7). The card
- * renders inside `@defer (hydrate never)`, so no part of it is read in the browser; sending it would only send a post's
- * largest piece twice - every size in every unit system, with every line in full.
+ * What a recipe card hands the browser (PP7.7, PP7.8): the part its controls wake into, and nothing else. Everything the
+ * card shows around them - its title, summary, photo, byline, print address, equipment, notes, nutrition and filing -
+ * renders inside `@defer (hydrate never)`, so sending it would only send it twice.
+ *
+ * What is kept is the card's largest piece, and deliberately: every size in every unit system, with every ingredient
+ * line in full, because the controls switch between them and the browser never fetches page data again (PP-D08). How
+ * many of those sizes a build makes - the fixed four, and how many numbers of servings beside them - is what decides how
+ * much this is (the PP7.2b hand-off, open for PP7.11).
  */
-const HUSK: RecipeCard = {
-  anchor: '',
-  printHref: '',
-  title: '',
-  summary: null,
-  image: null,
-  author: null,
-  times: { prep: null, cook: null, additional: null, total: null },
-  offersServings: false,
-  defaultVariant: 0,
-  variants: [],
-  steps: [],
-  equipment: [],
-  notes: [],
-  courses: [],
-  cuisines: [],
-  diets: [],
-  allergens: [],
-  nutrition: null,
-  video: null,
-};
+export function cardForBrowser(card: RecipeCard): RecipeCard {
+  return {
+    anchor: card.anchor,
+    times: card.times,
+    offersServings: card.offersServings,
+    defaultVariant: card.defaultVariant,
+    variants: card.variants,
+    steps: card.steps,
+    printHref: '',
+    title: '',
+    summary: null,
+    image: null,
+    author: null,
+    equipment: [],
+    notes: [],
+    courses: [],
+    cuisines: [],
+    diets: [],
+    allergens: [],
+    nutrition: null,
+    video: null,
+  };
+}
 
 function pathOf(url: string): string {
   const end = url.search(/[?#]/);

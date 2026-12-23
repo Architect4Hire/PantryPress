@@ -1,4 +1,4 @@
-import { Nutrient, UnscaledReason } from '../page-data/generated/page-data';
+import { CardUnits, Nutrient, UnscaledReason } from '../page-data/generated/page-data';
 
 /*
  * What the recipe card calls things (PP7.7, the PP4.9 hand-off). Recipes' Business writes amounts, durations, and the
@@ -7,6 +7,51 @@ import { Nutrient, UnscaledReason } from '../page-data/generated/page-data';
  * in the site's language (PP11.8), so the card marks them `lang="en"` on a site in another language, as the post's
  * header does. The blogger's own words - the additional time's label, a group's heading, every line - are never here.
  */
+
+/*
+ * The controls (PP7.8). Each control is a group with a visible label, and an option whose visible words a screen reader
+ * would read wrongly carries the right words beside them, never instead of them: an accessible name must still contain
+ * the words a reader sees, so someone speaking to their browser can ask for what is written (WCAG 2.2 AA 2.5.3).
+ */
+
+/** The groups' own labels. "Size" rather than "Servings": its values are ½× and 1× as often as "12 servings". */
+export const CONTROL_LABELS = { size: 'Size', units: 'Units', cook: 'Cook mode' } as const;
+
+/**
+ * What a size is called aloud, by its exact factor (`CardFactor.Value`), because "½×" and "1×" are read as "one half
+ * multiplication sign" and "1 multiplied by". A size the blogger asked for by number already reads as what it is
+ * ("12 servings"), and so does any factor not named here, which keeps its own words alone.
+ */
+export const SIZE_SPOKEN: Readonly<Record<string, string>> = {
+  '1/2': 'half size',
+  '1': 'original size',
+  '2': 'double',
+  '3': 'triple',
+};
+
+/** What each unit system is called, and - where its visible words are read wrongly - what it is called aloud. */
+export const UNITS_WORDS: Readonly<Record<CardUnits, { label: string; spoken: string | null }>> = {
+  'as-written': { label: 'As written', spoken: null },
+  us: { label: 'US', spoken: 'US customary' },
+  metric: { label: 'Metric', spoken: null },
+};
+
+/** Said beside the cook-mode toggle only while the browser is really holding the screen awake. */
+export const SCREEN_STAYS_ON = 'Screen stays on';
+
+/**
+ * What a reader without JavaScript gets (PP7.2's question, answered at PP7.8). The controls are rendered by the server,
+ * because the island wakes when one is used, so without JavaScript they are there and do nothing. Rather than leave that
+ * silent, the card says it in a `<noscript>`, which needs no script, no inline style, and no CSP hash of its own. It is
+ * said whenever a control is shown, cook mode alone included: every one of them is a button a press cannot answer, and
+ * the size and the measures are both fixed, not only the size.
+ */
+export const NO_SCRIPT_NOTE =
+  'Without JavaScript the recipe is shown at one size, in the measures the author wrote, and these buttons cannot' +
+  ' answer.';
+
+/** The same, for a recipe with one size in one unit system, where cook mode is the only control there is. */
+export const NO_SCRIPT_NOTE_COOK_ONLY = 'Without JavaScript cook mode cannot answer.';
 
 /** A part's heading, in the order the card shows them. */
 export const PART_HEADINGS = {

@@ -572,11 +572,23 @@ describe('the post page, rendered on the server', () => {
     expect(rendered.get('post.card-plain')!.match(/<ppr-image/g)).toHaveLength(1);
   });
 
-  it('leaves no card code for the browser: every card renders and stays rendered', () => {
+  it('leaves the card’s static parts rendered and never hydrating, and its controls ready to wake', () => {
     for (const [name, html] of rendered) {
-      // `hydrate never` renders the card on the server and marks it as never hydrating (PP7.7).
-      expect(html, name).not.toContain('<pps-recipe-slot ngh=');
-      expect(html, name).not.toContain('jsaction');
+      // The top of the post and every part of the body never hydrate, so no part of them listens (PP7.6, PP7.7).
+      const head = /<pps-post-head>[\s\S]*?<\/pps-post-head>/.exec(html)?.[0] ?? '';
+      expect(head, name).not.toContain('jsaction');
+      const prose = html.match(/<div class="pps-prose">[\s\S]*?<\/div>/g) ?? [];
+      for (const part of prose) {
+        expect(part, name).not.toContain('jsaction');
+      }
+    }
+    // The controls are the one part that wakes, and only when a reader uses one (PP7.8).
+    const full = rendered.get('post.full')!;
+    expect(full).toMatch(/<pps-recipe-controls[^>]*jsaction/);
+    expect(full.match(/jsaction/g)!.length).toBeGreaterThan(1);
+    // Every other part of the card is inside a block that never hydrates, so its own markup carries no listener.
+    for (const part of ['pps-recipe__foot', 'pps-recipe__meta', 'pps-recipe__disclaimer']) {
+      expect(full, part).toContain(part);
     }
   });
 

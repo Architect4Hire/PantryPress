@@ -6,25 +6,21 @@ import {
   input,
 } from '@angular/core';
 import { PprButton, PprImage } from '@pantrypress/ui/themes';
-import { CardVariant, RecipeCard } from '../page-data/generated/page-data';
+import { RecipeCard } from '../page-data/generated/page-data';
 import { isSitePath } from '../shell/menu-links';
 import { fixedWordsLanguage } from '../shell/site-attributes';
-import { cardId } from './recipe-slot';
+import { RecipeControls } from './recipe-controls';
+import { cardId } from './recipe-anchors';
 import {
   BY,
   DISCLAIMER_CLAIM,
   DISCLAIMER_LABELS,
   DISCLAIMER_NUTRITION,
   FILING_LABELS,
-  MAKES,
   NUTRIENT_NAMES,
   PART_HEADINGS,
   PRINT,
-  ROUNDED,
   SERVING_SIZE,
-  TIME_LABELS,
-  UNSCALED_WORDS,
-  VariantChange,
 } from './recipe-words';
 
 /**
@@ -64,198 +60,113 @@ export const CARD_IMAGE_SIZES = '(min-width: 35rem) 200px, 220px';
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [PprButton, PprImage],
+  imports: [PprButton, PprImage, RecipeControls],
   selector: 'pps-recipe-card',
   template: `
-    <div class="pps-recipe__head">
-      <div class="pps-recipe__intro">
-        <h2 class="pps-recipe__title" [attr.id]="partId('title')">{{ card().title }}</h2>
-        @if (card().summary; as summary) {
-          <p class="pps-recipe__summary">{{ summary }}</p>
-        }
-        <!-- &ngsp; keeps the one space between a word and what follows it, which a line break here would not. -->
-        @if (card().author; as author) {
-          <p class="pps-recipe__by">
-            <span [attr.lang]="wordsLanguage()">{{ by }}</span
-            >&ngsp;{{ author }}
-          </p>
-        }
-        <div class="pps-slot" data-slot="recipe-rating"></div>
-        @if (printHref(); as printHref) {
-          <p class="pps-recipe__actions">
-            <a pprButton [href]="printHref" [attr.lang]="wordsLanguage()">{{ print }}</a>
-          </p>
+    @defer (hydrate never) {
+      <div class="pps-recipe__head">
+        <div class="pps-recipe__intro">
+          <h2 class="pps-recipe__title" [attr.id]="partId('title')">{{ card().title }}</h2>
+          @if (card().summary; as summary) {
+            <p class="pps-recipe__summary">{{ summary }}</p>
+          }
+          <!-- &ngsp; keeps the one space between a word and what follows it, which a line break here would not. -->
+          @if (card().author; as author) {
+            <p class="pps-recipe__by">
+              <span [attr.lang]="wordsLanguage()">{{ by }}</span
+              >&ngsp;{{ author }}
+            </p>
+          }
+          <div class="pps-slot" data-slot="recipe-rating"></div>
+          @if (printHref(); as printHref) {
+            <p class="pps-recipe__actions">
+              <a pprButton [href]="printHref" [attr.lang]="wordsLanguage()">{{ print }}</a>
+            </p>
+          }
+        </div>
+        @if (card().image; as image) {
+          <ppr-image class="pps-recipe__photo" [image]="image" [sizes]="imageSizes" />
         }
       </div>
-      @if (card().image; as image) {
-        <ppr-image class="pps-recipe__photo" [image]="image" [sizes]="imageSizes" />
-      }
-    </div>
-    @if (hasFacts()) {
-      <dl class="pps-recipe__times">
-        @if (card().times.prep; as prep) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ timeLabels.prep }}</dt>
-            <dd>
-              <time [attr.datetime]="prep.iso">{{ prep.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (card().times.cook; as cook) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ timeLabels.cook }}</dt>
-            <dd>
-              <time [attr.datetime]="cook.iso">{{ cook.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (card().times.additional; as additional) {
-          <div class="pps-recipe__fact">
-            <dt>{{ additional.label }}</dt>
-            <dd>
-              <time [attr.datetime]="additional.duration.iso">{{ additional.duration.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (card().times.total; as total) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ timeLabels.total }}</dt>
-            <dd>
-              <time [attr.datetime]="total.iso">{{ total.text }}</time>
-            </dd>
-          </div>
-        }
-        @if (shown()?.yield; as made) {
-          <div class="pps-recipe__fact">
-            <dt [attr.lang]="wordsLanguage()">{{ makes }}</dt>
-            <dd>
-              {{ made.text }}
-              @if (made.isRounded) {
-                <span class="pps-recipe__flag" [attr.lang]="wordsLanguage()">{{ rounded }}</span>
-              }
-            </dd>
-          </div>
-        }
-      </dl>
     }
-    <div class="pps-recipe__body">
-      @if (lineGroups().length > 0) {
-        <div class="pps-recipe__column">
-          <h3
-            class="pps-recipe__part"
-            [attr.id]="partId('ingredients')"
-            [attr.lang]="wordsLanguage()"
-          >
-            {{ partHeadings.ingredients }}
-          </h3>
-          @for (group of lineGroups(); track $index) {
-            @if (group.heading; as heading) {
-              <h4 class="pps-recipe__group">{{ heading }}</h4>
-            }
-            <ul class="pps-recipe__lines" role="list">
-              @for (line of group.lines; track $index) {
-                <li>
-                  {{ line.text }}
-                  @if (line.flag; as flag) {
-                    <span class="pps-recipe__flag" [attr.lang]="wordsLanguage()">{{ flag }}</span>
+    @defer (on idle; hydrate on interaction) {
+      <pps-recipe-controls [card]="card()" [anchor]="anchor()" [locale]="locale()" />
+    }
+    @defer (hydrate never) {
+      @if (card().equipment.length > 0 || card().notes.length > 0 || nutrition() !== null) {
+        <div class="pps-recipe__foot">
+          @if (card().equipment.length > 0 || card().notes.length > 0) {
+            <div class="pps-recipe__column">
+              @if (card().equipment.length > 0) {
+                <h3
+                  class="pps-recipe__part pps-recipe__part--minor"
+                  [attr.id]="partId('equipment')"
+                  [attr.lang]="wordsLanguage()"
+                >
+                  {{ partHeadings.equipment }}
+                </h3>
+                <ul role="list" class="pps-recipe__lines">
+                  @for (item of card().equipment; track $index) {
+                    <li>{{ item }}</li>
                   }
-                </li>
+                </ul>
               }
-            </ul>
+              @if (card().notes.length > 0) {
+                <h3
+                  class="pps-recipe__part pps-recipe__part--minor"
+                  [attr.id]="partId('notes')"
+                  [attr.lang]="wordsLanguage()"
+                >
+                  {{ partHeadings.notes }}
+                </h3>
+                <ul role="list" class="pps-recipe__lines">
+                  @for (note of card().notes; track $index) {
+                    <li>{{ note }}</li>
+                  }
+                </ul>
+              }
+            </div>
+          }
+          @if (nutrition(); as nutrition) {
+            <div class="pps-recipe__column">
+              <h3
+                class="pps-recipe__part pps-recipe__part--minor"
+                [attr.id]="partId('nutrition')"
+                [attr.lang]="wordsLanguage()"
+              >
+                {{ partHeadings.nutrition }}
+              </h3>
+              <dl class="pps-recipe__nutrition">
+                @if (nutrition.servingSize; as size) {
+                  <div class="pps-recipe__nutrient">
+                    <dt [attr.lang]="wordsLanguage()">{{ servingSize }}</dt>
+                    <dd>{{ size }}</dd>
+                  </div>
+                }
+                @for (fact of nutrition.facts; track fact.nutrient) {
+                  <div class="pps-recipe__nutrient">
+                    <dt [attr.lang]="wordsLanguage()">{{ nutrientNames[fact.nutrient] }}</dt>
+                    <dd>{{ fact.amount }}&ngsp;{{ fact.unit }}</dd>
+                  </div>
+                }
+              </dl>
+            </div>
           }
         </div>
       }
-      @if (stepGroups().length > 0) {
-        <div class="pps-recipe__column">
-          <h3 class="pps-recipe__part" [attr.id]="partId('steps')" [attr.lang]="wordsLanguage()">
-            {{ partHeadings.steps }}
-          </h3>
-          @for (group of stepGroups(); track $index) {
-            @if (group.heading; as heading) {
-              <h4 class="pps-recipe__group">{{ heading }}</h4>
-            }
-            <ol class="pps-recipe__steps" role="list">
-              @for (step of group.steps; track $index) {
-                <li>{{ step.text }}</li>
-              }
-            </ol>
+      @if (filing().length > 0) {
+        <dl class="pps-recipe__meta">
+          @for (entry of filing(); track entry.label) {
+            <div class="pps-recipe__filed">
+              <dt [attr.lang]="wordsLanguage()">{{ entry.label }}</dt>
+              <dd [attr.lang]="wordsLanguage()">{{ entry.words }}</dd>
+            </div>
           }
-        </div>
+        </dl>
       }
-    </div>
-    @if (card().equipment.length > 0 || card().notes.length > 0 || nutrition() !== null) {
-      <div class="pps-recipe__foot">
-        @if (card().equipment.length > 0 || card().notes.length > 0) {
-          <div class="pps-recipe__column">
-            @if (card().equipment.length > 0) {
-              <h3
-                class="pps-recipe__part pps-recipe__part--minor"
-                [attr.id]="partId('equipment')"
-                [attr.lang]="wordsLanguage()"
-              >
-                {{ partHeadings.equipment }}
-              </h3>
-              <ul class="pps-recipe__lines" role="list">
-                @for (item of card().equipment; track $index) {
-                  <li>{{ item }}</li>
-                }
-              </ul>
-            }
-            @if (card().notes.length > 0) {
-              <h3
-                class="pps-recipe__part pps-recipe__part--minor"
-                [attr.id]="partId('notes')"
-                [attr.lang]="wordsLanguage()"
-              >
-                {{ partHeadings.notes }}
-              </h3>
-              <ul class="pps-recipe__lines" role="list">
-                @for (note of card().notes; track $index) {
-                  <li>{{ note }}</li>
-                }
-              </ul>
-            }
-          </div>
-        }
-        @if (nutrition(); as nutrition) {
-          <div class="pps-recipe__column">
-            <h3
-              class="pps-recipe__part pps-recipe__part--minor"
-              [attr.id]="partId('nutrition')"
-              [attr.lang]="wordsLanguage()"
-            >
-              {{ partHeadings.nutrition }}
-            </h3>
-            <dl class="pps-recipe__nutrition">
-              @if (nutrition.servingSize; as size) {
-                <div class="pps-recipe__nutrient">
-                  <dt [attr.lang]="wordsLanguage()">{{ servingSize }}</dt>
-                  <dd>{{ size }}</dd>
-                </div>
-              }
-              @for (fact of nutrition.facts; track fact.nutrient) {
-                <div class="pps-recipe__nutrient">
-                  <dt [attr.lang]="wordsLanguage()">{{ nutrientNames[fact.nutrient] }}</dt>
-                  <dd>{{ fact.amount }}&ngsp;{{ fact.unit }}</dd>
-                </div>
-              }
-            </dl>
-          </div>
-        }
-      </div>
-    }
-    @if (filing().length > 0) {
-      <dl class="pps-recipe__meta">
-        @for (entry of filing(); track entry.label) {
-          <div class="pps-recipe__filed">
-            <dt [attr.lang]="wordsLanguage()">{{ entry.label }}</dt>
-            <dd [attr.lang]="wordsLanguage()">{{ entry.words }}</dd>
-          </div>
-        }
-      </dl>
-    }
-    @if (disclaimer(); as disclaimer) {
-      <p class="pps-recipe__disclaimer" [attr.lang]="wordsLanguage()">{{ disclaimer }}</p>
+      @if (disclaimer(); as disclaimer) {
+        <p class="pps-recipe__disclaimer" [attr.lang]="wordsLanguage()">{{ disclaimer }}</p>
+      }
     }
   `,
 })
@@ -267,93 +178,12 @@ export class RecipeCardView {
 
   protected readonly by = BY;
   protected readonly print = PRINT;
-  protected readonly makes = MAKES;
-  protected readonly rounded = ROUNDED;
   protected readonly servingSize = SERVING_SIZE;
   protected readonly imageSizes = CARD_IMAGE_SIZES;
   protected readonly partHeadings = PART_HEADINGS;
-  protected readonly timeLabels = TIME_LABELS;
   protected readonly nutrientNames = NUTRIENT_NAMES;
 
   protected readonly wordsLanguage = computed(() => fixedWordsLanguage(this.locale()));
-
-  /** The one variant this card shows: page data's default. A document naming none shows no amounts at all. */
-  protected readonly shown = computed<CardVariant | undefined>(
-    () => this.card().variants[this.card().defaultVariant],
-  );
-
-  /**
-   * The steps of the shown variant's own unit system: steps never scale, only their temperatures convert. Page data is
-   * meant to carry a set for every unit system a variant uses, but nothing on this tier can check that, so a card whose
-   * set is missing falls back to the blogger's own words rather than show a recipe with no method at all. A temperature
-   * then reads in the system the blogger wrote it in, which is what a reader would rather have than nothing.
-   */
-  protected readonly stepGroups = computed(() => {
-    const shown = this.shown();
-    if (shown === undefined) {
-      return [];
-    }
-    const steps = this.card().steps;
-    const set =
-      steps.find((one) => one.units === shown.units) ??
-      steps.find((one) => one.units === 'as-written');
-    return (set?.groups ?? []).filter((group) => group.steps.length > 0);
-  });
-
-  /**
-   * The ingredient groups the card shows, each line with the one thing the card says about its amount, if anything: that
-   * it was rounded, or - only where the shown variant would otherwise have changed it - why it is as written. A line is
-   * never both, since a line nothing changed was never rounded. Joined into one word here, so the line and what it says
-   * are always one space apart however the template is formatted.
-   */
-  protected readonly lineGroups = computed(() => {
-    const change = this.change();
-    return (this.shown()?.ingredientGroups ?? [])
-      .filter((group) => group.lines.length > 0)
-      .map((group) => ({
-        heading: group.heading,
-        lines: group.lines.map((line) => ({
-          text: line.text,
-          flag:
-            [
-              line.isRounded ? ROUNDED : null,
-              change !== null && line.unscaled !== null
-                ? UNSCALED_WORDS[line.unscaled][change]
-                : null,
-            ]
-              .filter((word) => word !== null)
-              .join(' ') || null,
-        })),
-      }));
-  });
-
-  /** Whether the times row has anything in it; with no time and no yield there is no row. */
-  protected readonly hasFacts = computed(() => {
-    const { prep, cook, additional, total } = this.card().times;
-    return (
-      prep !== null ||
-      cook !== null ||
-      additional !== null ||
-      total !== null ||
-      (this.shown()?.yield ?? null) !== null
-    );
-  });
-
-  /**
-   * What the shown variant would have done to its lines, and so what a line it could not change is told to say: a size
-   * other than 1× scales their amounts, and a unit system other than the blogger's writes them again in the other one.
-   * None, and nothing was going to change, so a line that is as written says nothing at all.
-   */
-  protected readonly change = computed<VariantChange | null>(() => {
-    const shown = this.shown();
-    if (shown === undefined) {
-      return null;
-    }
-    if (shown.factor.value !== '1') {
-      return 'scaled';
-    }
-    return shown.units === 'as-written' ? null : 'converted';
-  });
 
   /** What the recipe is filed under, each kind only when the blogger chose any of its words (RND-004). */
   protected readonly filing = computed(() => {

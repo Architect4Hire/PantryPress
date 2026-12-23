@@ -14,10 +14,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 /*
- * What the browser is sent, and what wakes (PP7.2, PP7.6, PP7.7, PP-D08, ARCH-008): the page is complete without
- * JavaScript, and with it nothing on a post wakes at all - the top, every part of the body, and the whole recipe card
- * render in `hydrate never`, so their code is never sent and the page data handed over holds none of their words. PP7.8
- * brings back the one part that wakes, and only when the reader uses it. A hydration mismatch is logged as an error, so
+ * What the browser is sent, and what wakes (PP7.2, PP7.6, PP7.7, PP7.8, PP-D08, ARCH-008): the page is complete without
+ * JavaScript, and with it only the recipe card's controls wake, and only when a reader uses one - the top of the post,
+ * every part of its body, and everything the card shows around those controls render in `hydrate never`, so their code
+ * is never sent and the page data handed over holds none of their words. A hydration mismatch is logged as an error, so
  * any error fails the run.
  */
 
@@ -75,8 +75,19 @@ const ONE = [
   'Keeps three days in the fridge.',
 ];
 
-/** Every other size the card's page data holds, which the page never shows while nothing switches it. */
-const OTHER_SIZES = ['⅝ cup all-purpose flour', '2 ½ cups all-purpose flour', '16 servings'];
+/** Every other size the card's page data holds, which the page never shows until a reader asks for one. */
+const OTHER_SIZES = ['⅝ cup all-purpose flour', '2 ½ cups all-purpose flour'];
+
+/** The same card at 2×, every line already worked out when page data was built (RND-003). */
+const TWO = [
+  '2 ½ cups all-purpose flour',
+  '1 cup cold butter, cubed',
+  '2 cups lemon juice',
+  'zest of 2 lemons (not scaled)',
+  '9-inch tart pan',
+  'Pie weights',
+  'Keeps three days in the fridge.',
+];
 
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
@@ -99,6 +110,21 @@ test.describe('without JavaScript', () => {
     for (const size of OTHER_SIZES) {
       await expect(page.getByText(size)).toHaveCount(0);
     }
+    // The controls are there, because the island wakes when one is used - and a reader without JavaScript is told so,
+    // rather than left pressing a button that cannot answer (PP7.8).
+    await expect(page.getByRole('button', { name: /1×/ })).toHaveAttribute('aria-pressed', 'true');
+    // Read as text, not as rendered words: Playwright reports a `<noscript>`'s visible text as empty either way.
+    expect(await page.locator('.pps-recipe__tools noscript').textContent()).toBe(
+      'Without JavaScript the recipe is shown at one size, in the measures the author wrote, and' +
+        ' these buttons cannot answer.',
+    );
+  });
+
+  test('a press changes nothing, and the recipe stays whole', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /2×/ }).click();
+    await expect(page.locator('.pps-recipe__lines li')).toHaveText(ONE);
+    await expect(page.getByRole('button', { name: /1×/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -113,9 +139,11 @@ test('the server sends the body HTML as page data holds it, and never again for 
   )![1];
   expect(state).toContain('pp-page-data');
   expect(state).not.toContain('crisp, buttery shell');
-  // PP7.7: the card renders in hydrate never too, so none of its words are handed over either.
-  expect(state).not.toContain('all-purpose flour');
-  expect(state).not.toContain('Keeps three days');
+  // PP7.8: the card hands over the sizes its controls switch between, and nothing it shows around them.
+  expect(state).toContain('all-purpose flour');
+  for (const words of ['Keeps three days', '9-inch tart pan', 'Bright and silky']) {
+    expect(state, words).not.toContain(words);
+  }
   expect(html).toContain(
     '<p>This tart is all about <strong>contrast</strong>: a crisp, buttery shell and a filling sharp enough to make you blink.</p><h2 id="the-shell">The shell</h2><p>Keep everything cold.</p>',
   );
@@ -131,21 +159,33 @@ test('the server-rendered page alone is accessible', async ({ page }) => {
 });
 
 test.describe('with JavaScript', () => {
-  test('wakes nothing on the post, and sends the code of nothing it rendered', async ({ page }) => {
+  test('wakes only the card’s controls, and only when the reader uses one', async ({ page }) => {
+    const island = chunkExporting('RecipeControls');
     const words = chunkExporting('PostHead');
-    // The card renders inside the slot's `hydrate never` block, so the slot's chunk is the card's code (PP7.7).
-    const card = chunkExporting('RecipeSlot');
+    const body = chunkExporting('BodyHtml');
     const requested = scriptsRequested(page);
     const errors = errorsLogged(page);
 
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     expect(requested.some((file) => file.startsWith('main-'))).toBe(true);
-    expect(requested).not.toContain(words);
-    expect(requested).not.toContain(card);
-    // Nothing on the page listens, so Angular writes no event-replay hook on any of it (PP7.7).
-    expect(await page.locator('[jsaction]').count()).toBe(0);
+    expect(requested).not.toContain(island);
+    // Nothing the card shows around its controls listens, so the page is handed no hook for any of it.
+    expect(await page.locator('.pps-recipe__head [jsaction]').count()).toBe(0);
+
+    // The press that wakes the island is replayed, so a reader's first press is the one that answers (PP7.2).
+    await page.getByRole('button', { name: /2×/ }).click();
+    await expect(page.getByRole('button', { name: /2×/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /1×/ })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.pps-recipe__lines li')).toHaveText(TWO);
+    expect(requested).toContain(island);
+
+    await page.getByRole('button', { name: /1×/ }).click();
     await expect(page.locator('.pps-recipe__lines li')).toHaveText(ONE);
+
+    await page.waitForLoadState('networkidle');
+    expect(requested).not.toContain(words);
+    expect(requested).not.toContain(body);
     expect(errors).toEqual([]);
     expect(await violations(page)).toEqual([]);
   });

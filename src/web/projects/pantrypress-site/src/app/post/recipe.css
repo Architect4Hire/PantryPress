@@ -11,11 +11,15 @@
  * The classic style and circle steps only: every selector is `.pps-recipe…`, so PP11.11 adds the magazine and index
  * styles and the other step styles as `.site[data-card=…] .pps-recipe` and `.site[data-steps=…] .pps-recipe__steps`
  * without touching these rules. A control's own focus ring is the primitive's (`reader.css`), never written again here.
+ *
+ * The one place a page restyles a reader primitive is the sizes' and units' segmented look, which PP7.4a handed here
+ * (design-system.md's written exception); it writes geometry alone, never a color, a ring or a font of its own.
  */
 
 /* The card's parts are blocks: their hosts are elements of the page's own. */
 pps-recipe-slot,
-pps-recipe-card {
+pps-recipe-card,
+pps-recipe-controls {
   display: block;
 }
 
@@ -103,6 +107,139 @@ pps-recipe-card {
   font-family: var(--f-display);
   font-size: max(15px, 1em);
   font-weight: var(--display-weight);
+}
+
+/*
+ * The controls (PP7.8), on the raised surface between the times and the recipe itself (the mockup's tools band): the
+ * sizes and the unit systems each as one segmented control, and cook mode beside them. The segmented look is this
+ * sheet's, the one place a reader primitive is restyled by a page, because PP7.4a handed it here; PP11.7's
+ * `data-btn=pill` is where it belongs once that option exists.
+ */
+.pps-recipe__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  padding: 14px 22px;
+  border-block-end: 1px solid var(--line);
+  background-color: var(--surface);
+  font-family: var(--f-display);
+  font-size: max(13px, 0.8em);
+}
+
+.pps-recipe__tool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.pps-recipe__tool-label {
+  color: var(--quiet, var(--muted));
+  font-family: var(--f-display);
+  font-size: max(12px, 0.75em);
+  font-weight: var(--display-weight);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/*
+ * One control, so its buttons share a boundary: the ends are rounded and the seams between them are not doubled. The
+ * band's own smaller type reaches the buttons through the primitive's `font: inherit`, so their padding - which is in
+ * `em` - comes in with it and nothing here sets a size.
+ */
+.pps-recipe__pills {
+  display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.pps-recipe__pills .ppr-button {
+  border-radius: 0;
+}
+
+.pps-recipe__pills .ppr-button + .ppr-button {
+  /* The seam, one button's boundary wide: `reader.css` writes 1.5px, and the spec holds the two together. */
+  margin-inline-start: -1.5px;
+}
+
+.pps-recipe__pills .ppr-button:first-child {
+  border-start-start-radius: var(--r);
+  border-end-start-radius: var(--r);
+}
+
+.pps-recipe__pills .ppr-button:last-child {
+  border-start-end-radius: var(--r);
+  border-end-end-radius: var(--r);
+}
+
+/* A pressed button is the accent fill (the primitive's own rule), so it must sit above its unpressed neighbours. */
+.pps-recipe__pills .ppr-button[aria-pressed='true'] {
+  position: relative;
+}
+
+/* Cook mode is a mode, not one of a set of amounts, so it sits apart from the two groups rather than beside them. */
+.pps-recipe__tool--cook {
+  margin-inline-start: auto;
+}
+
+/* A region that is always there, so a reader is told when the screen is being held; empty, it takes no room. */
+.pps-recipe__awake:empty {
+  display: none;
+}
+
+/* Said only while the browser is really holding the screen awake. */
+.pps-recipe__awake {
+  color: var(--accent-text);
+  font-size: max(12px, 0.78em);
+  font-weight: 600;
+}
+
+/*
+ * What a reader without JavaScript is told, in place of controls that cannot answer them (PP7.8). The element itself
+ * carries the words, because a browser with scripting on parses what is inside one as text and shows none of it.
+ */
+.pps-recipe__tools noscript {
+  display: block;
+  flex-basis: 100%;
+  color: var(--quiet, var(--muted));
+  font-size: max(12px, 0.78em);
+}
+
+/*
+ * Words a reader sees are read as they are written, and the ones a screen reader would read wrongly carry the right
+ * words beside them, out of sight. Clipped rather than hidden, so they are still read (as the frame's skip link is).
+ */
+.pps-recipe__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/*
+ * Cook mode: the recipe is set larger, for a reader who is reading it at arm's length with their hands full - far enough
+ * larger to be worth the press on a phone, where the root drops to 16px. Nothing moves and nothing is hidden, so the
+ * page a reader was looking at is still the page they are looking at.
+ */
+.pps-recipe [data-cook='on'] :is(.pps-recipe__lines, .pps-recipe__steps) li {
+  font-size: max(20px, 1.25em);
+  line-height: 1.65;
+}
+
+.pps-recipe [data-cook='on'] .pps-recipe__steps li {
+  padding-inline-start: 46px;
+}
+
+.pps-recipe [data-cook='on'] .pps-recipe__steps li::before {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
 }
 
 /* The ingredients beside the method, and the foot's parts beside each other, each column its own rule. */
@@ -302,6 +439,32 @@ pps-recipe-card {
 
   .pps-recipe__photo {
     max-width: 220px;
+  }
+
+  .pps-recipe__tools {
+    padding: 12px 16px;
+  }
+
+  /*
+   * A narrow container wraps a group onto a second row, and a shared boundary cannot wrap: a cell left mid-air with
+   * square outer corners reads as a broken frame. Each one becomes its own pill instead, which wraps as what it is.
+   */
+  .pps-recipe__pills {
+    gap: 6px;
+  }
+
+  .pps-recipe__pills .ppr-button,
+  .pps-recipe__pills .ppr-button:first-child,
+  .pps-recipe__pills .ppr-button:last-child {
+    border-radius: var(--r);
+  }
+
+  .pps-recipe__pills .ppr-button + .ppr-button {
+    margin-inline-start: 0;
+  }
+
+  .pps-recipe__tool--cook {
+    margin-inline-start: 0;
   }
 
   .pps-recipe__column {

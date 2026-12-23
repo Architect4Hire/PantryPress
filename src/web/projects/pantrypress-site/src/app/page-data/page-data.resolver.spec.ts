@@ -117,12 +117,12 @@ describe('FakePageDataSource', () => {
   });
 });
 
-// PP7.6, PP7.7: the body's HTML and every recipe card render inside `hydrate never`, so the browser is handed neither
-// again - only each part's place and kind, which is the list the page hydrates.
+// PP7.6, PP7.7, PP7.8: the body's HTML and all of a card but its controls render inside `hydrate never`, so the browser
+// is handed neither again - only each part's place and kind, and what the controls wake into.
 describe('what the browser is handed', () => {
   const post = pageDataExamples.post as PageDataDocument;
 
-  it("is the post less its body's HTML and cards, every part kept in its place and kind", () => {
+  it("is the post less its body's HTML and the card's static parts, each kept in its place", () => {
     const handed = forBrowser(post);
     if (handed.page.kind !== 'post' || post.page.kind !== 'post') {
       throw new Error('the example is a post');
@@ -135,35 +135,41 @@ describe('what the browser is handed', () => {
         expect(segment.html).toBe('');
       }
     }
-    // PP7.7: the card renders whole on the server, so the browser is handed a husk in its place - no title, no size in
-    // any unit system, no step, no note, nothing a reader would be sent twice.
-    const card = handed.page.body.find((segment) => segment.kind === 'recipe-card');
+    // PP7.8: the card hands over what its controls wake into - every size in every unit system, the steps, the times
+    // whose yield changes with the size, and the anchor their labels are named under - and nothing else.
+    const original = post.page.body.find((segment) => segment.kind === 'recipe-card')!.card;
+    const card = handed.page.body.find((segment) => segment.kind === 'recipe-card')!.card;
     expect(card).toEqual({
-      kind: 'recipe-card',
-      card: {
-        anchor: '',
-        printHref: '',
-        title: '',
-        summary: null,
-        image: null,
-        author: null,
-        times: { prep: null, cook: null, additional: null, total: null },
-        offersServings: false,
-        defaultVariant: 0,
-        variants: [],
-        steps: [],
-        equipment: [],
-        notes: [],
-        courses: [],
-        cuisines: [],
-        diets: [],
-        allergens: [],
-        nutrition: null,
-        video: null,
-      },
+      anchor: original.anchor,
+      times: original.times,
+      offersServings: original.offersServings,
+      defaultVariant: original.defaultVariant,
+      variants: original.variants,
+      steps: original.steps,
+      printHref: '',
+      title: '',
+      summary: null,
+      image: null,
+      author: null,
+      equipment: [],
+      notes: [],
+      courses: [],
+      cuisines: [],
+      diets: [],
+      allergens: [],
+      nutrition: null,
+      video: null,
     });
-    expect(JSON.stringify(handed)).not.toContain('all-purpose flour');
-    expect(JSON.stringify(handed)).not.toContain('Keeps three days');
+    // What the card shows around its controls renders on the server and is never read again in the browser.
+    for (const words of [
+      'Keeps three days',
+      '9-inch tart pan',
+      'Bright and silky',
+      '1 slice',
+      'Vegetarian',
+    ]) {
+      expect(JSON.stringify(handed), words).not.toContain(words);
+    }
     expect(handed.site).toEqual(post.site);
     expect(handed.schemaVersion).toBe(post.schemaVersion);
     expect(JSON.stringify(handed)).not.toContain('crisp, buttery shell');
@@ -199,8 +205,9 @@ describe('what the browser is handed', () => {
       jumpToRecipe: null,
     });
     expect(JSON.stringify(handed)).not.toContain('How to make a sharp, silky lemon tart.');
-    // The card was the post's largest piece: every size in every unit system, with every line in full (PP7.2b).
-    expect(JSON.stringify(handed).length).toBeLessThan(JSON.stringify(post).length - 12_000);
+    // The sizes the controls switch between are the card's largest piece and stay (PP7.8); what is saved is the rest
+    // of the post and the rest of the card.
+    expect(JSON.stringify(handed).length).toBeLessThan(JSON.stringify(post).length - 2_500);
   });
 
   it('is every other kind of page as it is', () => {

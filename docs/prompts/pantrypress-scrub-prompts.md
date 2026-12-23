@@ -9192,7 +9192,9 @@ now calls `provideClientHydration()` alone, which also turns on event replay.
 - **PP7.8:** without JavaScript the amount buttons do nothing yet announce `aria-pressed`; say what a reader without
   JavaScript gets (or use radio inputs and CSS, no island). Give each amount a spoken label from page data ("1×" can be
   read as "1 multiplied by"), derive the heading's id from a page-data key (several cards on a page), and style the pressed
-  state from tokens (PP7.4a).
+  state from tokens (PP7.4a). (Closed at PP7.8: the island stayed, a `<noscript>` says what a reader without JavaScript
+  gets, the spoken labels are `recipe-words.ts`'s until page data carries words in the site's language, the controls'
+  labels are named under the card's anchor, and the pressed state is the primitive's own accent fill.)
 - **PP7.4:** check the four-font rule (rendering.md) beside the budget. **PP8:** attribute chunks per route, or the budget
   counts every lazy route's chunk once there are several. **PP7.5/PP7.14:** golden HTML files (ARCH-005); the budget's
   byte comparison is not one. **PP7.5/PP11:** `index.html`'s fixed `<title>` and `lang` come from page data. **PP19:** no
@@ -10177,7 +10179,26 @@ BEHAVIOR: Plan, wait for approval, implement with golden tests including no-nutr
   the flags' wording per change, groups, the nutrition panel and disclaimer, the filing, the lazy photo, the print address,
   the list roles, `lang`), `recipe-css.spec.ts` (tokens only, no ring of its own, every part styled, container queries,
   1,500 bytes gzip), the resolver's husk, and the three site e2e files.
-- **Review.** `public-site-reviewer` and `design-review`: no blocker; every major and minor fixed. The print address was
+- **Review.** `public-site-reviewer` and `design-review`: no blocker. **One major defect found and fixed: a wake lock
+  could be stranded.** Two presses while the first ask was still out - which on a phone is a call to the platform, not
+  instant - gave out a second lock and left the first held for the life of the page, with cook mode reading off; and an
+  older lock's `release` event, which arrives after the fact, cleared what a newer lock was holding. Now only one ask is
+  ever out, a lock that arrives for a reader who has since turned cook mode off is let go at once, and a lock's release
+  is believed only while that lock is the one being held. Five tests pin it, two of which fail if either guard is
+  removed (checked). Also fixed: the band was the card's heaviest row where the mockup made it the lightest; the
+  segmented control came apart into square-cornered cells wherever it wrapped, which is at the tested 320px; cook mode's
+  effect was +8%, and +1.28px on a phone, which is not worth a press; the status region was created together with its
+  words, so a screen reader would rarely announce it; the `<noscript>` note covered neither cook mode nor the measures,
+  and was left out entirely on a one-size card where cook mode was still a dead button; `navigator` was not in the
+  SSR-safety lint; the focus-ring run checked links only, now that the page has buttons and a pressed one is an accent
+  fill; cook mode's selectors were unscoped; two assertions could not fail; `pps-recipe-controls` had no `display`; and
+  the seam's width silently depended on `reader.css`'s. `design-system.md` now carries the written exception for the
+  segmented look that PP7.4a's hand-off had only implied. Recorded rather than changed: the tick-box that spec 12's
+  PP7.7 note promised to cook mode is re-deferred to PP11.11 in writing; the permissions policy that names
+  `screen-wake-lock` sits on the API tier and not the document's (pre-existing, PP1.8 - a hand-off below); splitting
+  `recipe-words.ts` would move bytes between two counted chunks and save none.
+
+  Every other major and minor from the PP7.7 review was fixed at PP7.7. The print address was
   written unchecked; "(not scaled)" was said of a convert-only variant; the five part headings were one weight, so nothing
   said what a reader cooks from; the card repeated the hero at full column width; `list-style: none` took the list role
   with it; the card re-declared a primitive's focus ring; the filing was a third look-alike fact grid; "(rounded)" changed
@@ -10226,7 +10247,7 @@ BEHAVIOR: Plan, wait for approval, implement with golden tests including no-nutr
 - **PP11.8:** the card's English words are `recipe-words.ts`, each marked `lang="en"` on a site in another language, the
   reference vocabulary's words included. They join the frame's when page data carries words in the site's language.
 
-### PP7.8 Scaling, units, and cook mode enhancement
+### PP7.8 Scaling, units, and cook mode enhancement - done
 
 ```text
 SCOPE: Add the recipe-controls island: a @defer (hydrate on interaction) component that switches between
@@ -10236,6 +10257,91 @@ RESTRICTION: Only this island hydrates. Browser APIs only after hydration. Page 
 JavaScript. If PP7.2 chose the vanilla fallback, implement it as a script under 5 KB instead.
 BEHAVIOR: Plan, wait for approval, implement with Playwright tests with JS on and off.
 ```
+
+- **What shipped.** `RecipeControls` (`post/recipe-controls.ts`) holds the times row, a controls band on `surface`
+  between it and the recipe (the mockup's tools band), and the recipe itself - the three parts a variant decides, the
+  yield among them. It sits in `@defer (on idle; hydrate on interaction)`, so its code is fetched only when a reader uses
+  a control and the press that woke it is replayed. Size, units and cook mode are `button[pprButton]` toggles with
+  `aria-pressed`, the sizes and the units each grouped as one segmented control (PP7.4a's hand-off; `data-btn=pill` is
+  still PP11.7's). PP7.2 chose Angular hydration over a vanilla fallback, so the restriction's 5 KB script is not it.
+- **No arithmetic (RND-003).** A press picks another precomputed variant by the pair of keys the two controls hold; a
+  size is its exact factor **and**, for one asked for by number, that number, since 16 servings of a recipe that makes 8
+  shares 2×'s factor. An ask naming no variant is not taken, and the pressed state is the shown variant's, not the ask's.
+- **Owner decisions (asked and answered before implementing).** Render the controls and say in a `<noscript>` what a
+  reader without JavaScript gets (PP7.2's question, closed); word the spoken labels in `recipe-words.ts` rather than bump
+  the page-data schema; make cook mode always worth pressing and claim the screen only where a lock is really held. The
+  copy and the rules are the decision log's (2026-12-23).
+- **PP7.7's hydration boundary moved**, as PP7.6's hand-off asked: a block that never hydrates cannot hold one that
+  does, so the card's static parts are each their own `hydrate never` block and the slot and card shells hydrate again.
+  `forBrowser` keeps the sizes, the steps, the times and the anchor and husks the rest, so `ng-state` is 14,307 bytes raw
+  (3,372 at PP7.7, 16,757 before it). The island needs every size in the browser, because the browser never fetches page
+  data again (PP-D08): how many sizes a build makes is what decides that figure, and is still PP7.11's (the PP7.2b
+  hand-off).
+- **The budget now counts what a reader can download (owner, asked during the prompt).** It read 99,963 of 100,000
+  bytes gzip - 37 bytes spare - of which 3,304 were chunks no reader can ever fetch, because
+  `check-site-budget.mjs` counted every on-demand chunk "as if the reader woke every one" and a `hydrate never` block's
+  chunk is never asked for. The public site is entered only by a document load (its links are plain `href`s and the
+  browser never fetches page data, PP-D08), so a block whose triggers are all `hydrate …` has no trigger that can fire.
+  `scripts/defer-blocks.mjs` reads the app's own templates and answers which components are named only inside such
+  blocks; the budget reports their chunks apart from it. It errs towards counting - a component named anywhere else, and
+  any chunk whose exports it cannot account for, is counted - so the figure stays an upper bound. It names exactly
+  `SiteHeader`, `SiteFooter`, `PostHead` and `BodyHtml` (3,304 bytes gzip), the same four `e2e-site` proves a browser
+  never requests. **The page is 96,801 bytes gzip, 96.8%**, with 86,922 initial.
+- **Found while building.** A `<noscript>` carrying an element cannot be hydrated: a browser with scripting on parses its
+  contents as text, so the element is in the template and not in the DOM, and hydration fails with NG0500. It carries
+  text only, styled through the element itself. Also: the card, its controls and the slot held one another in a circle,
+  so the anchor helpers moved to `post/recipe-anchors.ts`.
+- **Tests.** `recipe-controls.spec.ts` (14 cases: what each control offers, the spoken words, switching while keeping the
+  other choice, a custom servings size against the factor it shares, an ask that names nothing, the steps' pairing and
+  fallback, the label ids, the `<noscript>`, and cook mode against a stand-in wake lock that holds, refuses, and is
+  missing). `recipe-card.spec.ts` now covers the static parts alone, rendering its two `hydrate never` blocks.
+  `recipe-css.spec.ts` adds the band, the segmented look as the one place a page restyles a primitive, the clipped
+  spoken words, and cook mode moving and hiding nothing. The resolver's spec pins what the controls wake into. Playwright
+  with JavaScript **off** (the recipe whole at 1×, the `<noscript>`, a press changing nothing) and **on** (the island's
+  chunk never fetched until used, the press replayed, size and units switching while keeping the other choice, metric
+  steps, cook mode setting the recipe larger and claiming the screen only where a lock is granted).
+- **Verification.** `npm run lint` (all three clean), `npm test` (231, 1,010, 128; telemetry 5, scripts 5), `npm run
+  build` (budget 96.8%, fonts 0, the admin and server checks), `npm run e2e:site --project=chromium --project=webkit`
+  (282 passed, 1 skipped, 1 failed), `npx tsc -p e2e-site`, Prettier on every file touched. No .NET change, so no
+  `dotnet` run; no two-site test owed (the page reads only the page data it is given).
+- **Not verified or left.**
+  - **Firefox cannot run here**, as at PP7.7: every Firefox test fails to launch (`Could not find profile folder`) on
+    this machine, on HEAD as much as on this change. The one WebKit failure, `site-shell.e2e.ts` "skips past the header
+    to the page", also fails on HEAD untouched.
+  - Cook mode's wake lock is proven by a stand-in in the unit spec and by the real API in the browser run, where
+    headless Chromium has the API and refuses the lock - which is the case the badge must not claim, and does not.
+- **Not in it.** The print page (PP7.9); JSON-LD (PP7.10); the magazine and index styles, the other step styles, badges,
+  the chef note and the jump label (PP11.11); the rating and the rate control (PP12); page-data fields for the spoken
+  labels (PP11.8); how many sizes a build makes (PP7.11).
+
+*Hand-offs from PP7.8:*
+
+- **PP8 (the budget):** `defer-blocks.mjs` reads templates, so a component named only through something other than its
+  selector - a dynamic component, a token - would be read as unfetchable. Nothing does that today; a chunk whose exports
+  it cannot account for is counted, which keeps the figure an upper bound. The other thing it cannot tell apart is still
+  a chunk only another route loads, once routes are lazy.
+- **PP7.9:** cook mode and the controls must not print (`recipe.css` has no print rules yet), and the print page shows
+  one size - decide whether it is the card's default or the size the reader last chose, which only the island knows.
+- **PP7.11:** page data should carry a `CardSteps` for every unit system its variants use (the card falls back to the
+  as-written set), and every size in every unit system, or a pair of keys will name nothing. How many numbers of
+  servings to make is the open PP7.2b question, and it is now the largest thing in `ng-state`.
+- **PP11.7:** the sizes' segmented look is `recipe.css`'s `.pps-recipe__pills .ppr-button`, the one place a page
+  restyles a reader primitive; `data-btn=pill` is where it belongs once that option exists, and the rule should move
+  there rather than be duplicated.
+- **PP11.8:** the controls' English - "Size", "Units", "Cook mode", "Screen stays on", the spoken size and unit words,
+  and the `<noscript>` sentence - is `recipe-words.ts`, marked `lang="en"`. They join the card's and the frame's when
+  page data carries words in the site's language.
+- **PP12 (ratings) and any later island:** a `<noscript>` may carry text and never an element, or hydration fails
+  (NG0500); a block that never hydrates cannot hold one that does; and a `role="status"` region must be in the page
+  before its words are, or a screen reader may never read them.
+- **PP9.3 / PP19.2 (the document's headers):** `PermissionsPolicies.Public` names `screen-wake-lock=(self)` for cook
+  mode, and `PantryPress.Site` applies it - but that host serves the JSON API, never a reader's document. The document
+  comes from `site-ssr`, whose `server.ts` sets no security headers at all. Cook mode's lock works today only because a
+  browser's default allowlist is `self`; the day the edge sends the `DenyAll` default to documents, it stops, silently.
+  The document tier must carry it. Pre-existing (PP1.8); PP7.8 is the prompt that ships the feature.
+- **PP11.11:** the ingredient tick-box spec 12 promised to cook mode is still owed (its PP7.7 note is amended to say
+  so); arrow-key movement inside a segmented control, and some sign between a press and the island's code arriving, are
+  both unbuilt and recorded in spec 12.
 
 ### PP7.9 Print view
 

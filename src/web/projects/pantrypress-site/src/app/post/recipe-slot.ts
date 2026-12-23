@@ -6,21 +6,8 @@ import {
   input,
 } from '@angular/core';
 import { RecipeCard } from '../page-data/generated/page-data';
+import { cardId, isCardAnchor } from './recipe-anchors';
 import { RecipeCardView } from './recipe-card';
-
-/**
- * Whether an id is a recipe card's anchor - `recipe-1`, `recipe-2`, … - the family BodyAnchors keeps from every heading
- * of a body and from the frame. Page data names the anchor; the page writes it as an id only in that form, so a builder's
- * mistake can never give a card the frame's `main` or a heading's id.
- */
-export function isCardAnchor(anchor: string): boolean {
-  return /^recipe-[1-9][0-9]*$/.test(anchor);
-}
-
-/** A name under a card's anchor (`recipe-1-title`, `recipe-1-ingredients`); with no anchor, no name at all. */
-export function cardId(anchor: string | null, part: string): string | null {
-  return anchor === null ? null : `${anchor}-${part}`;
-}
 
 /**
  * Where a recipe card goes in a post's body (PP7.6): a section with the card's anchor (`recipe-1`), which "Jump to recipe"

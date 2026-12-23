@@ -33,10 +33,11 @@ function partOf(segment: BodySegment): BodyPart {
  * site inserts HTML (PP7.3), and each recipe card in its slot - then the places later phases fill. Page data for any
  * other kind of page renders the frame alone, until PP7.13a and PP8 route them.
  *
- * What never changes after the server renders it - the top, every part of HTML, and every recipe card (PP7.7) - sits in
- * `@defer (hydrate never)`, so its code never reaches the browser and the browser never needs its words (the resolver
- * leaves the body's HTML and each card out of what it hands over). What hydrates is this page's own list of parts, each
- * in its place and kind, so PP7.8's controls can wake in their card.
+ * What never changes after the server renders it sits in `@defer (hydrate never)`, so its code never reaches the browser
+ * and the browser never needs its words (the resolver leaves them out of what it hands over): the top of the post, every
+ * part of HTML, and each card's own static parts, which the card itself holds (PP7.7). A card's slot is not deferred
+ * here, because a block that never hydrates cannot hold one that does, and the card's controls do (PP7.8). What hydrates
+ * is this page's own list of parts, each in its place and kind, so those controls can wake in their card.
  *
  * Empty placeholders until their phases (the restriction): the after-card ad, right after the post's first card and only
  * when it has one (spec 13.1, MON-002; PP15), and ratings and comments after the body (PP12). The rating summary's is in
@@ -62,9 +63,7 @@ function partOf(segment: BodySegment): BodyPart {
                 }
               }
               @case ('recipe-card') {
-                @defer (hydrate never) {
-                  <pps-recipe-slot [card]="part.card" [locale]="document().site.locale" />
-                }
+                <pps-recipe-slot [card]="part.card" [locale]="document().site.locale" />
                 @if ($index === firstCard()) {
                   <div class="pps-slot" data-slot="ad-after-card"></div>
                 }

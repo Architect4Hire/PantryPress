@@ -4,7 +4,11 @@
 // For each page it renders, it counts every first-party script and stylesheet the page can ever load, as it is sent:
 // the document's own inline scripts and styles, the scripts and stylesheets it names (module preloads, preloads, and
 // prefetches included), everything those import, and every chunk they can load on demand - the islands' code, as if
-// the reader woke every one. Each file is compressed on its own, as the edge sends it, except a file under 1 KB, which
+// the reader woke every one. A chunk no reader can ever fetch is reported apart from the budget rather than counted in
+// it (`defer-blocks.mjs`): a `@defer` block whose triggers are all `hydrate …` renders on the server and is never
+// claimed, so its code is never asked for, and counting it would charge a page for bytes nobody downloads. The reading
+// errs towards counting, so the figure stays an upper bound.
+// Each file is compressed on its own, as the edge sends it, except a file under 1 KB, which
 // Front Door sends as it is and is counted raw. It fails when a page is over 100,000 bytes with gzip (the larger of the
 // two; brotli is reported beside it), and when a page names a script or stylesheet by an absolute address: no
 // third-party script is allowed before PP-D11's allow-list (PP15), and a first-party file named that way would otherwise
@@ -13,9 +17,9 @@
 // It also fails when a page renders differently twice - the very first render after the server starts against the
 // next - or differently for a query string, which page data never holds (ARCH-005).
 //
-// Reported beside the budget, not counted in it: the page data the document carries for hydration (`ng-state`, JSON,
-// which RND-007 does not count as script), and the CSP hash of every inline script and style, which the per-site
-// policy must allow (PP9.6).
+// Reported beside the budget, not counted in it: the code of every block that can never be fetched (above), the page
+// data the document carries for hydration (`ng-state`, JSON, which RND-007 does not count as script), and the CSP hash
+// of every inline script and style, which the per-site policy must allow (PP9.6).
 //
 // Fonts are not bytes of the budget; they have a rule of their own (rendering.md, CUS-STD-06, PP7.4): a page fails when
 // it can load more than four font files - every address an `@font-face` rule names in its inline styles and the style
@@ -25,17 +29,23 @@
 // exact; once routes are lazy (PP8), every route's chunk is reachable from `main`, so the count becomes the whole
 // application's - an upper bound, never an undercount - until it attributes chunks per route.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { neverFetched } from './defer-blocks.mjs';
 import { fontAddresses, isRemote } from './font-files.mjs';
 import { browserDir, startSite } from './site-server.mjs';
 
 const BUDGET_BYTES = 100_000;
+// The site's own components and the reader primitives it shows, for telling a chunk no reader can fetch from an island's.
+const SOURCES = ['projects/pantrypress-site/src/app', 'projects/pantrypress-ui/themes/src'];
 const MAX_FONT_FILES = 4;
 const EDGE_COMPRESSES_FROM_BYTES = 1024;
 const PAGES = ['/'];
 const QUERY = '?utm_source=check&page=other';
+
+const sources = SOURCES.flatMap((dir) => typescriptIn(dir));
+const { never: neverFetchedClasses, declared: declaredClasses } = neverFetched(sources);
 
 const site = await startSite();
 const problems = [];
@@ -141,14 +151,17 @@ function report(page, html) {
     rows.push(measure(relative(browserDir, file), 'initial', readFileSync(file), true));
   }
   for (const file of onDemand) {
-    rows.push(measure(relative(browserDir, file), 'on demand', readFileSync(file), true));
+    const when = fetchable(file) ? 'on demand' : 'never fetched';
+    rows.push(measure(relative(browserDir, file), when, readFileSync(file), true));
   }
 
   const sum = (when, key) =>
     rows
       .filter((row) => when === undefined || row.when === when)
       .reduce((total, row) => total + row[key], 0);
-  const gzip = sum(undefined, 'gzip');
+  const inBudget = (row) => row.when !== 'never fetched';
+  const total = (key) => rows.filter(inBudget).reduce((all, row) => all + row[key], 0);
+  const gzip = total('gzip');
   const line = (name, raw, gz, br) =>
     console.log(`  ${name.padEnd(52)} ${bytes(raw)} ${bytes(gz)} ${bytes(br)}`);
 
@@ -158,10 +171,18 @@ function report(page, html) {
     line(`${row.name.padEnd(42)} ${row.when}`, row.raw, row.gzip, row.brotli);
   }
   line('initial', sum('initial', 'raw'), sum('initial', 'gzip'), sum('initial', 'brotli'));
-  line('every island woken', sum(undefined, 'raw'), gzip, sum(undefined, 'brotli'));
+  line('every island woken', total('raw'), gzip, total('brotli'));
   console.log(
     `  budget ${BUDGET_BYTES.toLocaleString('en-US')} bytes gzip: ${((gzip / BUDGET_BYTES) * 100).toFixed(1)}% used`,
   );
+  if (rows.some((row) => row.when === 'never fetched')) {
+    line(
+      'never fetched, not counted',
+      sum('never fetched', 'raw'),
+      sum('never fetched', 'gzip'),
+      sum('never fetched', 'brotli'),
+    );
+  }
   console.log(`  page data carried for hydration (ng-state, not counted): ${state} bytes raw`);
   for (const hash of hashes) {
     console.log(`  CSP ${hash}`);
@@ -224,6 +245,19 @@ function counted(attributes) {
   return false;
 }
 
+/**
+ * Whether a reader could ever fetch this chunk: yes unless every component it exports is one the site names only inside
+ * a block that can never be fetched. A chunk whose exports these sources never declared - a shared dependency chunk,
+ * whose names the build has rewritten - is counted, because nothing here can say it is not fetched.
+ */
+function fetchable(file) {
+  const exported = [...readFileSync(file, 'utf8').matchAll(/\bas ([A-Z]\w+)\s*[,}]/g)].map(
+    (match) => match[1],
+  );
+  const known = exported.filter((name) => declaredClasses.has(name));
+  return known.length === 0 || known.some((name) => !neverFetchedClasses.has(name));
+}
+
 // The files a set of files reaches through static imports and CSS @import, and through dynamic imports when asked.
 function closure(start, followDynamic) {
   const seen = new Set();
@@ -256,6 +290,20 @@ function closure(start, followDynamic) {
     }
   }
   return [...seen];
+}
+
+/** Every TypeScript source under a folder, less its tests, as `defer-blocks.mjs` reads them. */
+function typescriptIn(dir) {
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...typescriptIn(path));
+    } else if (path.endsWith('.ts') && !path.endsWith('.spec.ts')) {
+      found.push({ path, source: readFileSync(path, 'utf8') });
+    }
+  }
+  return found;
 }
 
 // The addresses a style sheet's `@import` rules name.

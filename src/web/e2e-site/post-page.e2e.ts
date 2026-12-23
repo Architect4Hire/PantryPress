@@ -8,7 +8,8 @@ import { join } from 'node:path';
  * state (projects/pantrypress-site/src/app/post/golden) inside the site's frame with the style sheet the site sends. In
  * light and dark: axe (WCAG 2.2 AA), no overflow at 320 to 1280px, a focus ring on everything a keyboard reaches. Jump
  * to recipe lands on the card and stays on its page; the featured image is asked for first; the top of the post, its
- * words, and every recipe card (PP7.7) never hydrate, so their code is never fetched.
+ * words, and everything the card shows around its controls never hydrate, so their code is never fetched (PP7.7), while
+ * the controls themselves switch the sizes page data already holds and turn cook mode on (PP7.8).
  */
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -93,9 +94,13 @@ async function overflowing(page: Page): Promise<string[]> {
   });
 }
 
-/** Each of the post's own controls shows a 2px solid ring in the links' color (the ink of the ground it sits on). */
+/**
+ * Each of the post's own controls shows a 2px solid ring in the links' color (the ink of the ground it sits on). The
+ * card's buttons are in it too (PP7.8), pressed ones included: a pressed toggle is an `accent` fill, which is the one
+ * ground on the card where the ring has to be measured rather than assumed.
+ */
 async function ringsMissing(page: Page): Promise<string[]> {
-  const focusable = page.locator('.pps-post a[href]');
+  const focusable = page.locator('.pps-post a[href], .pps-post button');
   const count = await focusable.count();
   expect(count).toBeGreaterThan(0);
   await page.keyboard.press('Shift');
@@ -223,12 +228,9 @@ test.describe('the post, without JavaScript', () => {
 });
 
 test.describe('the post, with JavaScript', () => {
-  test('never fetches the top of the post, its words, or its card, and logs no error', async ({
-    page,
-  }) => {
+  test('never fetches the top of the post or its words, and logs no error', async ({ page }) => {
     const head = chunkExporting('PostHead');
-    // The card renders inside the slot's `hydrate never` block, so the slot's chunk is the card's code (PP7.7).
-    const card = chunkExporting('RecipeSlot');
+    const body = chunkExporting('BodyHtml');
     const requested: string[] = [];
     const errors: string[] = [];
     page.on('request', (request) => requested.push(new URL(request.url()).pathname.slice(1)));
@@ -237,7 +239,7 @@ test.describe('the post, with JavaScript', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     expect(requested).not.toContain(head);
-    expect(requested).not.toContain(card);
+    expect(requested).not.toContain(body);
     expect(errors).toEqual([]);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
   });
@@ -245,7 +247,7 @@ test.describe('the post, with JavaScript', () => {
   // ARCH-008, PP7.6, PP7.7: the browser is handed page data without the body's HTML or any card, because both render in
   // `hydrate never`. If either were ever created in the browser rather than kept, it would be written empty: so the page
   // must hold exactly the server's words once it has woken.
-  test('keeps every word of the body and the card the server rendered, after hydrating', async ({
+  test('keeps every word of the body and the card the server rendered, after hydrating and after the island wakes', async ({
     page,
     request,
   }) => {
@@ -261,11 +263,91 @@ test.describe('the post, with JavaScript', () => {
 
     await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
-    // The card's own words survive hydration too, though the page data handed over holds none of them (PP7.7).
+    // The card's static parts survive hydration, though the page data handed over holds none of their words (PP7.7).
+    await expect(page.locator('.pps-recipe__disclaimer')).toHaveCount(1);
     await expect(page.locator('.pps-recipe__lines li').first()).toHaveText(
       '1 ¼ cups all-purpose flour',
     );
+    // And they survive the island waking beside them (PP7.8).
+    await page.getByRole('button', { name: /2×/ }).click();
+    await expect(page.locator('.pps-recipe__lines li').first()).toHaveText(
+      '2 ½ cups all-purpose flour',
+    );
+    await page.waitForLoadState('networkidle');
+    expect(await shown()).toEqual(parts);
     await expect(page.locator('.pps-recipe__disclaimer')).toHaveCount(1);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
+  });
+
+  // RND-003: every size and unit system was worked out when page data was built; the page only shows another one.
+  test('switches size and units between what page data already holds, and keeps the other choice', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const lines = page.locator('.pps-recipe__lines li');
+    const size = (name: RegExp) =>
+      page.getByRole('group', { name: 'Size' }).getByRole('button', { name });
+    const units = (name: RegExp) =>
+      page.getByRole('group', { name: 'Units' }).getByRole('button', { name });
+
+    await size(/2×/).click();
+    await expect(lines.first()).toHaveText('2 ½ cups all-purpose flour');
+    await expect(page.locator('.pps-recipe__times .pps-recipe__fact').last()).toHaveText(
+      'Makes 16 servings',
+    );
+
+    await units(/Metric/).click();
+    await expect(size(/2×/)).toHaveAttribute('aria-pressed', 'true');
+    await expect(lines.first()).toHaveText('300 g all-purpose flour (rounded)');
+    // Steps never scale; only their temperatures convert (RCP-005).
+    await expect(page.locator('.pps-recipe__steps li').nth(1)).toContainText('190°C');
+
+    await size(/½×/).click();
+    await expect(units(/Metric/)).toHaveAttribute('aria-pressed', 'true');
+    await expect(lines.first()).toHaveText('75 g all-purpose flour (rounded)');
+  });
+
+  test('turns cook mode on, and promises the screen only where the browser has a lock', async ({
+    page,
+    browserName,
+  }) => {
+    await page.goto('/');
+    // Whether this browser really grants a screen lock, asked of the browser rather than assumed: headless Chromium has
+    // the API and refuses the lock, which is the case "Screen stays on" must not claim.
+    const granted = await page.evaluate(async () => {
+      if (!('wakeLock' in navigator)) {
+        return false;
+      }
+      try {
+        const lock = await navigator.wakeLock.request('screen');
+        await lock.release();
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    const cook = page.getByRole('button', { name: 'Cook mode' });
+    const line = page.locator('.pps-recipe__lines li').first();
+    const before = await line.evaluate((li) => parseFloat(getComputedStyle(li).fontSize));
+
+    await cook.click();
+    await expect(cook).toHaveAttribute('aria-pressed', 'true');
+    // Cook mode is always worth pressing: the recipe is set larger whether or not a wake lock can be had, and far
+    // enough larger to be worth it at arm's length (the floor is a phone's 16px root).
+    expect(
+      await line.evaluate((li) => parseFloat(getComputedStyle(li).fontSize)),
+    ).toBeGreaterThanOrEqual(20);
+    // The status region is always in the page, so a screen reader has it before it has words; only its words come and
+    // go, and they come only when a lock is really held.
+    const awake = page.locator('.pps-recipe__awake');
+    await expect(awake).toHaveCount(1);
+    await expect(awake).toHaveText(granted ? 'Screen stays on' : '');
+    test.info().annotations.push({ type: 'wake lock', description: `${browserName}: ${granted}` });
+
+    await cook.click();
+    await expect(cook).toHaveAttribute('aria-pressed', 'false');
+    await expect(awake).toHaveText('');
+    expect(await line.evaluate((li) => parseFloat(getComputedStyle(li).fontSize))).toBe(before);
   });
 
   test('asks for the featured image first, never lazily', async ({ page }) => {

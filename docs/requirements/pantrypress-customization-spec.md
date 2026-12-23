@@ -531,13 +531,48 @@ Fixed parts of every card style, not configurable: title, summary, rating, print
 - **The byline.** The card shows "By {author}", which the fixed-parts list does not name: page data carries it
   (`RecipeCard.Author`, the post's byline) and a recipe read apart from its post should still say whose it is.
 - **Ingredients** are plain dotted rules, not the mockup's accent tick-box: a box a reader cannot tick is a false
-  affordance until something can tick it (PP7.8's cook mode).
+  affordance until something can tick it. PP7.8 did not build it - cook mode sets the recipe larger and holds the screen
+  awake, and ticking a line off is a thing of its own, with its own state to keep - so the tick-box is still owed, and is
+  PP11.11's with the rest of the card's look.
 - **The photo** is a 200px square beside the recipe's words, 220px under them in a narrow container (the mockup's card
   head), never the full column: it is the post's own featured image (PP6.1b), already shown above the body.
 - **Print** is the secondary button, so the page keeps one primary action ("Jump to recipe", PP7.6). Its page is PP7.9's,
   so the link leads nowhere until then, and it is written only when page data names a path on this site.
 - Badges, the chef note, the jump label, the magazine and index styles and the other step styles are PP11.11's; the
-  rating and the rate control are PP12's; the servings and units controls and cook mode are PP7.8's.
+  rating and the rate control are PP12's.
+
+*As built (PP7.8), the controls:*
+
+- **Where.** One band on `surface` between the times row and the recipe (the mockup's tools band), holding the size
+  control, the units control and cook mode. The band, the times row and the recipe itself are the one part of a post
+  that hydrates, because the yield in the times row changes with the size.
+- **"Size", not "Servings".** The group's values are `½×` and `1×` as often as `12 servings`, and "Size" is what the
+  editor's own control for the same thing is called. The mockup's label was "Servings".
+- **Three unit systems, not two.** Page data carries as-written, US and metric, and the blogger's own measures are what
+  a reader must be able to get back to (RCP-002), so the group is As written / US / Metric. The mockup showed US/Metric.
+  Only the systems a card's variants really carry are offered, and neither group is offered when there is nothing to
+  switch between.
+- **Spoken words.** A size or unit whose visible words a screen reader reads wrongly ("½×" as "one half multiplication
+  sign") carries the right words beside them, out of sight, never instead of them: an accessible name must still contain
+  the words a reader sees (WCAG 2.2 AA 2.5.3).
+- **Cook mode** sets the ingredients and steps larger, and holds the screen awake where the browser has a lock. "Screen
+  stays on" is said only while a lock is really held, so a browser that has the API and refuses the lock never promises
+  it. It is offered whatever the recipe has to switch, because it is about the screen.
+- **Without JavaScript** the recipe is complete at the size page data names and the controls cannot answer, so a
+  `<noscript>` beside them says so, whenever any control is shown - cook mode alone included, because it is a button a
+  press cannot answer just as much. It carries text only: a browser with scripting on parses what is inside one as text,
+  so an element there would be in the template and not in the DOM, and hydration would fail.
+- **Weight.** The band is the card's lightest row, in the display face a size below the times row's values: the facts of
+  the recipe are what the eye should land on, not the controls above them. Cook mode sits apart from the two groups, so
+  three accent fills in a row never read as one set of choices.
+- **A narrow container** breaks each group's shared boundary into separate pills, because a shared boundary cannot wrap:
+  a cell left mid-air with square outer corners reads as a broken frame rather than one control.
+- **An ask that names no variant** - a size page data carries in some unit systems and not others - is not taken, and
+  nothing moves. Page data should never hold such a card (PP7.11 owes every pair), so this is a floor, not a feature;
+  the alternative, withdrawing an option as the other control changes, would move the controls under the reader's hand.
+- **Not built yet:** arrow-key movement within a group (every toggle is its own tab stop, which axe and WCAG allow but
+  which is not how a segmented control usually moves), and any sign between a press and the island's code arriving - the
+  press is replayed, so nothing is lost, but a reader on a slow link sees nothing for a moment.
 
 Badge labels: Kitchen-tested, Freezer-friendly, One bowl, Kid favorite, Make-ahead, Gluten-free, Dairy-free, Vegan, Under 30 minutes, Budget. Rendered as uppercase pills in `hl` and `hl-ink`. Diet badges (Gluten-free, Dairy-free, Vegan) are blogger claims and also set `suitableForDiet` in JSON-LD only when the recipe's diet field agrees.
 

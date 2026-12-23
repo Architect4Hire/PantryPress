@@ -45,7 +45,9 @@ PP-D07, PP-D17, THM-001 to THM-013. One library, two entry points (DECIDE defaul
     pagination, field, and notice are components.
   - **Styles:** they listen to nothing and carry no styles of their own (`ViewEncapsulation.None`). Their one sheet is
     `themes/src/styles/reader.css`, loaded after the tokens and shipped as `@pantrypress/ui/themes/reader.css`, so no
-    page holds an inline style or needs its CSP hash.
+    page holds an inline style or needs its CSP hash. **One written exception** (PP7.4a's hand-off, built at PP7.8): a
+    page's sheet may join buttons into one segmented control (`recipe.css`'s `.pps-recipe__pills .ppr-button`), and
+    writes geometry alone - never a color, a ring, or a size of its own. It moves to `data-btn=pill` at PP11.7.
   - **Tokens:** the sheet reads only the contract's tokens, plus three hooks that a context on a fill (the highlight
     notice; later the banner header and signup band) sets, each to a role: `--ring` (the focus ring), `--link` (a
     link's words), and `--quiet` (secondary words and a control's boundary). Primary words inherit their color, so a

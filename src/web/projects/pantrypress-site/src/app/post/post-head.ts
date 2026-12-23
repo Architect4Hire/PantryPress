@@ -9,7 +9,7 @@ import { PprButton, PprImage } from '@pantrypress/ui/themes';
 import { PostPage } from '../page-data/generated/page-data';
 import { menuLinks } from '../shell/menu-links';
 import { fixedWordsLanguage } from '../shell/site-attributes';
-import { isCardAnchor } from './recipe-slot';
+import { isCardAnchor } from './recipe-anchors';
 
 /**
  * How wide the featured image is shown, for the browser to choose a file before the layout is known: the text column at
