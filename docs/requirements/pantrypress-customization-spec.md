@@ -517,6 +517,28 @@ Step styles:
 
 Fixed parts of every card style, not configurable: title, summary, rating, print, rate, image, times row (prep, cook, additional, total, yield), servings ½×/1×/2×/3×, US/metric toggle, cook mode, ingredient groups, steps, equipment, notes, nutrition with disclaimer (RCP-006), course, cuisine, diet and keywords. JSON-LD output is the same for every style (RCP-008).
 
+*As built (PP7.7), reconciling this section with the card the renderer ships:*
+
+- **Order.** The card reads head (title, summary, byline, rating place, print), times row, ingredients beside the
+  method, then a quieter foot of equipment, notes and nutrition, then the filing as one meta row, and the disclaimer
+  last. The fixed-parts list above ends "nutrition with disclaimer, course, cuisine, diet and keywords"; the disclaimer
+  is written last instead, after the filing, because it covers both the nutrition above it and the diet and allergen
+  labels in that row (RND-004 asks for both, and the panel is shown only when a value was entered).
+- **Allergens, not keywords.** Page data carries courses, cuisines, diets and **allergens** (`RecipeCard`), and no
+  keywords field; RCP-008's JSON-LD does emit keywords. The card therefore files under Course, Cuisine, Diet and
+  **Contains** - the word a label uses, because "Allergens" beside "Diet" can be read as what the recipe is free from.
+  Whether keywords join page data and this row is PP7.10's or PP11.11's.
+- **The byline.** The card shows "By {author}", which the fixed-parts list does not name: page data carries it
+  (`RecipeCard.Author`, the post's byline) and a recipe read apart from its post should still say whose it is.
+- **Ingredients** are plain dotted rules, not the mockup's accent tick-box: a box a reader cannot tick is a false
+  affordance until something can tick it (PP7.8's cook mode).
+- **The photo** is a 200px square beside the recipe's words, 220px under them in a narrow container (the mockup's card
+  head), never the full column: it is the post's own featured image (PP6.1b), already shown above the body.
+- **Print** is the secondary button, so the page keeps one primary action ("Jump to recipe", PP7.6). Its page is PP7.9's,
+  so the link leads nowhere until then, and it is written only when page data names a path on this site.
+- Badges, the chef note, the jump label, the magazine and index styles and the other step styles are PP11.11's; the
+  rating and the rate control are PP12's; the servings and units controls and cook mode are PP7.8's.
+
 Badge labels: Kitchen-tested, Freezer-friendly, One bowl, Kid favorite, Make-ahead, Gluten-free, Dairy-free, Vegan, Under 30 minutes, Budget. Rendered as uppercase pills in `hl` and `hl-ink`. Diet badges (Gluten-free, Dairy-free, Vegan) are blogger claims and also set `suitableForDiet` in JSON-LD only when the recipe's diet field agrees.
 
 ---

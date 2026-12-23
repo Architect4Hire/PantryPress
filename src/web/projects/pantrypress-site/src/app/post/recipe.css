@@ -1,0 +1,318 @@
+/*
+ * The recipe card (PP7.7, spec 12, and the approved mockup `docs/design/mockups/pantrypress-post-mockup.html`) in the
+ * Market preset's look, loaded after the post's sheet as one external file. Colors are the contract's roles alone,
+ * through the fill hooks where words may sit on a fill. The card sits on a solid ground, so no texture ever sits under
+ * its words (spec 9), and its raised parts use `surface`.
+ *
+ * The card reads as the mockup's: a head with the recipe's words beside a square photo, a ruled row of times, the
+ * ingredients beside the method, then a quieter foot of equipment, notes and nutrition, and the filing as one meta row.
+ * A part's own rule is where the eye rests, so the foot's headings are the small uppercase kind, not another 21px line.
+ *
+ * The classic style and circle steps only: every selector is `.pps-recipe…`, so PP11.11 adds the magazine and index
+ * styles and the other step styles as `.site[data-card=…] .pps-recipe` and `.site[data-steps=…] .pps-recipe__steps`
+ * without touching these rules. A control's own focus ring is the primitive's (`reader.css`), never written again here.
+ */
+
+/* The card's parts are blocks: their hosts are elements of the page's own. */
+pps-recipe-slot,
+pps-recipe-card {
+  display: block;
+}
+
+/* Where "Jump to recipe" lands: a bordered card in the text column, its parts divided by their own rules. */
+.pps-recipe {
+  margin-block-start: 26px;
+  border: 2px solid var(--accent);
+  border-radius: calc(var(--r) + 4px);
+  background-color: var(--bg);
+  overflow-wrap: break-word;
+  scroll-margin-block-start: 16px;
+}
+
+/* The head: the recipe's words, with its photo beside them as a square the title can be read against. */
+.pps-recipe__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 20px;
+  padding: 22px;
+  border-block-end: 1px solid var(--line);
+}
+
+.pps-recipe__intro {
+  min-width: 0;
+}
+
+.pps-recipe__title {
+  margin: 0;
+  font-size: calc(30px * var(--hscale));
+}
+
+.pps-recipe__summary {
+  margin: 8px 0 0;
+  color: var(--quiet, var(--muted));
+  font-size: max(14px, 0.9em);
+  line-height: 1.5;
+}
+
+.pps-recipe__by {
+  margin: 8px 0 0;
+  color: var(--quiet, var(--muted));
+  font-size: max(13px, 0.85em);
+}
+
+.pps-recipe__actions {
+  margin: 14px 0 0;
+}
+
+.pps-recipe__photo {
+  display: block;
+  align-self: start;
+  border-radius: var(--img-r);
+  overflow: hidden;
+}
+
+/* The times, each a label above its value, in a ruled row that wraps as the card narrows. */
+.pps-recipe__times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  margin: 0;
+  border-block-end: 1px solid var(--line);
+}
+
+.pps-recipe__fact {
+  min-width: 0;
+  padding: 12px 14px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.pps-recipe__fact:first-child {
+  border-inline-start: 0;
+}
+
+.pps-recipe__fact dt {
+  color: var(--quiet, var(--muted));
+  font-family: var(--f-display);
+  font-size: max(11px, 0.7em);
+  font-weight: var(--display-weight);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pps-recipe__fact dd {
+  margin: 2px 0 0;
+  font-family: var(--f-display);
+  font-size: max(15px, 1em);
+  font-weight: var(--display-weight);
+}
+
+/* The ingredients beside the method, and the foot's parts beside each other, each column its own rule. */
+.pps-recipe__body,
+.pps-recipe__foot {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+}
+
+.pps-recipe__foot {
+  border-block-start: 1px solid var(--line);
+}
+
+.pps-recipe__column {
+  min-width: 0;
+  padding: 20px 22px;
+}
+
+.pps-recipe__column + .pps-recipe__column {
+  border-inline-start: 1px solid var(--line);
+}
+
+/* A part of the card: its heading, then its lines. The foot's parts are the quieter kind. */
+.pps-recipe__part {
+  margin: 0 0 10px;
+  font-size: calc(21px * var(--hscale));
+  scroll-margin-block-start: 16px;
+}
+
+.pps-recipe__part--minor {
+  color: var(--quiet, var(--muted));
+  font-size: max(13px, 0.82em);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pps-recipe__part--minor ~ .pps-recipe__part--minor {
+  margin-block-start: 16px;
+}
+
+.pps-recipe__group {
+  margin: 14px 0 6px;
+  color: var(--quiet, var(--muted));
+  font-family: var(--f-display);
+  font-size: max(13px, 0.82em);
+  font-weight: var(--display-weight);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/*
+ * The lists keep their list roles in the markup (`role="list"`), because taking their markers away takes the role with
+ * them in WebKit, and with it "list, 7 items" and where a reader is in it.
+ */
+.pps-recipe__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pps-recipe__lines li {
+  padding: 6px 0;
+  border-block-end: 1px dotted var(--line);
+  line-height: 1.45;
+}
+
+.pps-recipe__lines li:last-child {
+  border-block-end: 0;
+}
+
+/*
+ * The steps, numbered by the browser's own list counter: a circle in the brand fill with its ink, which is the one place
+ * a number sits on a fill (spec 12's circle style). The number is decoration - the list role carries a step's place for
+ * a reader who cannot see it - and it starts again in each group, as a recipe's own "For the shell" and "For the
+ * filling" are read.
+ */
+.pps-recipe__steps {
+  margin: 0;
+  padding: 0;
+  counter-reset: pps-step;
+  list-style: none;
+}
+
+.pps-recipe__steps li {
+  position: relative;
+  padding: 0 0 14px 38px;
+  counter-increment: pps-step;
+  line-height: 1.55;
+}
+
+.pps-recipe__steps li:last-child {
+  padding-block-end: 0;
+}
+
+.pps-recipe__steps li::before {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 1px;
+  display: flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  content: counter(pps-step);
+  font-family: var(--f-display);
+  font-size: 13px;
+  font-weight: var(--display-weight);
+}
+
+/* Nutrition: each nutrient on the raised surface, its amount the figure the eye lands on. */
+.pps-recipe__nutrition {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.pps-recipe__nutrient {
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--r);
+  background-color: var(--surface);
+}
+
+.pps-recipe__nutrient dt {
+  color: var(--quiet, var(--muted));
+  font-size: max(12px, 0.78em);
+}
+
+.pps-recipe__nutrient dd {
+  margin: 1px 0 0;
+  font-family: var(--f-display);
+  font-size: max(14px, 0.92em);
+  font-weight: var(--display-weight);
+}
+
+/* What the recipe is filed under: one quiet row of label and words, never a third row of facts. */
+.pps-recipe__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 0;
+  padding: 16px 22px;
+  border-block-start: 1px solid var(--line);
+  font-size: max(13px, 0.85em);
+}
+
+.pps-recipe__filed {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+
+.pps-recipe__filed dt {
+  color: var(--quiet, var(--muted));
+}
+
+.pps-recipe__filed dd {
+  margin: 0;
+  font-family: var(--f-display);
+  font-weight: var(--display-weight);
+}
+
+/* What the card says about an amount shown: in the reading face wherever it sits, never the display face beside it. */
+.pps-recipe__flag {
+  color: var(--quiet, var(--muted));
+  font-family: var(--f-body);
+  font-size: max(12px, 0.82em);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* Nutrition and dietary labels are the blogger's own, never PantryPress's claim (RCP-006, RND-004, CMP-005). */
+.pps-recipe__disclaimer {
+  margin: 0;
+  padding: 0 22px 18px;
+  color: var(--quiet, var(--muted));
+  font-size: max(12px, 0.78em);
+  line-height: 1.5;
+}
+
+/*
+ * A narrow container: the photo drops under the recipe's words as a thumbnail, the columns stack, and the padding comes
+ * in, so the card's words keep the room they need (spec 6.3).
+ */
+@container site (width < 560px) {
+  .pps-recipe__head {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .pps-recipe__photo {
+    max-width: 220px;
+  }
+
+  .pps-recipe__column {
+    padding: 16px;
+  }
+
+  .pps-recipe__meta {
+    padding-inline: 16px;
+  }
+
+  .pps-recipe__disclaimer {
+    padding-inline: 16px;
+  }
+}

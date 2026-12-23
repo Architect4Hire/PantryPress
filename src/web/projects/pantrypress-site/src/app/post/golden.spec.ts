@@ -7,10 +7,19 @@ import {
 import { renderApplication } from '@angular/platform-server';
 import { provideServerRendering } from '@angular/ssr';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { BodySegment, Image, PageDataDocument, PostPage } from '../page-data/generated/page-data';
+import {
+  BodySegment,
+  CardVariant,
+  Image,
+  PageDataDocument,
+  PostPage,
+  RecipeCard,
+  RecipeCardSegment,
+} from '../page-data/generated/page-data';
 import { pageDataExamples } from '../page-data/generated/page-data.examples';
 import { FEATURED_IMAGE_SIZES } from './post-head';
 import { PostPageView } from './post-page';
+import { CARD_IMAGE_SIZES } from './recipe-card';
 
 /*
  * The post page, golden (PP7.6, ARCH-005): each state rendered on the server exactly as a reader's request renders it -
@@ -41,7 +50,24 @@ function rendererConstant(name: string): string {
 const example = pageDataExamples.post as PageDataDocument;
 const examplePost = example.page as PostPage;
 const plain = pageDataExamples.postWithoutRecipe as PageDataDocument;
-const card = examplePost.body.find((segment) => segment.kind === 'recipe-card')!;
+const card = examplePost.body.find(
+  (segment) => segment.kind === 'recipe-card',
+) as RecipeCardSegment;
+const exampleCard = card.card;
+
+/** The example's body with one card in place of its own, so a card's own state is shown in a whole page. */
+function withCard(changes: Partial<RecipeCard>): PageDataDocument {
+  return withPost({
+    body: [examplePost.body[0], { kind: 'recipe-card', card: { ...exampleCard, ...changes } }],
+  });
+}
+
+/** The index of the example card's first variant in a unit system, or in a size, for a card shown at that default. */
+function variantAt(matches: (variant: CardVariant) => boolean): number {
+  const index = exampleCard.variants.findIndex(matches);
+  expect(index, 'a variant the example holds').toBeGreaterThan(-1);
+  return index;
+}
 
 function withPost(changes: Partial<PostPage>, from: PageDataDocument = example): PageDataDocument {
   return { ...from, page: { ...(from.page as PostPage), ...changes } };
@@ -133,6 +159,104 @@ const STATES: Readonly<Record<string, State>> = {
         card,
       ],
     }),
+  },
+  // A card with nothing optional in it: no photo, summary, author, equipment, note, nutrition, or filing, and one
+  // unnamed group of each kind (PP7.7's no-nutrition case).
+  'post.card-plain': {
+    document: withCard({
+      summary: null,
+      image: null,
+      author: null,
+      times: { prep: null, cook: null, additional: null, total: null },
+      variants: [
+        {
+          ...exampleCard.variants[exampleCard.defaultVariant],
+          yield: null,
+          ingredientGroups: [
+            {
+              heading: null,
+              lines: [
+                { text: '2 cups flour', unscaled: null, isRounded: false, isConverted: false },
+              ],
+            },
+          ],
+        },
+      ],
+      defaultVariant: 0,
+      steps: [
+        {
+          units: exampleCard.variants[exampleCard.defaultVariant].units,
+          groups: [{ heading: null, steps: [{ text: 'Mix it.', isConverted: false }] }],
+        },
+      ],
+      equipment: [],
+      notes: [],
+      courses: [],
+      cuisines: [],
+      diets: [],
+      allergens: [],
+      nutrition: null,
+      video: null,
+    }),
+  },
+  // A size that changes the amounts: the lines it could not change say so, and a rounded amount and yield say so.
+  'post.card-unscaled': {
+    document: withCard({
+      defaultVariant: variantAt((v) => v.factor.value === '2' && v.units === 'as-written'),
+      variants: exampleCard.variants.map((variant) =>
+        variant.factor.value === '2' && variant.units === 'as-written'
+          ? {
+              ...variant,
+              yield: { text: '16 servings', isRounded: true },
+              ingredientGroups: [
+                {
+                  heading: null,
+                  lines: [
+                    {
+                      text: '2 ½ cups all-purpose flour',
+                      unscaled: null,
+                      isRounded: true,
+                      isConverted: false,
+                    },
+                    {
+                      text: 'zest of 2 lemons',
+                      unscaled: 'unparsed',
+                      isRounded: false,
+                      isConverted: false,
+                    },
+                    {
+                      text: '1 cup (240 ml) cream',
+                      unscaled: 'other-amounts',
+                      isRounded: false,
+                      isConverted: false,
+                    },
+                  ],
+                },
+              ],
+            }
+          : variant,
+      ),
+    }),
+  },
+  // Named groups on both sides: the step numbers start again in each, as a recipe's own parts are read.
+  'post.card-groups': {
+    document: withCard({
+      steps: exampleCard.steps.map((set) => ({
+        ...set,
+        groups: [
+          { heading: 'The shell', steps: set.groups[0].steps.slice(0, 2) },
+          { heading: 'The filling', steps: set.groups[0].steps.slice(2) },
+        ],
+      })),
+    }),
+  },
+  // A metric default: the steps shown are the metric set, with their temperatures converted (RCP-005).
+  'post.card-metric': {
+    document: withCard({ defaultVariant: variantAt((v) => v.units === 'metric') }),
+  },
+  // A print address page data should never hold: another host, so the card shows no print link at all.
+  'post.print-refused': {
+    document: withCard({ printHref: 'https://other.example/print/' }),
   },
   'post.card-anchor-refused': {
     document: withPost({
@@ -352,12 +476,108 @@ describe('the post page, rendered on the server', () => {
     expect(rendered.get('post.without-recipe')!).not.toContain('ad-after-card');
   });
 
+  it('numbers each step group from one, and gives every list its list role', () => {
+    const groups = rendered.get('post.card-groups')!;
+    expect(groups.match(/<ol role="list" class="pps-recipe__steps">/g)).toHaveLength(2);
+    expect(groups).toContain('<h4 class="pps-recipe__group">The shell</h4>');
+    expect(groups).toContain('<h4 class="pps-recipe__group">The filling</h4>');
+    for (const [name, html] of rendered) {
+      const lists = html.match(/<[uo]l [^>]*class="pps-recipe__[a-z]+"[^>]*>/g) ?? [];
+      expect(
+        lists.filter((list) => !list.includes('role="list"')),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it('shows no print link for an address that is not this site’s own page', () => {
+    expect(rendered.get('post.full')!).toContain('href="/lemon-tart/print/"');
+    expect(rendered.get('post.print-refused')!).not.toContain('pps-recipe__actions');
+    expect(rendered.get('post.print-refused')!).not.toContain('other.example');
+  });
+
   it('writes a card’s id only in an anchor’s form, and jumps only to one', () => {
     const refused = rendered.get('post.card-anchor-refused')!;
     expect(refused).toMatch(/<section class="pps-recipe">/);
     expect(refused).not.toContain('id="main"><');
     expect(refused.match(/\sid="main"/g)).toHaveLength(1);
     expect(refused).not.toContain('Jump to recipe');
+    // With no anchor the card's parts name no heading either: an id is written only under a real anchor (PP7.7).
+    expect(refused).toMatch(/<h3 class="pps-recipe__part">/);
+    expect(refused).not.toContain('pps-recipe__part" id=');
+    expect(refused).toMatch(/<h2 class="pps-recipe__title">/);
+  });
+
+  it('shows the card at the one size and unit system page data names, and no other (RND-003)', () => {
+    const full = rendered.get('post.full')!;
+    // 1× as written, the no-JS default: its own lines, and none of the sizes beside it.
+    expect(full).toContain('<li> 1 ¼ cups all-purpose flour ');
+    for (const other of ['⅝ cup all-purpose flour', '2 ½ cups all-purpose flour', '16 servings']) {
+      expect(full, other).not.toContain(other);
+    }
+    const ingredients = full.slice(
+      full.indexOf('id="recipe-1-ingredients"'),
+      full.indexOf('id="recipe-1-steps"'),
+    );
+    expect(ingredients.match(/class="pps-recipe__lines"/g)).toHaveLength(2);
+    // The steps shown are the shown variant's own unit system: as written here, metric there.
+    expect(full).toContain('bake the shell at 375°F');
+    expect(rendered.get('post.card-metric')!).toContain('bake the shell at 190°C');
+    expect(rendered.get('post.card-metric')!).not.toContain('375°F');
+  });
+
+  it('says a line was not scaled only where the size would have changed it', () => {
+    // 1× as written: the example's unparsed line is shown with nothing said about it.
+    expect(rendered.get('post.full')!).toContain('<li> zest of 2 lemons <!--container--></li>');
+    const unscaled = rendered.get('post.card-unscaled')!;
+    expect(unscaled).toContain('(not scaled)');
+    expect(unscaled).toContain('(not scaled: it has another amount)');
+    expect(unscaled).toContain('(rounded)');
+    // Each flag is a word apart from the line it is about, read aloud or copied.
+    expect(unscaled).toContain(
+      '<li> 2 ½ cups all-purpose flour <span class="pps-recipe__flag">(rounded)</span>',
+    );
+    expect(unscaled).toContain('<dd> 16 servings <span class="pps-recipe__flag">(rounded)</span>');
+  });
+
+  it('shows nutrition and dietary labels only as entered, never without the disclaimer (RND-004)', () => {
+    const full = rendered.get('post.full')!;
+    expect(full).toContain('<dt>Serving size</dt><dd>1 slice</dd>');
+    expect(full).toContain('<dt>Calories</dt><dd>320 kcal</dd>');
+    expect(full).toContain('<dt>Contains</dt><dd>Eggs, Milk, Wheat</dd>');
+    // Only the three nutrients entered, and nothing worked out from them (RCP-006).
+    expect(
+      full.match(/<dl class="pps-recipe__nutrition">[\s\S]*?<\/dl>/)![0].match(/<dt>/g),
+    ).toHaveLength(4);
+    expect(full).not.toContain('Protein');
+    expect(full).toContain(
+      '<p class="pps-recipe__disclaimer">Nutrition is per serving, shown exactly as it was ' +
+        "entered. Diet and allergen labels are the author's own. PantryPress does not work them " +
+        'out or check them.</p>',
+    );
+    const plain = rendered.get('post.card-plain')!;
+    expect(plain).not.toContain('pps-recipe__nutrition');
+    expect(plain).not.toContain('pps-recipe__disclaimer');
+    expect(plain).not.toContain('pps-recipe__meta');
+    expect(plain).not.toContain('pps-recipe__times');
+  });
+
+  it('shows the card’s photo lazily, at the card’s own width', () => {
+    const photo = /<ppr-image [^>]*pps-recipe__photo[\s\S]*?<\/ppr-image>/.exec(
+      rendered.get('post.full')!,
+    )![0];
+    expect(photo).toContain('loading="lazy"');
+    expect(photo).not.toContain('fetchpriority');
+    expect(photo).toContain(`sizes="${CARD_IMAGE_SIZES}"`);
+    expect(rendered.get('post.card-plain')!.match(/<ppr-image/g)).toHaveLength(1);
+  });
+
+  it('leaves no card code for the browser: every card renders and stays rendered', () => {
+    for (const [name, html] of rendered) {
+      // `hydrate never` renders the card on the server and marks it as never hydrating (PP7.7).
+      expect(html, name).not.toContain('<pps-recipe-slot ngh=');
+      expect(html, name).not.toContain('jsaction');
+    }
   });
 
   it('shows the featured image at the width the body’s photos are shown', () => {

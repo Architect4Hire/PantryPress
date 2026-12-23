@@ -7,8 +7,8 @@ import { join } from 'node:path';
  * The post page in a browser (PP7.6, RND-001, SEO-004): the real page at `/` as the server sends it, and every golden
  * state (projects/pantrypress-site/src/app/post/golden) inside the site's frame with the style sheet the site sends. In
  * light and dark: axe (WCAG 2.2 AA), no overflow at 320 to 1280px, a focus ring on everything a keyboard reaches. Jump
- * to recipe lands on the card and stays on its page; the featured image is asked for first; the top of the post and its
- * words never hydrate, so their code is never fetched.
+ * to recipe lands on the card and stays on its page; the featured image is asked for first; the top of the post, its
+ * words, and every recipe card (PP7.7) never hydrate, so their code is never fetched.
  */
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -74,11 +74,8 @@ async function showGolden(page: Page, sheet: string, html: string, width: number
 }
 
 async function violations(page: Page): Promise<string[]> {
-  // The spike's servings switch is the browser's own unstyled buttons, PP7.8's to rebuild (PP7.5's run leaves it out too).
-  const results = await new AxeBuilder({ page })
-    .withTags(WCAG)
-    .exclude('pps-serving-switch')
-    .analyze();
+  // PP7.7 retired the spike's unstyled servings buttons, so nothing on the page is left out of this run any more.
+  const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   return results.violations.map(
     ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`,
   );
@@ -134,12 +131,17 @@ function chunkExporting(name: string): string {
 test('lays out every golden state', () => {
   expect(fixtures.map(({ name }) => name).sort()).toEqual([
     'post.card-anchor-refused',
+    'post.card-groups',
+    'post.card-metric',
+    'post.card-plain',
+    'post.card-unscaled',
     'post.decorative-image',
     'post.every-block',
     'post.full',
     'post.jump-without-card',
     'post.long-words',
     'post.other-language',
+    'post.print-refused',
     'post.without-recipe',
     'post.words-escaped',
   ]);
@@ -148,7 +150,7 @@ test('lays out every golden state', () => {
 test.describe('the post, without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('is complete: breadcrumb, header, image, body, and the card’s place', async ({ page }) => {
+  test('is complete: breadcrumb, header, image, body, and the whole card', async ({ page }) => {
     await page.goto('/');
     const article = page.getByRole('main').getByRole('article');
     const crumbs = article.getByRole('navigation', { name: 'Breadcrumb' });
@@ -159,13 +161,54 @@ test.describe('the post, without JavaScript', () => {
     await expect(article.locator('.pps-post__byline')).toHaveText(
       'By Robin Baker Published December 1, 2026 Updated December 8, 2026',
     );
-    await expect(
-      article.getByRole('img', { name: 'A slice of lemon tart on a blue plate' }),
-    ).toBeVisible();
+    // The card shows the post's featured image again (PP6.1b), so the hero is named by its place.
+    await expect(article.locator('.pps-post__hero img')).toHaveAttribute(
+      'alt',
+      'A slice of lemon tart on a blue plate',
+    );
     await expect(article.getByRole('heading', { level: 2, name: 'The shell' })).toBeVisible();
-    await expect(article.getByRole('region', { name: 'Lemon tart' })).toHaveAttribute(
+    const card = article.getByRole('region', { name: 'Lemon tart' });
+    await expect(card).toHaveAttribute('id', 'recipe-1');
+    // RND-003: the card is whole at its no-JS default - 1× as written - with no arithmetic anywhere on the page.
+    await expect(card.locator('.pps-recipe__times .pps-recipe__fact')).toHaveText([
+      'Prep30 min',
+      'Cook40 min',
+      'Chill2 hr',
+      'Total3 hr 10 min',
+      'Makes 8 servings',
+    ]);
+    await expect(card.getByRole('heading', { level: 3, name: 'Ingredients' })).toHaveAttribute(
       'id',
-      'recipe-1',
+      'recipe-1-ingredients',
+    );
+    await expect(card.locator('.pps-recipe__lines li')).toHaveText([
+      '1 ¼ cups all-purpose flour',
+      '½ cup cold butter, cubed',
+      '1 cup lemon juice',
+      'zest of 2 lemons',
+      '9-inch tart pan',
+      'Pie weights',
+      'Keeps three days in the fridge.',
+    ]);
+    await expect(card.locator('.pps-recipe__steps li')).toHaveText([
+      'Rub the butter into the flour, add a little ice water, and chill the dough for 30 minutes.',
+      'Line the pan and bake the shell at 375°F for 15 minutes.',
+      'Whisk the filling, pour it in, and bake at 325°F until just set, about 25 minutes.',
+    ]);
+    // RND-004, RCP-006: only what the blogger entered, and never without the disclaimer.
+    await expect(card.locator('.pps-recipe__nutrient')).toHaveText([
+      'Serving size1 slice',
+      'Calories320 kcal',
+      'Fat14.5 g',
+      'Sodium180 mg',
+    ]);
+    await expect(card.locator('.pps-recipe__disclaimer')).toHaveText(
+      'Nutrition is per serving, shown exactly as it was entered. Diet and allergen labels ' +
+        "are the author's own. PantryPress does not work them out or check them.",
+    );
+    await expect(card.getByRole('link', { name: 'Print' })).toHaveAttribute(
+      'href',
+      '/lemon-tart/print/',
     );
   });
 
@@ -180,8 +223,12 @@ test.describe('the post, without JavaScript', () => {
 });
 
 test.describe('the post, with JavaScript', () => {
-  test('never fetches the top of the post or its words, and logs no error', async ({ page }) => {
+  test('never fetches the top of the post, its words, or its card, and logs no error', async ({
+    page,
+  }) => {
     const head = chunkExporting('PostHead');
+    // The card renders inside the slot's `hydrate never` block, so the slot's chunk is the card's code (PP7.7).
+    const card = chunkExporting('RecipeSlot');
     const requested: string[] = [];
     const errors: string[] = [];
     page.on('request', (request) => requested.push(new URL(request.url()).pathname.slice(1)));
@@ -190,14 +237,15 @@ test.describe('the post, with JavaScript', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     expect(requested).not.toContain(head);
+    expect(requested).not.toContain(card);
     expect(errors).toEqual([]);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
   });
 
-  // ARCH-008, PP7.6: the browser is handed page data without the body's HTML, because every part of it renders in
-  // `hydrate never`. If a part were ever created in the browser rather than kept, it would be written empty: so the page
-  // must hold exactly the server's words once it has woken, and again once its island has.
-  test('keeps every word of the body the server rendered, after hydrating and after the island wakes', async ({
+  // ARCH-008, PP7.6, PP7.7: the browser is handed page data without the body's HTML or any card, because both render in
+  // `hydrate never`. If either were ever created in the browser rather than kept, it would be written empty: so the page
+  // must hold exactly the server's words once it has woken.
+  test('keeps every word of the body and the card the server rendered, after hydrating', async ({
     page,
     request,
   }) => {
@@ -211,14 +259,13 @@ test.describe('the post, with JavaScript', () => {
     await page.waitForLoadState('networkidle');
     expect(await shown()).toEqual(parts);
 
-    await page.locator('pps-serving-switch').getByRole('button', { name: '2×' }).click();
-    await expect(page.locator('pps-serving-switch').getByRole('listitem').first()).toHaveText(
-      '16 servings',
-    );
-    await page.waitForLoadState('networkidle');
-    expect(await shown()).toEqual(parts);
     await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lemon tart');
+    // The card's own words survive hydration too, though the page data handed over holds none of them (PP7.7).
+    await expect(page.locator('.pps-recipe__lines li').first()).toHaveText(
+      '1 ¼ cups all-purpose flour',
+    );
+    await expect(page.locator('.pps-recipe__disclaimer')).toHaveCount(1);
   });
 
   test('asks for the featured image first, never lazily', async ({ page }) => {

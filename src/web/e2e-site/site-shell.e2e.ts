@@ -72,12 +72,8 @@ async function showGolden(page: Page, sheet: string, html: string, width: number
 }
 
 async function violations(page: Page): Promise<string[]> {
-  // The spike's servings switch is the browser's own unstyled buttons, which WebKit draws below 4.5:1 in dark mode; it
-  // is the island PP7.8 rebuilds on the reader primitives, so it is that prompt's to pass, not the frame's.
-  const results = await new AxeBuilder({ page })
-    .withTags(WCAG)
-    .exclude('pps-serving-switch')
-    .analyze();
+  // PP7.7 retired the spike's unstyled servings buttons, so nothing in the frame's run is left out any more.
+  const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   return results.violations.map(
     ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`,
   );
@@ -251,10 +247,9 @@ test.describe('the page, with JavaScript', () => {
     await page.locator('.pps-skip').focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/lemon-tart#main$/);
-    // The servings island still wakes and answers on the page below the root, so its code was found there.
-    await page.getByRole('main').getByRole('button', { name: '2×' }).click();
-    await expect(page.locator('pps-serving-switch').getByRole('listitem').first()).toHaveText(
-      '16 servings',
+    // The post below the root is the page the server rendered, whole, with nothing fetched for it (PP7.7).
+    await expect(page.locator('.pps-recipe__lines li').first()).toHaveText(
+      '1 ¼ cups all-purpose flour',
     );
     expect(errors).toEqual([]);
     test.info().annotations.push({ type: 'browser', description: browserName });
@@ -336,10 +331,14 @@ test.describe('the page, with JavaScript', () => {
   });
 
   test('fills the window, with the footer at its foot', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 2400 });
+    // The window must be taller than the page for this to mean anything: the post grows with each prompt (PP7.7), so
+    // the window is measured from the page rather than fixed.
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
+    const height = Math.ceil(await page.evaluate(() => document.body.scrollHeight)) + 400;
+    await page.setViewportSize({ width: 1280, height });
     const footer = (await page.getByRole('contentinfo').boundingBox())!;
-    expect(Math.round(footer.y + footer.height)).toBe(2400);
+    expect(Math.round(footer.y + footer.height)).toBe(height);
   });
 });
 

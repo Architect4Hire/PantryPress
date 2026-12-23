@@ -117,11 +117,12 @@ describe('FakePageDataSource', () => {
   });
 });
 
-// PP7.6: the body's HTML renders inside `hydrate never`, so the browser is never handed it again.
+// PP7.6, PP7.7: the body's HTML and every recipe card render inside `hydrate never`, so the browser is handed neither
+// again - only each part's place and kind, which is the list the page hydrates.
 describe('what the browser is handed', () => {
   const post = pageDataExamples.post as PageDataDocument;
 
-  it("is the post less its body's HTML, every part kept in its place and kind", () => {
+  it("is the post less its body's HTML and cards, every part kept in its place and kind", () => {
     const handed = forBrowser(post);
     if (handed.page.kind !== 'post' || post.page.kind !== 'post') {
       throw new Error('the example is a post');
@@ -134,9 +135,35 @@ describe('what the browser is handed', () => {
         expect(segment.html).toBe('');
       }
     }
-    expect(handed.page.body.find((segment) => segment.kind === 'recipe-card')).toEqual(
-      post.page.body.find((segment) => segment.kind === 'recipe-card'),
-    );
+    // PP7.7: the card renders whole on the server, so the browser is handed a husk in its place - no title, no size in
+    // any unit system, no step, no note, nothing a reader would be sent twice.
+    const card = handed.page.body.find((segment) => segment.kind === 'recipe-card');
+    expect(card).toEqual({
+      kind: 'recipe-card',
+      card: {
+        anchor: '',
+        printHref: '',
+        title: '',
+        summary: null,
+        image: null,
+        author: null,
+        times: { prep: null, cook: null, additional: null, total: null },
+        offersServings: false,
+        defaultVariant: 0,
+        variants: [],
+        steps: [],
+        equipment: [],
+        notes: [],
+        courses: [],
+        cuisines: [],
+        diets: [],
+        allergens: [],
+        nutrition: null,
+        video: null,
+      },
+    });
+    expect(JSON.stringify(handed)).not.toContain('all-purpose flour');
+    expect(JSON.stringify(handed)).not.toContain('Keeps three days');
     expect(handed.site).toEqual(post.site);
     expect(handed.schemaVersion).toBe(post.schemaVersion);
     expect(JSON.stringify(handed)).not.toContain('crisp, buttery shell');
@@ -172,7 +199,8 @@ describe('what the browser is handed', () => {
       jumpToRecipe: null,
     });
     expect(JSON.stringify(handed)).not.toContain('How to make a sharp, silky lemon tart.');
-    expect(JSON.stringify(handed).length).toBeLessThan(JSON.stringify(post).length - 2_000);
+    // The card was the post's largest piece: every size in every unit system, with every line in full (PP7.2b).
+    expect(JSON.stringify(handed).length).toBeLessThan(JSON.stringify(post).length - 12_000);
   });
 
   it('is every other kind of page as it is', () => {

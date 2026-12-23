@@ -1,7 +1,7 @@
 import { PLATFORM_ID, TransferState, inject, isDevMode, makeStateKey } from '@angular/core';
 import { isPlatformServer } from '@angular/common';
 import { ResolveFn } from '@angular/router';
-import { PageDataDocument } from './generated/page-data';
+import { PageDataDocument, RecipeCard } from './generated/page-data';
 import { PageDataSource } from './page-data';
 
 interface DeliveredPageData {
@@ -53,8 +53,10 @@ export const pageDataResolver: ResolveFn<PageDataDocument> = async (_route, stat
  * - The head keeps its title, which the frame writes into the document again; its description, address, Open Graph, and
  *   structured data (PP7.10) are the server's alone.
  * - A post keeps its kind and its body's parts, each in its place and kind, so the list the page hydrates is the one the
- *   server rendered; a part's HTML is left out, and every recipe card is kept whole for its island (PP7.7 and PP7.8 slim
- *   the card). The top of the post - breadcrumb, excerpt, byline, dates, image, filing, jump - is left out.
+ *   server rendered; a part's HTML is left out, and so is every recipe card (PP7.7), which renders whole on the server:
+ *   the husk below keeps a card's place in the list and nothing a reader would read twice. PP7.8 puts back the one part
+ *   its controls bind - the variants and the steps - and nothing else. The top of the post - breadcrumb, excerpt,
+ *   byline, dates, image, filing, jump - is left out.
  *
  * The page data the server renders with is never changed.
  */
@@ -85,11 +87,38 @@ export function forBrowser(data: PageDataDocument): PageDataDocument {
       tags: [],
       jumpToRecipe: null,
       body: page.body.map((segment) =>
-        segment.kind === 'html' ? { kind: 'html', html: '' } : segment,
+        segment.kind === 'html' ? { kind: 'html', html: '' } : { kind: 'recipe-card', card: HUSK },
       ),
     },
   };
 }
+
+/**
+ * A recipe card with nothing in it, which keeps a card's place in the body the browser hydrates (PP7.7). The card
+ * renders inside `@defer (hydrate never)`, so no part of it is read in the browser; sending it would only send a post's
+ * largest piece twice - every size in every unit system, with every line in full.
+ */
+const HUSK: RecipeCard = {
+  anchor: '',
+  printHref: '',
+  title: '',
+  summary: null,
+  image: null,
+  author: null,
+  times: { prep: null, cook: null, additional: null, total: null },
+  offersServings: false,
+  defaultVariant: 0,
+  variants: [],
+  steps: [],
+  equipment: [],
+  notes: [],
+  courses: [],
+  cuisines: [],
+  diets: [],
+  allergens: [],
+  nutrition: null,
+  video: null,
+};
 
 function pathOf(url: string): string {
   const end = url.search(/[?#]/);

@@ -14,9 +14,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 /*
- * The spike's page in a browser (PP7.2, PP-D08, ARCH-008): complete without JavaScript; with it, the words never
- * hydrate and their code is never sent, and the servings island loads and hydrates only when the reader uses it, the
- * click that woke it replayed. A hydration mismatch is logged as an error, so any error fails the run.
+ * What the browser is sent, and what wakes (PP7.2, PP7.6, PP7.7, PP-D08, ARCH-008): the page is complete without
+ * JavaScript, and with it nothing on a post wakes at all - the top, every part of the body, and the whole recipe card
+ * render in `hydrate never`, so their code is never sent and the page data handed over holds none of their words. PP7.8
+ * brings back the one part that wakes, and only when the reader uses it. A hydration mismatch is logged as an error, so
+ * any error fails the run.
  */
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -62,21 +64,19 @@ async function violations(page: Page): Promise<string[]> {
   );
 }
 
-// The page is the contract's post example (PP7.2b): its recipe card's sizes as written, 1× - its no-JS default - first.
+// The page is the contract's post example (PP7.2b), shown at its card's no-JS default: 1× as written (RND-003).
 const ONE = [
-  '8 servings',
   '1 ¼ cups all-purpose flour',
   '½ cup cold butter, cubed',
   '1 cup lemon juice',
   'zest of 2 lemons',
+  '9-inch tart pan',
+  'Pie weights',
+  'Keeps three days in the fridge.',
 ];
-const TWO = [
-  '16 servings',
-  '2 ½ cups all-purpose flour',
-  '1 cup cold butter, cubed',
-  '2 cups lemon juice',
-  'zest of 2 lemons',
-];
+
+/** Every other size the card's page data holds, which the page never shows while nothing switches it. */
+const OTHER_SIZES = ['⅝ cup all-purpose flour', '2 ½ cups all-purpose flour', '16 servings'];
 
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
@@ -92,8 +92,13 @@ test.describe('without JavaScript', () => {
       'id',
       'the-shell',
     );
-    await expect(page.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(ONE);
+    await expect(page.locator('.pps-recipe__lines li')).toHaveText(ONE);
+    await expect(page.locator('.pps-recipe__times .pps-recipe__fact').last()).toHaveText(
+      'Makes 8 servings',
+    );
+    for (const size of OTHER_SIZES) {
+      await expect(page.getByText(size)).toHaveCount(0);
+    }
   });
 });
 
@@ -108,6 +113,9 @@ test('the server sends the body HTML as page data holds it, and never again for 
   )![1];
   expect(state).toContain('pp-page-data');
   expect(state).not.toContain('crisp, buttery shell');
+  // PP7.7: the card renders in hydrate never too, so none of its words are handed over either.
+  expect(state).not.toContain('all-purpose flour');
+  expect(state).not.toContain('Keeps three days');
   expect(html).toContain(
     '<p>This tart is all about <strong>contrast</strong>: a crisp, buttery shell and a filling sharp enough to make you blink.</p><h2 id="the-shell">The shell</h2><p>Keep everything cold.</p>',
   );
@@ -123,28 +131,21 @@ test('the server-rendered page alone is accessible', async ({ page }) => {
 });
 
 test.describe('with JavaScript', () => {
-  test('only the island hydrates, and only when the reader uses it', async ({ page }) => {
-    const island = chunkExporting('ServingSwitch');
+  test('wakes nothing on the post, and sends the code of nothing it rendered', async ({ page }) => {
     const words = chunkExporting('PostHead');
+    // The card renders inside the slot's `hydrate never` block, so the slot's chunk is the card's code (PP7.7).
+    const card = chunkExporting('RecipeSlot');
     const requested = scriptsRequested(page);
     const errors = errorsLogged(page);
 
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     expect(requested.some((file) => file.startsWith('main-'))).toBe(true);
-    expect(requested).not.toContain(island);
-
-    await page.getByRole('button', { name: '2×' }).click();
-    await expect(page.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(TWO);
-    expect(requested).toContain(island);
-
-    await page.getByRole('button', { name: '1×' }).click();
-    await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(ONE);
-
-    await page.waitForLoadState('networkidle');
     expect(requested).not.toContain(words);
+    expect(requested).not.toContain(card);
+    // Nothing on the page listens, so Angular writes no event-replay hook on any of it (PP7.7).
+    expect(await page.locator('[jsaction]').count()).toBe(0);
+    await expect(page.locator('.pps-recipe__lines li')).toHaveText(ONE);
     expect(errors).toEqual([]);
     expect(await violations(page)).toEqual([]);
   });
@@ -177,6 +178,6 @@ test('a page that arrives without its page data keeps what the server rendered',
     'A sharp, silky tart with a crisp shell.',
   );
   await expect(page.getByRole('heading', { level: 2, name: 'The shell' })).toBeVisible();
-  await expect(page.locator('pps-serving-switch').getByRole('listitem')).toHaveText(ONE);
+  await expect(page.locator('.pps-recipe__lines li')).toHaveText(ONE);
   expect(errors).toEqual(['Page data missing.']);
 });

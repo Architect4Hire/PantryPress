@@ -13,6 +13,14 @@ const SITE_PATH = /^\/(?![/\\])/;
 const WEB_ADDRESS = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
 const MAIL_ADDRESS = /^mailto:[^/]/i;
 
+/**
+ * Whether this address is a path on the site itself: what a page may link to when nothing but its own page will do (the
+ * recipe card's print page, PP7.7). Narrower than `isMenuHref`, which a menu's own links also allow off the site.
+ */
+export function isSitePath(href: string): boolean {
+  return SAFE_CHARACTERS.test(href) && SITE_PATH.test(href);
+}
+
 /** Whether a menu may link to this address. */
 export function isMenuHref(href: string): boolean {
   return (

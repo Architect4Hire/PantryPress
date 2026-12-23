@@ -10126,7 +10126,8 @@ The reviews changed what the browser is handed and where the after-card ad goes,
   - Put the card's static parts in `hydrate never` and leave them out of `forBrowser`: today the whole card (every variant, step, note and nutrition) is handed over.
 - **PP7.8:**
   - Rebuild the servings island on `pprButton` and keep its heading's id under the anchor.
-  - The frame's and the post's axe runs leave `pps-serving-switch` out until then.
+  - The frame's and the post's axe runs leave `pps-serving-switch` out until then. (Done at PP7.7: the spike's island was
+    retired, so nothing is left out of either run.)
 - **PP7.10:**
   - `BreadcrumbList` must be exactly the visible trail: page data's crumbs less any `menuLinks` refuses, then the post's title as the last item.
   - Decide in `PageDataDocument.cs` that a post's breadcrumbs never include the post itself, or the title shows twice.
@@ -10143,7 +10144,7 @@ The reviews changed what the browser is handed and where the after-card ad goes,
 - **PP15:** the after-card ad's place is right after the first card. The in-body slot ("after the 2nd block") needs the renderer to split the body there.
 - **PP11.3 (fonts):** body `strong`, `em` and `strong em`, beside the display face, can reach five files; choose what a page declares.
 
-### PP7.7 Recipe card component
+### PP7.7 Recipe card component - done
 
 ```text
 SCOPE: Implement the recipe card: image, summary, times, yield, ingredients, steps, notes, equipment, and
@@ -10152,6 +10153,78 @@ CONSTRAINT: RND-003, RND-004; recipes.md.
 RESTRICTION: No client arithmetic. Nutrition and dietary labels render only per RND-004 with the disclaimer.
 BEHAVIOR: Plan, wait for approval, implement with golden tests including no-nutrition and unscaled-line cases.
 ```
+
+- **What shipped.** `RecipeCardView` (`post/recipe-card.ts`), its words (`post/recipe-words.ts`) and its sheet
+  (`post/recipe.css`, loaded after `post.css`) build the card inside `RecipeSlot`, from page data alone. It shows the one
+  variant page data names (`defaultVariant`, 1× as written) and the step set of that variant's unit system; the page does
+  no arithmetic of any kind (RND-003). The card reads as the approved mockup's: a head with the recipe's words beside a
+  200px photo, a ruled times row, ingredients beside the method, a quieter foot of equipment, notes and nutrition, the
+  filing as one meta row, then the disclaimer. The whole slot moved into `@defer (hydrate never)` in `post-page.ts`, and
+  `forBrowser` hands the browser a card husk, which took `ng-state` from 16,757 to 3,372 bytes raw.
+- **Owner decisions (asked and answered before implementing).** Do PP7.7 before PP7.8; put the print link on the card now
+  though PP7.9 builds its page; leave the card's video out (building its embed address belongs with `VideoEmbeds`, the one
+  builder of frames); show the disclaimer whenever nutrition, a diet, or an allergen shows, not with the panel alone. The
+  copy and the flag rules are the decision log's (2026-12-23).
+- **The spike's island is retired.** `ServingSwitch` and its spec are gone, so nothing on a post hydrates and no card code
+  reaches the browser. The axe runs in `post-page.e2e.ts` and `site-shell.e2e.ts` no longer leave `pps-serving-switch` out:
+  every part of the page is now checked in both modes.
+- **Decided while building.** Steps fall back to the as-written set when page data carries none for the shown variant's
+  units; the print address is written only when it is a path on this site (`isSitePath`, new in `menu-links.ts`); every
+  list keeps `role="list"`; the vocabulary's words are marked `lang="en"` like the nutrients' names.
+- **Tests.** 12 golden states (`post.card-plain` with nothing optional, `post.card-unscaled`, `post.card-metric`,
+  `post.card-groups`, `post.print-refused` new; the seven card-bearing states re-approved by reading, `post.without-recipe`
+  untouched). `recipe-card.spec.ts` (24 cases: the shown variant, the steps' pairing and fallback, part ids, the times row,
+  the flags' wording per change, groups, the nutrition panel and disclaimer, the filing, the lazy photo, the print address,
+  the list roles, `lang`), `recipe-css.spec.ts` (tokens only, no ring of its own, every part styled, container queries,
+  1,500 bytes gzip), the resolver's husk, and the three site e2e files.
+- **Review.** `public-site-reviewer` and `design-review`: no blocker; every major and minor fixed. The print address was
+  written unchecked; "(not scaled)" was said of a convert-only variant; the five part headings were one weight, so nothing
+  said what a reader cooks from; the card repeated the hero at full column width; `list-style: none` took the list role
+  with it; the card re-declared a primitive's focus ring; the filing was a third look-alike fact grid; "(rounded)" changed
+  typeface by position; "Allergens" could read as "free from"; the disclaimer's last sentence named nobody. Both reviewers
+  found the spec/mockup divergences, now reconciled in spec 12's "as built" note.
+- **Verification.** `npm run lint` (all three clean), `npm test` (231, 1,010, 121; telemetry 5, scripts 5), `npm run build`
+  (budget 94.9%, fonts 0, the admin and server checks), `npm run e2e:site --project=chromium --project=webkit` (276 passed,
+  1 skipped, 1 failed), Prettier on every file touched. No .NET change, so no `dotnet` run; no two-site test owed (the page
+  reads only the page data it is given). `npm ci` was needed first: `node_modules` was missing `@opentelemetry/*`, so
+  `npm run test:telemetry` could not run, and Playwright's browsers needed installing.
+- **Not verified or left.**
+  - **Firefox cannot run here.** Every Firefox test fails to launch (`Could not find profile folder`) on this machine, on
+    HEAD as much as on this change, so the run was Chromium and WebKit only. The one WebKit failure,
+    `site-shell.e2e.ts` "skips past the header to the page", also fails on HEAD untouched (PP7.5 recorded WebKit's Tab
+    order as its own problem).
+  - **The budget counts code no reader can fetch.** `check-site-budget.mjs` counts every on-demand chunk "as if the reader
+    woke every one", but a `hydrate never` block compiles to a dynamic import the browser never invokes. Initial load is
+    85,443 bytes gzip (85.4%); the 94.9% figure adds 9,489 bytes of chunks that cannot load. PP7.8 adds a real island into
+    what looks like 5 KB of headroom but is nearer 14 KB. Tell the chunks apart before PP7.8, or at the end of PP7 when the
+    budget is run over every page.
+- **Not in it.** The servings and units controls and cook mode (PP7.8); the print page (PP7.9); JSON-LD (PP7.10); the
+  magazine and index styles, the other step styles, badges, the chef note and the jump label (PP11.11); the rating and the
+  rate control (PP12); the post modules after the card (PP11.12); the card's video; keywords.
+
+*Hand-offs from PP7.7:*
+
+- **PP7.8:**
+  - The controls go in the card's head or a row of their own above `.pps-recipe__body` (the mockup's `.r-tools` band on
+    `surface`); `RecipeCardView` is `hydrate never` today, so the island it adds owes `forBrowser` the variants and the
+    steps back - and nothing else of the card.
+  - What the island switches is already separated: `shown()`, `lineGroups()`, `stepGroups()` and `change()` are the four
+    computed values a variant decides, and `change()` is what picks "(not scaled)" from "(not converted)".
+  - Give each amount a spoken label from page data ("1×" can be read as "1 multiplied by"); the admin's `SIZES` already
+    words them ("half size", "double").
+  - The budget's chunk counting, above, before adding the island.
+- **PP7.9:** the print link is on the card and leads to `printHref` whenever it is a path on this site; the page it leads
+  to does not exist yet. Print styles must also decide whether the two-column body and foot collapse on paper.
+- **PP7.10:** a recipe's `image` is the post's featured image, which the card now also shows; `RecipeCard.Author` is the
+  post's byline, which the card shows as "By …".
+- **PP7.11:** page data should carry a `CardSteps` for every unit system its variants use - the card falls back to the
+  as-written set, but a contract test is the cheaper place to hold it - and `PrintHref` must be a path on this site, since
+  the card drops anything else. Whether the card files under keywords as well as allergens is still open (spec 12).
+- **PP11.11:** every selector is `.pps-recipe…`, so the other card and step styles select
+  `.site[data-card=…] .pps-recipe` and `.site[data-steps=…] .pps-recipe__steps`. The foot's headings carry
+  `.pps-recipe__part--minor`, which is where a style that wants them loud again would start.
+- **PP11.8:** the card's English words are `recipe-words.ts`, each marked `lang="en"` on a site in another language, the
+  reference vocabulary's words included. They join the frame's when page data carries words in the site's language.
 
 ### PP7.8 Scaling, units, and cook mode enhancement
 
